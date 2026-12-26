@@ -28,8 +28,8 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Diagnostics::Debug::MessageBeep as beep;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetDoubleClickTime, GetKeyState, GetKeyboardState, ReleaseCapture, SetCapture, SetFocus,
-    ToUnicode, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
+    GetCapture, GetDoubleClickTime, GetKeyState, GetKeyboardState, ReleaseCapture, SetCapture,
+    SetFocus, ToUnicode, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
 use windows::Win32::UI::WindowsAndMessaging as win;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -112,6 +112,25 @@ fn hiword(lparam: LPARAM) -> i32 {
     ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32
 }
 
+const MK_SHIFT: u32 = 0x0004;
+const MK_CONTROL: u32 = 0x0008;
+
+/// High-resolution wheels can deliver a fraction of a notch per message.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum WheelTarget {
+    Strip,
+    Application,
+    ArrowKeys,
+    History,
+}
+
+/// Only buttons whose press reached the application may produce a drag or release.
+#[derive(Default)]
+struct ReportedMouse {
+    buttons: u8, // bit 0 left, 1 middle, 2 right
+    last: Option<MouseEvent>,
+}
+
 /// The application: window + tabs + renderer + IPC.
 pub struct App {
     hwnd: HWND,
@@ -155,15 +174,17 @@ pub struct App {
     ui_cache: putty_render::FontCache,
     ui_font_id: Option<u16>,
     // mouse state
+    reported: ReportedMouse,
+    right_press_on_strip: Option<bool>,
     selecting: bool,
     select_anchor: Option<Pos>,
     rectangular: bool,
     high_surrogate: Option<u16>,
     click_count: u32,
     last_click_ms: u64,
-    last_click_cell: Option<(i16, i16)>,
+    last_click_cell: Option<(u16, u16)>,
     mouse_tracked: bool,
-    scroll_carry: i32,
+    scroll_carry: Option<(WheelTarget, i32)>,
     zoom_pt: f32,
 }
 
@@ -259,6 +280,8 @@ impl App {
             plus_rect: None,
             ui_cache: putty_render::FontCache::new()?,
             ui_font_id: None,
+            reported: ReportedMouse::default(),
+            right_press_on_strip: None,
             selecting: false,
             select_anchor: None,
             rectangular: false,
@@ -267,7 +290,7 @@ impl App {
             last_click_ms: 0,
             last_click_cell: None,
             mouse_tracked: false,
-            scroll_carry: 0,
+            scroll_carry: None,
             zoom_pt: 0.0,
         }))
     }
@@ -958,6 +981,7 @@ impl App {
             return;
         }
         let mut replies = Vec::new();
+        let mouse = tab.terminal.modes().mouse;
         tab.terminal.feed(&data, &mut replies);
         tab.terminal.tick(now_ms(), &mut replies);
         if self.config.general.scroll_on_output && tab.terminal.screen().is_scrolled_back() {
@@ -965,6 +989,14 @@ impl App {
         }
         if !replies.is_empty() {
             let _ = tab.write(&replies);
+        }
+        if self.active == index && mouse != tab.terminal.modes().mouse {
+            self.scroll_carry = None;
+            if self.reported.buttons == 0 {
+                self.reported.last = None;
+            } else if !tab.terminal.modes().mouse.is_on() {
+                self.cancel_mouse();
+            }
         }
         self.apply_events(index);
         if self.active == index {
@@ -1136,6 +1168,9 @@ impl App {
                         .unwrap_or_else(|| "connection closed".to_string());
                     self.tabs[index].state = TabState::Exited { reason: status };
                     self.tabs[index].writer = None;
+                    if index == self.active {
+                        self.cancel_mouse();
+                    }
                     self.request_paint();
                 }
             }
@@ -1201,29 +1236,29 @@ impl App {
         out
     }
 
-    /// The cell position under a client point, as a stable selection `Pos`.
-    fn mouse_row(&self, y: i32) -> u16 {
-        let rows = self
-            .tabs
-            .get(self.active)
-            .map_or(1, |t| t.terminal.screen().rows());
-        ((y - self.strip_height() - self.renderer.options().pad_y)
-            / self.renderer.cell_size().1.max(1))
-        .clamp(0, i32::from(rows.saturating_sub(1))) as u16
+    /// Client pixels to a zero-based cell, clamped for captured drags outside the grid.
+    fn mouse_cell(&self, x: i32, y: i32) -> (u16, u16) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return (0, 0);
+        };
+        let screen = tab.terminal.screen();
+        let (cw, ch) = self.renderer.cell_size();
+        let opts = self.renderer.options();
+        let col = (x - opts.pad_x) / cw.max(1);
+        let row = (y - self.strip_height() - opts.pad_y) / ch.max(1);
+        (
+            col.clamp(0, i32::from(screen.cols().saturating_sub(1))) as u16,
+            row.clamp(0, i32::from(screen.rows().saturating_sub(1))) as u16,
+        )
     }
 
     fn pos_at(&self, x: i32, y: i32) -> Pos {
-        let Some(tab) = self.tabs.get(self.active) else {
-            return Pos { line: 0, col: 0 };
-        };
-        let screen = tab.terminal.screen();
-        let col = ((x - self.renderer.options().pad_x) / self.renderer.cell_size().0.max(1))
-            .clamp(0, i32::from(screen.cols().saturating_sub(1))) as u16;
-        let row = self.mouse_row(y);
-        Pos {
-            line: screen.line_id(row),
-            col,
-        }
+        let (col, row) = self.mouse_cell(x, y);
+        let line = self
+            .tabs
+            .get(self.active)
+            .map_or(0, |tab| tab.terminal.screen().line_id(row));
+        Pos { line, col }
     }
 
     // A drag ends at a boundary, including the one past the final cell.
@@ -1830,27 +1865,150 @@ impl App {
 
     // ---- mouse -----------------------------------------------------------
 
-    fn terminal_modes(&self) -> Option<putty_vt::Modes> {
-        self.tabs.get(self.active).map(|t| *t.terminal.modes())
+    fn terminal_modes(&self) -> putty_vt::Modes {
+        self.tabs
+            .get(self.active)
+            .filter(|tab| tab.is_running())
+            .map(|tab| *tab.terminal.modes())
+            .unwrap_or_default()
     }
 
-    fn forward_mouse(&mut self, event: MouseEvent) {
-        if self.terminal_modes().map(|m| m.mouse) != Some(MouseMode::None) {
-            let bytes = self
-                .tabs
-                .get_mut(self.active)
-                .and_then(|tab| tab.terminal.encode_mouse(event));
-            if let Some(bytes) = bytes {
-                if let Some(tab) = self.active_tab() {
-                    let _ = tab.write(&bytes);
+    fn mouse_event(&self, kind: MouseKind, button: u8, x: i32, y: i32, keys: u32) -> MouseEvent {
+        let (col, row) = self.mouse_cell(x, y);
+        // Shift chooses local handling at press time. GetKeyState supplies
+        // Alt, the one modifier absent from the mouse message.
+        let mods = Mods {
+            shift: false,
+            ctrl: keys & MK_CONTROL != 0,
+            // SAFETY: query the calling thread's input state.
+            alt: unsafe { GetKeyState(input::VK_MENU as i32) < 0 },
+        };
+        MouseEvent {
+            kind,
+            button,
+            col,
+            row,
+            mods,
+        }
+    }
+
+    fn forward_mouse(&mut self, event: MouseEvent) -> bool {
+        let Some(tab) = self.tabs.get_mut(self.active) else {
+            return false;
+        };
+        let bytes = tab.terminal.encode_mouse(event).or_else(|| {
+            // Beyond column/row 223 the classic byte format cannot report
+            // the release. End the drag at the last representable cell.
+            if event.kind != MouseKind::Up {
+                return None;
+            }
+            let last = self.reported.last?;
+            tab.terminal.encode_mouse(MouseEvent {
+                col: last.col,
+                row: last.row,
+                ..event
+            })
+        });
+        // Classic mouse coordinates may contain non-UTF-8 bytes.
+        bytes.is_some_and(|bytes| tab.write(&bytes).is_ok())
+    }
+
+    fn on_button_down(&mut self, button: u8, x: i32, y: i32, keys: u32) {
+        if button == 0 {
+            // SAFETY: this is our main window.
+            let _ = unsafe { SetFocus(Some(self.hwnd)) };
+        }
+        let strip = y < self.strip_height();
+        if button == 2 {
+            self.right_press_on_strip = None;
+        }
+        let local = strip || self.selecting || keys & MK_SHIFT != 0;
+        if !local && self.terminal_modes().mouse.is_on() {
+            let event = self.mouse_event(MouseKind::Down, button, x, y, keys);
+            self.last_click_cell = None;
+            self.clear_hover();
+            if self.forward_mouse(event) {
+                if self.reported.buttons == 0 {
+                    // SAFETY: keep receiving drags and releases outside our client area.
+                    unsafe {
+                        SetCapture(self.hwnd);
+                    }
+                }
+                self.reported.buttons |= 1 << button;
+                self.reported.last = Some(event);
+            }
+            return;
+        }
+        if self.reported.buttons != 0 {
+            return;
+        }
+        match button {
+            0 if strip => self.click_strip(x),
+            0 => self.start_selection(x, y, keys),
+            1 if !strip => self.paste(),
+            2 => self.right_press_on_strip = Some(strip),
+            _ => {}
+        }
+    }
+
+    fn on_button_up(&mut self, button: u8, x: i32, y: i32, keys: u32) {
+        if self.reported.buttons & (1 << button) != 0 {
+            // A press owns its release even after Shift or crossing the strip.
+            let event = self.mouse_event(MouseKind::Up, button, x, y, keys);
+            self.forward_mouse(event);
+            self.reported.buttons &= !(1 << button);
+            if self.reported.buttons == 0 {
+                self.reported.last = None;
+                self.release_capture();
+            }
+        } else if button == 0 && self.selecting {
+            self.selecting = false;
+            self.select_anchor = None;
+            self.release_capture();
+            if self.config.general.copy_on_select {
+                self.copy_selection();
+            }
+        } else if button == 2 && self.right_press_on_strip.take() == Some(y < self.strip_height()) {
+            self.on_r_up(x, y);
+        }
+    }
+
+    fn release_capture(&self) {
+        // SAFETY: never release another window's capture.
+        unsafe {
+            if GetCapture() == self.hwnd {
+                let _ = ReleaseCapture();
+            }
+        }
+    }
+
+    fn cancel_mouse(&mut self) {
+        if let Some(last) = self.reported.last {
+            for button in 0..3 {
+                if self.reported.buttons & (1 << button) != 0 {
+                    self.forward_mouse(MouseEvent {
+                        kind: MouseKind::Up,
+                        button,
+                        ..last
+                    });
                 }
             }
+        }
+        let captured = self.selecting || self.reported.buttons != 0;
+        self.scroll_carry = None;
+        self.reported = ReportedMouse::default();
+        self.right_press_on_strip = None;
+        self.selecting = false;
+        self.select_anchor = None;
+        if captured {
+            self.release_capture();
         }
     }
 
     fn on_mouse_move(&mut self, x: i32, y: i32, keys: u32) {
         let strip = self.strip_height();
-        if y < strip && !self.selecting {
+        if y < strip && !self.selecting && self.reported.buttons == 0 {
+            self.reported.last = None;
             let (px, pw) = self.plus_rect.unwrap_or((i32::MAX / 2, 0));
             let hover = self
                 .strip_rects
@@ -1876,9 +2034,12 @@ impl App {
             return;
         }
         self.clear_hover();
-        // SAFETY: set the text cursor over the terminal.
+        let drag = self.reported.buttons != 0;
+        let mode = self.terminal_modes().mouse;
+        let report = drag || (!self.selecting && keys & MK_SHIFT == 0 && mode.is_on());
+        // SAFETY: use an arrow when the application handles the mouse.
         unsafe {
-            if let Ok(cursor) = LoadCursorW(None, IDC_IBEAM) {
+            if let Ok(cursor) = LoadCursorW(None, if report { IDC_ARROW } else { IDC_IBEAM }) {
                 SetCursor(Some(cursor));
             }
         }
@@ -1899,7 +2060,24 @@ impl App {
         if !self.mouse_tracked {
             self.track_mouse();
         }
-        let _ = keys;
+        if report && (mode == MouseMode::AnyEvent || (drag && mode == MouseMode::ButtonEvent)) {
+            let button = if drag {
+                self.reported.buttons.trailing_zeros() as u8
+            } else {
+                3
+            };
+            let event = self.mouse_event(MouseKind::Move, button, x, y, keys);
+            // Win32 reports pixels. A small wobble within the pressed cell
+            // must not turn a click into a drag in Vim or tmux.
+            if self.reported.last.is_some_and(|last| {
+                (last.col, last.row, last.button) == (event.col, event.row, button)
+            }) {
+                return;
+            }
+            if self.forward_mouse(event) {
+                self.reported.last = Some(event);
+            }
+        }
     }
 
     fn clear_hover(&mut self) {
@@ -1925,48 +2103,25 @@ impl App {
         }
     }
 
-    fn on_l_down(&mut self, x: i32, y: i32, keys: u32) {
-        // SAFETY: this is our main window.
-        let _ = unsafe { SetFocus(Some(self.hwnd)) };
-        let strip = self.strip_height();
-        if y < strip {
-            self.click_strip(x);
-            return;
-        }
-        let shift = keys as u16 & 0x0004 != 0; // MK_SHIFT
-        let modes = self.terminal_modes().unwrap_or_default();
-        if modes.mouse != MouseMode::None && !shift {
-            let pos = self.pos_at(x, y);
-            let mods = self.mods_now();
-            self.forward_mouse(MouseEvent {
-                kind: MouseKind::Down,
-                button: 0,
-                col: pos.col,
-                row: self.mouse_row(y),
-                mods,
-            });
-            return;
-        }
-        // Local selection.
-        let pos = self.pos_at(x, y);
+    fn start_selection(&mut self, x: i32, y: i32, keys: u32) {
+        let shift = keys & MK_SHIFT != 0;
+        let cell = self.mouse_cell(x, y);
         let now = now_ms();
         let dbl_ms = (unsafe { GetDoubleClickTime() }) as u64;
-        if now.saturating_sub(self.last_click_ms) <= dbl_ms
-            && self.last_click_cell == Some((pos.col as i16, self.mouse_row(y) as i16))
-        {
+        if now.saturating_sub(self.last_click_ms) <= dbl_ms && self.last_click_cell == Some(cell) {
             self.click_count = (self.click_count + 1).min(3);
         } else {
             self.click_count = 1;
         }
         self.last_click_ms = now;
-        self.last_click_cell = Some((pos.col as i16, self.mouse_row(y) as i16));
+        self.last_click_cell = Some(cell);
         // SAFETY: capture the mouse for drag selection.
         unsafe {
             SetCapture(self.hwnd);
         }
         self.selecting = true;
         self.select_anchor = None;
-        self.rectangular = keys & 8 != 0;
+        self.rectangular = keys & MK_CONTROL != 0;
         match self.click_count {
             1 => {
                 let pos = self.selection_boundary(x, y);
@@ -1985,8 +2140,8 @@ impl App {
                         .set_selection(Some(sel.unwrap_or(Selection::new(pos, pos))));
                 }
             }
-            2 => self.select_word(pos),
-            _ => self.select_line(pos),
+            2 => self.select_word(self.pos_at(x, y)),
+            _ => self.select_line(self.pos_at(x, y)),
         }
         self.refresh_terminal();
     }
@@ -2062,25 +2217,8 @@ impl App {
     // Tabs share a single HWND. Never commit unfinished input into another session.
     fn reset_tab_input(&mut self) {
         self.cancel_composition();
-        if std::mem::take(&mut self.selecting) {
-            self.select_anchor = None;
-            // SAFETY: this tab acquired capture in on_l_down.
-            unsafe {
-                let _ = ReleaseCapture();
-            }
-        }
+        self.cancel_mouse();
         self.last_click_cell = None;
-    }
-
-    fn on_l_up(&mut self) {
-        // SAFETY: release the selection capture.
-        unsafe {
-            let _ = ReleaseCapture();
-        }
-        let was_selecting = std::mem::take(&mut self.selecting);
-        if was_selecting && self.config.general.copy_on_select {
-            self.copy_selection();
-        }
     }
 
     fn click_strip(&mut self, x: i32) {
@@ -2121,66 +2259,70 @@ impl App {
     }
 
     fn on_wheel(&mut self, delta: i16, x: i32, y: i32, keys: u32) {
-        self.scroll_carry += i32::from(delta);
-        let notches = self.scroll_carry / 120;
-        self.scroll_carry %= 120;
+        let modes = self.terminal_modes();
+        let target = if y < self.strip_height() {
+            WheelTarget::Strip
+        } else if modes.mouse.is_on() && keys & MK_SHIFT == 0 && !self.selecting {
+            WheelTarget::Application
+        } else if !modes.mouse.is_on()
+            && self.config.general.alt_screen_scroll
+            && self
+                .tabs
+                .get(self.active)
+                .is_some_and(|t| t.terminal.screen().is_alternate())
+        {
+            WheelTarget::ArrowKeys
+        } else {
+            WheelTarget::History
+        };
+        // Discard a partial notch when moving between the strip, history and application.
+        let carry = self
+            .scroll_carry
+            .filter(|(prev, _)| *prev == target)
+            .map_or(0, |(_, v)| v);
+        let delta = carry + i32::from(delta);
+        let notches = delta / 120;
+        self.scroll_carry = Some((target, delta % 120));
         if notches == 0 {
             return;
         }
-        if y < self.strip_height() {
-            self.strip_scroll = self.strip_scroll.saturating_sub(notches * self.dip(75));
-            self.invalidate_strip();
-            return;
-        }
-        let wheel_lines = self.config.general.mouse_wheel_lines.max(1) as isize;
-        let shift = keys & 0x0004 != 0; // MK_SHIFT
-        let pos = self.pos_at(x, y);
-        let modes = self.terminal_modes().unwrap_or_default();
-        if modes.mouse != MouseMode::None && !shift {
-            let kind = if notches > 0 {
-                MouseKind::WheelUp
-            } else {
-                MouseKind::WheelDown
-            };
-            let mods = self.mods_now();
-            for _ in 0..notches.abs() {
-                self.forward_mouse(MouseEvent {
-                    kind,
-                    button: 0,
-                    col: pos.col,
-                    row: self.mouse_row(y),
-                    mods,
-                });
+        match target {
+            WheelTarget::Strip => {
+                self.strip_scroll = self.strip_scroll.saturating_sub(notches * self.dip(75));
+                self.invalidate_strip();
             }
-            return;
-        }
-        let alt_screen = self
-            .tabs
-            .get(self.active)
-            .map(|t| t.terminal.screen().is_alternate())
-            .unwrap_or(false);
-        if alt_screen && modes.mouse == MouseMode::None && self.config.general.alt_screen_scroll {
-            // Scroll the alternate screen with arrow keys.
-            let key = if notches > 0 {
-                putty_vt::Key::Up
-            } else {
-                putty_vt::Key::Down
-            };
-            let mut bytes = Vec::new();
-            for _ in 0..notches.abs() {
-                bytes.extend_from_slice(&putty_vt::encode_key(
+            WheelTarget::Application => {
+                // tmux applies its own line count to each wheel report.
+                let kind = if notches > 0 {
+                    MouseKind::WheelUp
+                } else {
+                    MouseKind::WheelDown
+                };
+                let event = self.mouse_event(kind, 0, x, y, keys);
+                for _ in 0..notches.abs() {
+                    self.forward_mouse(event);
+                }
+            }
+            WheelTarget::ArrowKeys => {
+                let key = if notches > 0 {
+                    putty_vt::Key::Up
+                } else {
+                    putty_vt::Key::Down
+                };
+                let bytes = putty_vt::encode_key(
                     key,
                     Mods::NONE,
                     modes.application_cursor_keys,
                     modes.application_keypad,
                     modes.linefeed_newline,
-                ));
+                );
+                self.send_bytes(&bytes.repeat(notches.unsigned_abs() as usize));
             }
-            self.send_bytes(&bytes);
-            return;
+            WheelTarget::History => {
+                let lines = self.config.general.mouse_wheel_lines.max(1) as isize;
+                self.scroll_active(-(notches as isize) * lines);
+            }
         }
-        let lines = notches.abs() as isize * wheel_lines;
-        self.scroll_active(if notches > 0 { -lines } else { lines });
     }
 
     fn on_dpi_changed(&mut self, wparam: WPARAM, lparam: LPARAM) {
@@ -2291,6 +2433,7 @@ impl App {
             WM_KILLFOCUS => {
                 self.view.focused = false;
                 self.cancel_composition();
+                self.cancel_mouse();
                 if let Some(tab) = self.active_tab() {
                     let bytes = tab.terminal.encode_focus(false);
                     if let Some(bytes) = bytes {
@@ -2325,77 +2468,43 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_SYSCHAR => Some(LRESULT(0)), // no menu mnemonics
-            WM_MOUSEMOVE
-            | WM_LBUTTONUP
-            | WM_MBUTTONDOWN
-            | win::WM_MBUTTONUP
-            | win::WM_RBUTTONDOWN
-            | WM_RBUTTONUP
-            | win::WM_RBUTTONDBLCLK
-            | win::WM_MBUTTONDBLCLK
-                if hiword(lparam) >= self.strip_height()
-                    && wparam.0 & 4 == 0
-                    && !self.selecting
-                    && self.terminal_modes().is_some_and(|m| m.mouse.is_on()) =>
-            {
-                let (x, y) = (loword(lparam), hiword(lparam));
-                let (kind, button) = match msg {
-                    WM_LBUTTONUP => (MouseKind::Up, 0),
-                    WM_MBUTTONDOWN | win::WM_MBUTTONDBLCLK => (MouseKind::Down, 1),
-                    win::WM_MBUTTONUP => (MouseKind::Up, 1),
-                    win::WM_RBUTTONDOWN | win::WM_RBUTTONDBLCLK => (MouseKind::Down, 2),
-                    WM_RBUTTONUP => (MouseKind::Up, 2),
-                    _ => (
-                        MouseKind::Move,
-                        if wparam.0 & 1 != 0 {
-                            0
-                        } else if wparam.0 & 16 != 0 {
-                            1
-                        } else if wparam.0 & 2 != 0 {
-                            2
-                        } else {
-                            3
-                        },
-                    ),
-                };
-                self.clear_hover();
-                self.forward_mouse(MouseEvent {
-                    kind,
-                    button,
-                    col: self.pos_at(x, y).col,
-                    row: self.mouse_row(y),
-                    mods: self.mods_now(),
-                });
-                Some(LRESULT(0))
-            }
             WM_MOUSEMOVE => {
                 self.on_mouse_move(loword(lparam), hiword(lparam), wparam.0 as u32);
                 Some(LRESULT(0))
             }
-            win::WM_CAPTURECHANGED => {
-                self.selecting = false;
-                self.select_anchor = None;
-                Some(LRESULT(0))
+            win::WM_CAPTURECHANGED | win::WM_CANCELMODE => {
+                self.cancel_mouse();
+                None
             }
             WM_MOUSELEAVE => {
                 self.mouse_tracked = false;
+                if self.reported.buttons == 0 {
+                    self.reported.last = None;
+                }
                 self.clear_hover();
                 Some(LRESULT(0))
             }
-            WM_LBUTTONDOWN | win::WM_LBUTTONDBLCLK => {
-                self.on_l_down(loword(lparam), hiword(lparam), wparam.0 as u32);
+            WM_LBUTTONDOWN
+            | win::WM_LBUTTONDBLCLK
+            | WM_MBUTTONDOWN
+            | win::WM_MBUTTONDBLCLK
+            | win::WM_RBUTTONDOWN
+            | win::WM_RBUTTONDBLCLK => {
+                let button = match msg {
+                    WM_LBUTTONDOWN | win::WM_LBUTTONDBLCLK => 0,
+                    WM_MBUTTONDOWN | win::WM_MBUTTONDBLCLK => 1,
+                    _ => 2,
+                };
+                self.on_button_down(button, loword(lparam), hiword(lparam), wparam.0 as u32);
                 Some(LRESULT(0))
             }
-            WM_LBUTTONUP => {
-                self.on_l_up();
-                Some(LRESULT(0))
-            }
-            WM_MBUTTONDOWN => {
-                self.paste();
-                Some(LRESULT(0))
-            }
-            WM_RBUTTONUP => {
-                self.on_r_up(loword(lparam), hiword(lparam));
+            WM_LBUTTONUP | win::WM_MBUTTONUP | WM_RBUTTONUP => {
+                let button = match msg {
+                    WM_LBUTTONUP => 0,
+                    win::WM_MBUTTONUP => 1,
+                    _ => 2,
+                };
+                self.on_button_up(button, loword(lparam), hiword(lparam), wparam.0 as u32);
                 Some(LRESULT(0))
             }
             win::WM_MOUSEWHEEL => {
@@ -2990,6 +3099,9 @@ pub fn run_app(options: AppOptions, ready: Option<mpsc::Sender<isize>>) -> i32 {
     };
     window.run(hwnd, &options, ready)
 }
+
+#[cfg(test)]
+mod mouse_tests;
 
 #[cfg(test)]
 mod tests {

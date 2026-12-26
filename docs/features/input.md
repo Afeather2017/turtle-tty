@@ -19,7 +19,9 @@
 | 操作 | 窗口处理 |
 |---|---|
 | 在标签栏滚动 | 横向移动标签栏，终端历史位置保持原值 |
-| 程序请求鼠标报告 | `forward_mouse` 调用 `Terminal::encode_mouse`，用原始字节写入会话。按住 Shift 可进行本地选择 |
+| 程序请求鼠标报告 | `mouse_cell` 扣除标签栏与内边距，按单元格定位。`forward_mouse` 通过 `Terminal::encode_mouse` 生成原始字节并直接写入会话 |
+| 点击和拖动 | 按下时决定交给程序或由本地处理。按住 Shift 开始拖选可在本地复制。程序接收按下后，跨单元格才报告移动，拖出窗口按最近的边缘单元格报告松开 |
+| 程序接管滚轮 | 每一格向鼠标所在位置发一个向上或向下的报告。tmux 决定滚动行数。切换标签、滚动区域或鼠标模式时丢弃未满一格的滚动量 |
 | 普通拖选、Ctrl 拖选 | `pos_at` 把客户区像素换成行 ID 和列。`selection_boundary` 按半格判断端点，可选到末列之后。Ctrl 开启矩形范围 |
 | 双击、三击 | 按系统双击间隔及所在单元格累计点击，分别选择词和逻辑行 |
 | 备用屏滚轮 | 程序未请求鼠标报告且开启 `alt_screen_scroll` 时，转成方向键。普通历史滚动由 `mouse_wheel_lines` 决定 |
@@ -35,6 +37,10 @@ OSC 52 的读写分开处理。`SetClipboard` 可写入剪贴板。`ReadClipboar
 ## 回归验证
 
 [终端输入测试](../../crates/vt/tests/input.rs)覆盖按键、鼠标和粘贴协议。[窗口输入单元测试](../../crates/app/src/input.rs)覆盖快捷键、AltGr 和特殊键。`selection_in_history_joins_wrapped_lines_and_preserves_marks` 检查历史选区与组合字符。[窗口回归测试](../../crates/app/tests/gui.rs)混合发送两类字符消息和回车，检查中文、生僻字及英文在 shell 中的顺序。
+
+[鼠标窗口测试](../../crates/app/src/app/mouse_tests.rs)向隐藏窗口发送真实的 Win32 消息，检查会话写入的字节。手动验证时，在远端 tmux 的 shell 里用 `tmux show -gv mouse` 确认输出为 `on`。在一个分屏里执行 `seq 1 200`，在另一个分屏里打开 Vim，确认点击能在两者间切换，滚轮能翻阅前一个分屏的历史。点击状态栏的窗口名应切换 tmux 窗口。
+
+如果分屏能切换、Vim 光标却不动，在 Vim 内用 `:set mouse? term? ttymouse?` 检查鼠标开关和协议。如果 Vim 回退到 `ansi`，可在同一分屏的 shell 用 `infocmp "$TERM"` 检查远端是否有对应的 terminfo 条目。缺失时可安装匹配的条目，或让 tmux 在新分屏中使用已安装的 `screen-256color`。
 
 前台复测时使用微软拼音。用 `send --text` 直接发送文字会跳过输入法。
 

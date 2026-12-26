@@ -38,7 +38,13 @@
 | 连接中取消、退出后隐藏横幅 | Esc |
 | 关闭已退出的标签 | Enter |
 
-拖动选择，双击选词，三击选逻辑行，Ctrl+拖动做矩形选择。默认选中即复制，右键或中键粘贴。在接管鼠标的全屏程序中按住 Shift 可临时本地选择。标签太多时在标签栏滚轮横移，也可以用下拉菜单切换。`copy_on_select = false` 可关闭自动复制，`right_click = "menu"` 可把右键改成菜单。默认拒绝终端程序通过 OSC 52 读取剪贴板。
+拖动选择，双击选词，三击选逻辑行，Ctrl+拖动做矩形选择。默认选中即复制，右键或中键粘贴。标签太多时在标签栏滚轮横移，也可以用下拉菜单切换。`copy_on_select = false` 可关闭自动复制，`right_click = "menu"` 可把右键改成菜单。默认拒绝终端程序通过 OSC 52 读取剪贴板。
+
+**在远端 tmux 和 Vim 中使用鼠标**
+
+- 在 tmux 分屏的 shell 里执行 `tmux set -g mouse on`。点击分屏切换焦点，点击底部状态栏的窗口名切换窗口。把指针放在有历史输出的分屏上，向上滚动进入复制模式并翻阅历史，向下滚动回到最新输出。要长期启用，在远端 `~/.tmux.conf` 加入 `set -g mouse on`。
+- 在 Vim 中执行 `:set mouse=a`，即可点击定位、拖动选择。要长期启用，在远端 `~/.vimrc` 加入 `set mouse=a`。在 tmux 中使用 Vim 时，两边都要开启鼠标。
+- 要在本地复制文字，按住 **Shift** 再用左键拖选。
 
 [微软拼音选词](docs/ime.png) · [本地中文输入](docs/local.png) · [Breeze 双标签](docs/tabs.png) · [Solarized Light](docs/light.png)
 
