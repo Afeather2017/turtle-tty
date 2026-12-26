@@ -46,6 +46,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::chrome::{self, ChromeColors, TabRect};
 use crate::clipboard;
+use crate::ime;
 use crate::inbox::{
     Inbox, PromptQueue, SendHwnd, TabEvent, WM_APP_EVENT, WM_APP_OUTPUT, WM_APP_PROMPT,
 };
@@ -123,6 +124,8 @@ pub struct App {
     look: Look,
     renderer: Renderer,
     view: ViewSettings,
+    /// Cursor bounds in client pixels while Windows owns a composition.
+    composition: Option<RECT>,
     blink_on: bool,
     tabs: Vec<Tab>,
     active: usize,
@@ -229,6 +232,7 @@ impl App {
             look,
             renderer,
             view,
+            composition: None,
             blink_on: true,
             tabs: Vec::new(),
             active: 0,
@@ -601,7 +605,7 @@ impl App {
         if let Err(message) = result {
             tab.state = TabState::Exited { reason: message };
         }
-        self.cancel_selection_drag();
+        self.reset_tab_input();
         self.tabs.push(tab);
         self.active = self.tabs.len() - 1;
         self.renderer.set_palette(&self.tabs[self.active].palette);
@@ -679,7 +683,7 @@ impl App {
             return false;
         }
         if index == self.active {
-            self.cancel_selection_drag();
+            self.reset_tab_input();
         }
         let mut tab = self.tabs.remove(index);
         self.prompts.cancel(tab.id);
@@ -718,7 +722,7 @@ impl App {
 
     pub fn activate(&mut self, index: usize) {
         if index < self.tabs.len() && index != self.active {
-            self.cancel_selection_drag();
+            self.reset_tab_input();
             self.active = index;
             self.apply_active_font();
             let palette = self.tabs[index].palette.clone();
@@ -1359,6 +1363,9 @@ impl App {
                 let _ = InvalidateRect(Some(self.hwnd), Some(&area), false);
             }
         }
+        if self.composition.is_some() {
+            self.position_ime();
+        }
     }
 
     fn paint(&mut self, ps: &windows::Win32::Graphics::Gdi::PAINTSTRUCT) {
@@ -1585,6 +1592,33 @@ impl App {
     }
 
     // ---- keyboard / mouse ------------------------------------------------
+
+    fn position_ime(&mut self) {
+        let Some(tab) = self.tabs.get(self.active) else {
+            return;
+        };
+        let options = self.renderer.options();
+        let origin = POINT {
+            x: options.pad_x,
+            y: self.strip_height() + options.pad_y,
+        };
+        let cell = self.renderer.cell_size();
+        let rect = ime::cursor_rect(tab.terminal.screen(), origin, cell);
+        if self.composition != Some(rect) {
+            let resize = self
+                .composition
+                .is_none_or(|old| old.bottom - old.top != cell.1);
+            ime::position(self.hwnd, rect, resize);
+            self.composition = Some(rect);
+        }
+    }
+
+    fn cancel_composition(&mut self) {
+        if self.composition.take().is_some() {
+            ime::cancel(self.hwnd);
+        }
+        self.high_surrogate = None;
+    }
 
     fn mods_now(&self) -> Mods {
         // SAFETY: key-state queries are cheap and thread-safe.
@@ -2025,7 +2059,9 @@ impl App {
             .set_selection(Some(Selection::new(start, end)));
     }
 
-    fn cancel_selection_drag(&mut self) {
+    // Tabs share a single HWND. Never commit unfinished input into another session.
+    fn reset_tab_input(&mut self) {
+        self.cancel_composition();
         if std::mem::take(&mut self.selecting) {
             self.select_anchor = None;
             // SAFETY: this tab acquired capture in on_l_down.
@@ -2033,7 +2069,6 @@ impl App {
                 let _ = ReleaseCapture();
             }
         }
-        self.high_surrogate = None;
         self.last_click_cell = None;
     }
 
@@ -2255,6 +2290,7 @@ impl App {
             }
             WM_KILLFOCUS => {
                 self.view.focused = false;
+                self.cancel_composition();
                 if let Some(tab) = self.active_tab() {
                     let bytes = tab.terminal.encode_focus(false);
                     if let Some(bytes) = bytes {
@@ -2264,9 +2300,21 @@ impl App {
                 self.request_paint();
                 Some(LRESULT(0))
             }
+            // DefWindowProcW owns the composition UI and delivers committed
+            // text as WM_IME_CHAR. Keep preedit text out of the session.
+            win::WM_IME_STARTCOMPOSITION => {
+                self.position_ime();
+                None
+            }
+            win::WM_IME_ENDCOMPOSITION => {
+                self.composition = None;
+                None
+            }
             WM_SYSKEYDOWN if wparam.0 == 0x73 || wparam.0 == 0x20 => None,
             WM_KEYDOWN | WM_SYSKEYDOWN => Some(self.on_key(wparam.0 as u32, lparam)),
-            WM_CHAR => Some(self.on_char(wparam.0 as u32)),
+            // This is a Unicode window. Consume WM_IME_CHAR immediately:
+            // DefWindowProc would post WM_CHAR behind already queued input.
+            WM_CHAR | win::WM_IME_CHAR => Some(self.on_char(wparam.0 as u32)),
             win::WM_UNICHAR => {
                 if wparam.0 == 0xffff {
                     return Some(LRESULT(1));
@@ -2466,9 +2514,8 @@ impl Window {
                 if result == 0 {
                     break message.wParam.0 as i32;
                 }
-                if message.hwnd == hwnd && message.message == WM_KEYDOWN && message.wParam.0 == 0xe7
+                if message.hwnd == hwnd && ime::needs_translation(message.message, message.wParam.0)
                 {
-                    // VK_PACKET needs translation to UTF-16 WM_CHAR units.
                     let _ = win::TranslateMessage(&message);
                     continue;
                 }

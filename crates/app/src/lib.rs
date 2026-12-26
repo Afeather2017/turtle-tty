@@ -5,6 +5,7 @@
 pub mod app;
 pub mod chrome;
 pub mod clipboard;
+mod ime;
 pub mod inbox;
 pub mod input;
 pub mod paths;

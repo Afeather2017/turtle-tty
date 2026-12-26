@@ -6,9 +6,13 @@
 
 `on_key` 先处理应用快捷键，再检查连接中或退出后的 Esc 和 Enter，最后将虚拟键、修饰键、键盘布局产生的字符和终端模式交给 `encode_press`。方向键、小键盘和回车的字节随终端模式变化。AltGr 单独识别，防止把键盘布局产生的字符当成 Ctrl+Alt 快捷键。
 
-普通按键在 `WM_KEYDOWN` 路径处理。消息循环对 `VK_PACKET` 使用 `TranslateMessage` 产生 `WM_CHAR`。`on_char` 保存 UTF-16 高代理项，下一单元到达后再编码。输入法提交文字也走字符路径。验证字符送达与检查输入法候选窗位置是两项独立的工作。
+普通按键由 `on_key` 处理。消息循环把输入法接管的 `VK_PROCESSKEY` 和 Unicode 输入的 `VK_PACKET` 交给 `TranslateMessage`，跳过终端的按键编码。Windows 负责显示正在编辑的拼音和候选列表。确认后，`on_char` 按收到的顺序处理 `WM_IME_CHAR` 和 `WM_CHAR`，遇到 UTF-16 高代理项时等下一单元到达后再编码。直接处理 `WM_IME_CHAR` 可避免系统把对应的 `WM_CHAR` 排到后续回车之后。
 
 `send_bytes` 可按 `scroll_on_keystroke` 回到屏幕底部，并重置光标闪烁状态。窗口和 IPC 都可通过 `Tab::write_input` 按会话编码发送文本。IPC 按键有自己的[名称解析器](../../crates/ipc/src/keys.rs)，增加特殊键时需要同时检查窗口、`send --keys` 和 `run`。
+
+## 输入法与终端光标
+
+[输入法处理](../../crates/app/src/ime.rs)用标签栏高度、内边距、单元格尺寸和光标行列计算客户区坐标。组词开始时通知 Windows 在光标处显示拼音，候选列表避开光标单元格。组词期间，光标移动或缩放引起位置变化时重新定位。所有标签共用一个窗口，切换、关闭当前页或新开标签时会取消未确认的输入，防止文字进入其他会话。
 
 ## 从像素到选区
 
@@ -30,4 +34,10 @@ OSC 52 的读写分开处理。`SetClipboard` 可写入剪贴板。`ReadClipboar
 
 ## 回归验证
 
-[终端输入测试](../../crates/vt/tests/input.rs)覆盖按键、鼠标和粘贴协议。[窗口输入单元测试](../../crates/app/src/input.rs)覆盖快捷键、AltGr 和特殊键。`selection_in_history_joins_wrapped_lines_and_preserves_marks` 检查历史选区与组合字符。真实桌面仍需验证中文输入法候选框、跨屏拖动以及应用接管鼠标时按 Shift 拖选。
+[终端输入测试](../../crates/vt/tests/input.rs)覆盖按键、鼠标和粘贴协议。[窗口输入单元测试](../../crates/app/src/input.rs)覆盖快捷键、AltGr 和特殊键。`selection_in_history_joins_wrapped_lines_and_preserves_marks` 检查历史选区与组合字符。[窗口回归测试](../../crates/app/tests/gui.rs)混合发送两类字符消息和回车，检查中文、生僻字及英文在 shell 中的顺序。
+
+前台复测时使用微软拼音。用 `send --text` 直接发送文字会跳过输入法。
+
+1. 在本地 shell 输入 `echo `，切到中文模式，键入 `nihao`。确认候选窗出现在光标旁，按 Esc 后命令行仍只有 `echo `。
+2. 再输入 `nihao`，用空格选“你好”。输入 `zhongwen`，用数字选“中文”，按回车。检查输出只有一行“你好中文”。
+3. 调整字号，在另一行重新组词，检查位置。选词前点其他标签，确认候选窗关闭，两页均未收到未确认的文字。

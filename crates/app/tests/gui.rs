@@ -264,6 +264,42 @@ fn local_window_round_trip() {
 }
 
 #[test]
+fn ime_commits_reach_the_shell_once_in_input_order() {
+    use windows::Win32::{
+        Foundation::{HWND, LPARAM, WPARAM},
+        UI::WindowsAndMessaging::{PostMessageW, WM_CHAR, WM_IME_CHAR},
+    };
+    let gui = Gui::start();
+    let id = gui.tabs().remove(0).id;
+    gui.wait(&id, "Microsoft");
+
+    // Queue committed UTF-16 and ordinary text together, including a CJK
+    // surrogate pair. No keyboard layout or foreground focus is required.
+    for (msg, text) in [
+        (WM_CHAR, "echo ime-"),
+        (WM_IME_CHAR, "你好"),
+        (WM_CHAR, "-"),
+        (WM_IME_CHAR, "𠮷"),
+        (WM_CHAR, "-end\r"),
+    ] {
+        for unit in text.encode_utf16() {
+            // SAFETY: the test window lives until gui.stop. No borrowed buffers.
+            unsafe {
+                PostMessageW(
+                    Some(HWND(gui.hwnd as *mut _)),
+                    msg,
+                    WPARAM(unit.into()),
+                    LPARAM(1),
+                )
+                .unwrap();
+            }
+        }
+    }
+    gui.wait(&id, "(?m)^ime-你好-𠮷-end\\s*$");
+    gui.stop(false);
+}
+
+#[test]
 fn send_immediately_after_open_and_cancel_startup() {
     let gui = Gui::start();
     let id = gui.open("second");

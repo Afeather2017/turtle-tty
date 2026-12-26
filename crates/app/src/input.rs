@@ -163,8 +163,8 @@ pub fn encode_press(
     None
 }
 
-/// Encodes a character press directly (IME input arrives as `WM_CHAR`
-/// UTF-16 units without usable VK information). Control characters and
+/// Encodes UTF-16 units from `WM_CHAR` or `WM_IME_CHAR` directly.
+/// These messages have no usable virtual key. Control characters and
 /// Enter/Tab/Backspace go through [`encode_key`] so the modifier-dependent
 /// sequences match.
 pub fn encode_char_input(units: &[u16], mods: Mods, linefeed_newline: bool) -> Vec<u8> {

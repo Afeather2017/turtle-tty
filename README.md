@@ -25,6 +25,8 @@
 
 **键盘和鼠标**
 
+在 Windows 切换到中文输入法并确认处于中文模式。使用微软拼音时，输入 `nihao`，在终端光标旁用空格或数字选词。按 Esc 取消未确认的拼音。切换标签前请先选词，避免丢失正在输入的拼音。
+
 | 操作 | 快捷键 |
 |---|---|
 | 新建、关闭当前标签 | Ctrl+Shift+T、Ctrl+Shift+W |
@@ -38,7 +40,7 @@
 
 拖动选择，双击选词，三击选逻辑行，Ctrl+拖动做矩形选择。默认选中即复制，右键或中键粘贴。在接管鼠标的全屏程序中按住 Shift 可临时本地选择。标签太多时在标签栏滚轮横移，也可以用下拉菜单切换。`copy_on_select = false` 可关闭自动复制，`right_click = "menu"` 可把右键改成菜单。默认拒绝终端程序通过 OSC 52 读取剪贴板。
 
-[本地中文输入](docs/local.png) · [Breeze 双标签](docs/tabs.png) · [Solarized Light](docs/light.png)
+[微软拼音选词](docs/ime.png) · [本地中文输入](docs/local.png) · [Breeze 双标签](docs/tabs.png) · [Solarized Light](docs/light.png)
 
 **脚本和 AI 工具**
 

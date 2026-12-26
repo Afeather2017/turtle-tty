@@ -24,8 +24,8 @@ cargo build --release --locked -p putty-app
 
 | 改动范围 | 在仓库根目录执行 | 主要检查 |
 |---|---|---|
-| 窗口、多页和启动 | `cargo test --locked -p putty-app --test gui` | 关页、调整尺寸、中文输出和并发等待 |
-| 键盘和选择 | `cargo test --locked -p putty-app --lib` | 虚拟键、选区、事件队列和布局 |
+| 窗口、多页和启动 | `cargo test --locked -p putty-app --test gui` | 关页、调整尺寸、中文上屏顺序和并发等待 |
+| 键盘和选择 | `cargo test --locked -p putty-app --lib` | 虚拟键、输入法定位、选区、事件队列和布局 |
 | 本地进程 | `cargo test --locked -p putty-transport --test conpty` | 读写、尺寸、进程结束和句柄释放 |
 | SSH | `cargo test --locked -p putty-ssh --test inproc --test known_hosts` | 进程内服务器、逐跳策略和主机记录 |
 | 网格和控制序列 | `cargo test --locked -p putty-model -p putty-vt` | 单元格、分块输入、历史、重排和应答 |
