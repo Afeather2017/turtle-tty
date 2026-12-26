@@ -1,0 +1,13 @@
+# putty-rs theme
+# author = Atom
+# source = https://github.com/atom/one-dark-syntax
+
+name = "One Dark"
+author = "Atom"
+source = "https://github.com/atom/one-dark-syntax (MIT)"
+background = "#282c34"
+foreground = "#abb2bf"
+cursor = "#528bff"
+selection_background = "#3e4451"
+ansi = ["#282c34", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#abb2bf", "#5c6370", "#e06c75", "#98c379", "#e5c07b", "#61afef", "#c678dd", "#56b6c2", "#ffffff"]
+minimum_contrast = 1.5

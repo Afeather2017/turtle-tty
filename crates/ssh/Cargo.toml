@@ -1,0 +1,46 @@
+[package]
+name = "putty-ssh"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "SSH client session for putty-rs (russh): transport, authentication, host-key checking"
+
+[dependencies]
+putty-transport = { workspace = true }
+# russh's `default` feature set, except that `aws-lc-rs` (needs cmake/nasm at
+# build time) is replaced by `ring` (ships prebuilt objects for MSVC).
+russh = { workspace = true, features = [
+    "ring",
+    "flate2",
+    "cipher-aes-cbc",
+    "cipher-aes-ctr",
+    "cipher-aes-gcm",
+    "kex-dh",
+    "kex-ecdh",
+    "kex-mlkem",
+    "kex-mlkem-nistp",
+    "key-ecdsa",
+    "key-mldsa",
+    "key-rsa",
+    "key-encryption",
+    "hash-sha1",
+] }
+# Hidden inside the crate: callers only ever see a synchronous API.
+tokio = { version = "1", features = ["rt", "time", "net", "sync", "io-util", "macros"] }
+bytes = "1"
+# Same version as russh uses (feature-unified with it); named in our public API.
+ssh-key = "0.7"
+base64 = "0.22"
+hmac = "0.12"
+sha1 = "0.10"
+zeroize = "1"
+
+[dev-dependencies]
+tempfile = "3"
+futures = "0.3"
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "io-util", "net", "time", "sync"] }
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Threading",
+] }

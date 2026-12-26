@@ -1,0 +1,12 @@
+# Cargo and local release bundles
+/target/
+/dist/
+
+# Scratch workspaces, local test state and backups
+/.work/
+/.tmp/
+*.log
+
+# Separate upstream checkouts used for reference
+/konsole/
+/putty/

@@ -1,0 +1,58 @@
+# 保存为 %APPDATA%\putty-rs\config.toml，或把 PUTTY_RS_CONFIG_DIR 指向它的目录。
+# 连接前，把 example.org 和开发账号替换为自己的主机和用户名。
+[general]
+default_profile = "local"
+theme = "Breeze"
+font_size = 11.0
+# font_family = "Consolas"
+window_cols = 120
+window_rows = 36
+scrollback_lines = 10000
+copy_on_select = true
+right_click = "paste"
+confirm_close = "running"
+scroll_on_keystroke = true
+scroll_on_output = false
+allow_clipboard_read = false
+
+[general.ssh]
+keepalive_secs = 30
+connect_timeout_secs = 12
+use_agent = true
+# 指定后窗口和命令行可以共用同一份主机密钥记录。请填本机的绝对路径。
+# known_hosts_file = 'D:\Terminal\known_hosts'
+
+[profiles.local]
+kind = "local"
+
+[profiles.cmd]
+kind = "command"
+command = "cmd.exe /d"
+
+[profiles."浅色终端"]
+kind = "local"
+theme = "Solarized Light"
+font_size = 13.0
+
+[profiles.dev]
+kind = "ssh"
+host = "example.org"
+user = "developer"
+port = 22
+encoding = "utf-8"
+term = "xterm-256color"
+host_key_policy = "tofu"
+# auth = "key"
+# identity = 'D:\Keys\id_ed25519'
+# 只执行一条命令并保留输出时，可以启用下一行。
+# remote_command = "uname -a"
+
+# 第二台主机的例子。需要跳板时再启用 jump。
+[profiles.legacy]
+kind = "ssh"
+host = "legacy.example.org"
+user = "developer"
+encoding = "gbk"
+auth = "password"
+host_key_policy = "tofu"
+# jump = "dev"

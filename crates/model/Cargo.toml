@@ -1,0 +1,12 @@
+[package]
+name = "putty-model"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Terminal grid data model shared by the putty-rs emulator, renderer and tooling"
+
+[dependencies]
+serde = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

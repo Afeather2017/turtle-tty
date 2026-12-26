@@ -1,0 +1,304 @@
+//! Real Win32 message loop + IPC + ConPTY. Every wait is bounded.
+use putty_app::{run_app, AppOptions};
+use putty_ipc::{
+    CaptureFormat, CaptureResult, IpcClient, OpenResult, Request, Response, SessionInfo,
+    SessionsResult,
+};
+use std::{
+    fs,
+    path::PathBuf,
+    sync::{mpsc, Arc},
+    time::Duration,
+};
+
+struct Gui {
+    dir: PathBuf,
+    pipe: String,
+    done: mpsc::Receiver<i32>,
+    hwnd: isize,
+}
+
+struct Prompt;
+
+impl putty_ssh::Prompter for Prompt {
+    fn prompt(&self, p: putty_ssh::PromptRequest) -> Option<String> {
+        if p.secret {
+            std::env::var("PUTTY_RS_TEST_PASSWORD").ok()
+        } else {
+            None
+        }
+    }
+}
+
+impl Gui {
+    fn start() -> Self {
+        let id = putty_ipc::new_session_id();
+        let dir = std::env::temp_dir().join(format!("putty-gui-{id}"));
+        fs::create_dir(&dir).unwrap();
+        let pipe = format!(r"\\.\pipe\putty-gui-test-{id}");
+        let config = format!(
+            r#"[general]
+window_cols = 88
+window_rows = 20
+default_profile = "local"
+confirm_close = "never"
+[general.ssh]
+known_hosts_file = '{}'
+use_agent = false
+[profiles.local]
+kind = "local"
+shell = "cmd.exe /d"
+[profiles.second]
+kind = "command"
+command = "cmd.exe /d"
+[profiles.oneshot]
+host = "localhost"
+user = "Administrator"
+host_key_policy = "strict"
+auth = "password"
+remote_command = "whoami"
+[profiles.loopback]
+host = "localhost"
+user = "Administrator"
+host_key_policy = "accept_new"
+auth = "password"
+"#,
+            dir.join("known_hosts").display()
+        );
+        fs::write(dir.join("config.toml"), config).unwrap();
+        let options = AppOptions {
+            config_dir: Some(dir.clone()),
+            state_dir: Some(dir.clone()),
+            pipe_name: Some(pipe.clone()),
+            prompter: Some(Arc::new(Prompt)),
+            show_window: std::env::var_os("PUTTY_RS_SHOTS").is_some(),
+            ..AppOptions::default()
+        };
+        let (ready_tx, ready) = mpsc::channel();
+        let (done_tx, done) = mpsc::channel();
+        std::thread::spawn(move || {
+            let _ = done_tx.send(run_app(options, Some(ready_tx)));
+        });
+        let hwnd = ready
+            .recv_timeout(Duration::from_secs(10))
+            .expect("UI did not start");
+        Self {
+            dir,
+            pipe,
+            done,
+            hwnd,
+        }
+    }
+
+    fn request(&self, req: Request) -> Response {
+        let client = IpcClient::connect_to(&self.pipe, &self.dir.join("ipc-token")).unwrap();
+        let res = client.request(&req).unwrap();
+        assert!(res.ok, "{req:?}: {:?}", res.error);
+        res
+    }
+
+    fn tabs(&self) -> Vec<SessionInfo> {
+        self.request(Request::Sessions)
+            .into_typed::<SessionsResult>()
+            .unwrap()
+            .sessions
+    }
+
+    fn open(&self, name: &str) -> String {
+        self.request(Request::Open {
+            profile: name.into(),
+            cols: None,
+            rows: None,
+        })
+        .into_typed::<OpenResult>()
+        .unwrap()
+        .session
+        .id
+    }
+
+    fn send(&self, id: &str, text: &str) {
+        self.request(Request::Send {
+            session: id.into(),
+            text: Some(text.into()),
+            keys: None,
+            enter: true,
+        });
+    }
+
+    fn wait(&self, id: &str, pattern: &str) {
+        self.request(Request::Wait {
+            session: id.into(),
+            pattern: pattern.into(),
+            scrollback: 0,
+            timeout_ms: 8000,
+            absent: false,
+        });
+    }
+
+    fn screenshot(&self, name: &str) {
+        if let Some(dir) = std::env::var_os("PUTTY_RS_SHOTS") {
+            let dir = PathBuf::from(dir);
+            fs::create_dir_all(&dir).unwrap();
+            std::thread::sleep(Duration::from_millis(200));
+            putty_app::png::capture_window_png(self.hwnd, &dir.join(name)).unwrap();
+        }
+    }
+
+    fn stop(mut self, last_closed: bool) {
+        if !last_closed {
+            self.request(Request::Quit);
+        }
+        assert_eq!(
+            self.done
+                .recv_timeout(Duration::from_secs(6))
+                .expect("GUI failed to stop"),
+            0
+        );
+        self.hwnd = 0;
+        assert!(!self.dir.join("ipc-token").exists());
+        fs::remove_dir_all(&self.dir).unwrap();
+    }
+}
+
+impl Drop for Gui {
+    fn drop(&mut self) {
+        if self.hwnd != 0 {
+            use windows::Win32::{
+                Foundation::{HWND, LPARAM, WPARAM},
+                UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE},
+            };
+            // SAFETY: our test window. Post instead of blocking during test cleanup.
+            unsafe {
+                let _ = PostMessageW(
+                    Some(HWND(self.hwnd as *mut _)),
+                    WM_CLOSE,
+                    WPARAM(0),
+                    LPARAM(0),
+                );
+            }
+            if self.done.recv_timeout(Duration::from_secs(4)).is_ok() {
+                let _ = fs::remove_dir_all(&self.dir);
+            }
+        }
+    }
+}
+
+#[test]
+fn local_window_round_trip() {
+    let gui = Gui::start();
+    let ping = gui
+        .request(Request::Ping)
+        .into_typed::<putty_ipc::PingResult>()
+        .unwrap();
+    assert_eq!(ping.version, putty_ipc::VERSION);
+    let bad = IpcClient::connect_to(&gui.pipe, &gui.dir.join("ipc-token"))
+        .unwrap()
+        .request(&Request::Close {
+            session: "missing-session".into(),
+        })
+        .unwrap();
+    assert!(
+        !bad.ok,
+        "an invalid close must surface the error from the UI"
+    );
+    let tabs = gui.tabs();
+    assert_eq!(tabs.len(), 1);
+    let first = &tabs[0].id;
+    gui.wait(first, "Microsoft");
+    // Distinct pipe clients: a pending wait may not block the sender.
+    let (pipe, token, id) = (gui.pipe.clone(), gui.dir.join("ipc-token"), first.clone());
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let waiter = IpcClient::connect_to(&pipe, &token).unwrap();
+        let res = waiter
+            .request(&Request::Wait {
+                session: id,
+                pattern: "(?m)^smoke-你好\\s*$".into(),
+                scrollback: 0,
+                timeout_ms: 5000,
+                absent: false,
+            })
+            .unwrap();
+        let _ = tx.send(res);
+    });
+    std::thread::sleep(Duration::from_millis(100));
+    gui.send(first, "echo smoke-你好");
+    assert!(rx.recv_timeout(Duration::from_secs(6)).unwrap().ok);
+    let cap: CaptureResult = gui
+        .request(Request::Capture {
+            session: first.clone(),
+            scrollback: 0,
+            last_command: false,
+            format: CaptureFormat::Text,
+            trailing_blank_rows: false,
+        })
+        .into_typed()
+        .unwrap();
+    assert!(cap.text.unwrap().contains("smoke-你好"));
+    if std::env::var_os("PUTTY_RS_SHOTS").is_some() {
+        gui.send(first, "prompt $E[36m$P$E[0m$G ");
+        gui.send(first, "echo 中文输入和颜色测试");
+        gui.wait(first, "(?m)^中文输入和颜色测试\\s*$");
+    }
+    gui.screenshot("local.png");
+    let second = gui.open("second");
+    gui.wait(&second, "Microsoft");
+    assert_eq!(gui.tabs().len(), 2);
+    gui.request(Request::Resize {
+        session: second.clone(),
+        cols: 92,
+        rows: 22,
+    });
+    let tab = &gui.tabs()[1];
+    assert_eq!((tab.cols, tab.rows), (92, 22));
+    gui.send(&second, "echo second-tab");
+    gui.wait(&second, "(?m)^second-tab\\s*$");
+    gui.screenshot("two.png");
+    gui.request(Request::SetTheme {
+        name: Some("Solarized Light".into()),
+    });
+    gui.screenshot("light.png");
+    gui.request(Request::Close { session: second });
+    assert_eq!(gui.tabs()[0].id, *first);
+    gui.stop(false);
+}
+
+#[test]
+fn send_immediately_after_open_and_cancel_startup() {
+    let gui = Gui::start();
+    let id = gui.open("second");
+    gui.send(&id, "echo first-keystrokes");
+    gui.wait(&id, "(?m)^first-keystrokes\\s*$");
+    let third = gui.open("second");
+    gui.request(Request::Close { session: third });
+    assert_eq!(gui.tabs().len(), 2);
+    gui.stop(false);
+}
+
+#[test]
+fn closing_the_last_chatty_tab_exits() {
+    let gui = Gui::start();
+    let id = gui.tabs().remove(0).id;
+    gui.wait(&id, "Microsoft");
+    gui.send(
+        &id,
+        "for /l %n in (1,1,18000) do @echo noisy-%n abcdefghijklmnopqrstuvwxyz",
+    );
+    gui.wait(&id, "(?m)^noisy-[0-9]+ abcdef");
+    gui.request(Request::Close { session: id });
+    gui.stop(true);
+}
+
+#[test]
+#[ignore = "requires local OpenSSH server and PUTTY_RS_TEST_PASSWORD"]
+fn ssh_loopback() {
+    let gui = Gui::start();
+    let id = gui.open("loopback");
+    gui.wait(&id, "Microsoft");
+    gui.send(&id, "whoami");
+    gui.wait(&id, r"(?im)^.*\\administrator\s*$");
+    assert!(gui.dir.join("known_hosts").is_file());
+    let once = gui.open("oneshot");
+    gui.wait(&once, r"(?im)^.*\\administrator\s*$");
+    gui.stop(false);
+}

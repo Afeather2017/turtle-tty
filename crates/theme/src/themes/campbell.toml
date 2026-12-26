@@ -1,0 +1,13 @@
+# putty-rs theme
+# author = Microsoft
+# source = Windows Terminal Campbell
+
+name = "Campbell"
+author = "Microsoft"
+source = "https://github.com/microsoft/terminal (MIT)"
+background = "#0c0c0c"
+foreground = "#cccccc"
+cursor = "#ffffff"
+selection_background = "#ffffff"
+ansi = ["#0c0c0c", "#c50f1f", "#13a10e", "#c19c00", "#0037da", "#881798", "#3a96dd", "#cccccc", "#767676", "#e74856", "#16c60c", "#f9f1a5", "#3b78ff", "#b4009e", "#61d6d6", "#f2f2f2"]
+minimum_contrast = 1.5

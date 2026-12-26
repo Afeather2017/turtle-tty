@@ -1,0 +1,13 @@
+# putty-rs theme
+# author = ayu
+# source = https://github.com/alphajack/ayu-colors
+
+name = "Ayu Dark"
+author = "ayu"
+source = "https://github.com/alphajack/ayu-colors (MIT)"
+background = "#0f1419"
+foreground = "#e6e1cf"
+cursor = "#e6b450"
+selection_background = "#253b4d"
+ansi = ["#010606", "#ff3333", "#aad94c", "#e7c547", "#36a3d9", "#d2a6ff", "#95e6cb", "#bfc7d5", "#39414d", "#ff6666", "#b8e34e", "#ffcf4c", "#73b8ff", "#dcaeea", "#a1e8de", "#d9d9d9"]
+minimum_contrast = 1.5

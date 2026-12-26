@@ -1,0 +1,13 @@
+# putty-rs theme
+# author = Tommaso Laurenzi
+# source = https://github.com/rebelot/kanagawa.nvim
+
+name = "Kanagawa"
+author = "Tommaso Laurenzi"
+source = "https://github.com/rebelot/kanagawa.nvim"
+background = "#1f1f28"
+foreground = "#dcd7ba"
+cursor = "#c8c093"
+selection_background = "#2d4f67"
+ansi = ["#090618", "#c34043", "#76946a", "#ff9e3b", "#7fb4ca", "#957fb8", "#6a9589", "#c0c8c7", "#727169", "#e82424", "#98bb6c", "#ffa066", "#7fb4ca", "#938ab9", "#7aa89f", "#dcd7ba"]
+minimum_contrast = 1.5

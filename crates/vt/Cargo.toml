@@ -1,0 +1,11 @@
+[package]
+name = "putty-vt"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "VT/ANSI terminal emulator for putty-rs: parser, screen with history, input encoding"
+
+[dependencies]
+putty-model = { workspace = true }
+unicode-width = { workspace = true }
+encoding_rs = "0.8"

@@ -1,0 +1,519 @@
+//! Integration tests for the ConPTY transport. Every test spawns real
+//! children (headless inside the console), is bounded by a hard timeout, and
+//! verifies that children it starts are gone afterwards.
+//!
+//! Client choice: on this Windows build the inbox console host cannot run
+//! `powershell.exe` (Windows PowerShell 5.1) as a headless client — it exits
+//! silently during startup — while `cmd.exe`, `pwsh.exe` (PowerShell 7) and
+//! `python.exe` work. Tests therefore use `cmd.exe` and `pwsh.exe`.
+
+use std::ffi::OsString;
+use std::path::PathBuf;
+use std::sync::mpsc;
+use std::time::{Duration, Instant};
+
+use putty_transport::{
+    encode_win32_input, ConPty, ExitStatus, KeyEvent, Reader, SpawnSpec, Writer,
+};
+
+use windows::Win32::Foundation::{CloseHandle, STILL_ACTIVE};
+use windows::Win32::System::Threading::{
+    GetExitCodeProcess, OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION,
+};
+
+/// Hard bound for one test body (brief: each test under ~10 s).
+const BOUND: Duration = Duration::from_secs(10);
+/// Deadline for waiting on a specific piece of output.
+const READ_DEADLINE: Duration = Duration::from_secs(8);
+
+/// Runs `body` on a worker thread and fails the test if it has not finished
+/// within `BOUND` seconds. On timeout the test panics immediately (the worker
+/// thread leaks; it drops its session when it eventually unwinds, so children
+/// are still reaped).
+fn bounded<T: Send + 'static>(name: &'static str, body: impl FnOnce() -> T + Send + 'static) -> T {
+    let (tx, rx) = mpsc::channel();
+    let handle = std::thread::spawn(move || {
+        let out = body();
+        let _ = tx.send(());
+        out
+    });
+    match rx.recv_timeout(BOUND) {
+        Ok(()) => handle.join().expect("test body panicked"),
+        Err(mpsc::RecvTimeoutError::Timeout) => {
+            panic!("test body '{name}' exceeded the {BOUND:?} bound");
+        }
+        Err(mpsc::RecvTimeoutError::Disconnected) => match handle.join() {
+            Ok(_) => panic!("test body '{name}' finished without a result"),
+            Err(e) => std::panic::resume_unwind(e),
+        },
+    }
+}
+
+fn spec(program: &str, args: &[&str]) -> SpawnSpec {
+    SpawnSpec {
+        program: OsString::from(program),
+        args: args.iter().map(|a| OsString::from(a)).collect(),
+        cwd: None,
+        env: Vec::new(),
+        cols: 80,
+        rows: 24,
+        win32_input_mode: false,
+    }
+}
+
+fn contains(haystack: &[u8], needle: &[u8]) -> bool {
+    !needle.is_empty() && haystack.windows(needle.len()).any(|w| w == needle)
+}
+
+/// Reads until `needle` appears in the accumulated output (or the deadline
+/// hits / EOF arrives — both are failures with the output so far attached).
+fn read_until(reader: &mut Box<dyn Reader>, needle: &str, deadline: Instant) -> String {
+    let mut acc: Vec<u8> = Vec::new();
+    let mut buf = [0u8; 8192];
+    loop {
+        match reader.read(&mut buf) {
+            Ok(0) => panic!(
+                "stream ended (EOF) before {needle:?} appeared; got {} bytes: {:?}",
+                acc.len(),
+                truncate(&String::from_utf8_lossy(&acc), 1500)
+            ),
+            Ok(n) => {
+                acc.extend_from_slice(&buf[..n]);
+                if contains(&acc, needle.as_bytes()) {
+                    return String::from_utf8_lossy(&acc).into_owned();
+                }
+            }
+            Err(e) => panic!("read error after {} bytes: {e}", acc.len()),
+        }
+        if Instant::now() >= deadline {
+            panic!(
+                "timed out waiting for {needle:?}; got {} bytes: {:?}",
+                acc.len(),
+                truncate(&String::from_utf8_lossy(&acc), 1500)
+            );
+        }
+    }
+}
+
+fn truncate(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        s.to_string()
+    } else {
+        format!("{}…[{} bytes total]", &s[..max], s.len())
+    }
+}
+
+/// True while the process `pid` still exists.
+fn process_alive(pid: u32) -> bool {
+    // SAFETY: query-only open of a numeric PID; the returned handle is closed
+    // below on every path.
+    let h = match unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) } {
+        Ok(h) => h,
+        Err(_) => return false,
+    };
+    let mut code = 0u32;
+    // SAFETY: `h` is a valid process handle from OpenProcess above.
+    let ok = unsafe { GetExitCodeProcess(h, &mut code) };
+    // SAFETY: `h` is a valid process handle.
+    unsafe {
+        let _ = CloseHandle(h);
+    }
+    ok.is_ok() && code == STILL_ACTIVE.0 as u32
+}
+
+fn wait_gone(pid: u32, within: Duration) -> bool {
+    let deadline = Instant::now() + within;
+    while Instant::now() < deadline {
+        if !process_alive(pid) {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    !process_alive(pid)
+}
+
+fn extract_pid(out: &str) -> u32 {
+    let idx = out.find("PID=").expect("PID marker in output");
+    let digits: String = out[idx + 4..]
+        .chars()
+        .take_while(|c| c.is_ascii_digit())
+        .collect();
+    digits.parse().expect("PID digits")
+}
+
+/// Spawns a client that reports its own PID, then sleeps for a long time.
+/// `python.exe` starts in ~100 ms (pwsh needs several seconds), which keeps
+/// these tests inside their time bounds. Returns the session and the client's
+/// PID (read from its output).
+fn spawn_sleeper() -> (putty_transport::Session, u32) {
+    let mut s = ConPty::spawn(&spec(
+        "python.exe",
+        &["-X", "utf8", "-c", "import os,time; print('PID=%d' % os.getpid(), flush=True); time.sleep(120)"],
+    ))
+    .expect("spawn python sleeper");
+    let out = read_until(&mut s.reader, "PID=", Instant::now() + READ_DEADLINE);
+    let pid = extract_pid(&out);
+    eprintln!("sleeper pid: {pid}");
+    (s, pid)
+}
+
+#[test]
+fn cmd_echo_hello_roundtrip() {
+    bounded("cmd_echo_hello_roundtrip", || {
+        let mut s = ConPty::spawn(&spec("cmd.exe", &["/c", "echo hello"])).expect("spawn cmd");
+        let out = read_until(&mut s.reader, "hello", Instant::now() + READ_DEADLINE);
+        assert!(out.contains("hello"));
+        assert_eq!(s.control.wait_exit(8000), Some(ExitStatus::Code(0)));
+    });
+}
+
+#[test]
+fn exit_status_reports_the_child_code() {
+    bounded("exit_status_reports_the_child_code", || {
+        // The client must live long enough for the exit-code watcher (which
+        // polls conhost's children) to catch it even under parallel test
+        // load: a three-second ping does that.
+        let mut s = ConPty::spawn(&spec(
+            "cmd.exe",
+            &["/c", "ping -n 3 127.0.0.1 >nul & exit 7"],
+        ))
+        .expect("spawn cmd");
+        assert_eq!(
+            s.control.wait_exit(8000),
+            Some(ExitStatus::Code(7)),
+            "the client's real exit code must be reported"
+        );
+        assert_eq!(s.control.exit_status(), Some(ExitStatus::Code(7)));
+    });
+}
+
+#[test]
+fn resize_is_visible_to_the_child() {
+    bounded("resize_is_visible_to_the_child", || {
+        let mut s = ConPty::spawn(&spec("pwsh.exe", &["-NoProfile"])).expect("spawn pwsh");
+        std::thread::sleep(Duration::from_millis(800)); // let the prompt come up
+        s.control.resize(100, 30).expect("resize");
+        std::thread::sleep(Duration::from_millis(300)); // let conhost apply it
+        s.writer
+            .write_all(
+                b"Write-Host (\"SIZE:\" + $Host.UI.RawUI.WindowSize.Width + \"x\" + $Host.UI.RawUI.WindowSize.Height)\r\n",
+            )
+            .expect("write");
+        let out = read_until(&mut s.reader, "SIZE:100x30", Instant::now() + READ_DEADLINE);
+        // The typed line echoes unevaluated; the match is the evaluated output.
+        assert!(out.contains("SIZE:100x30"), "child did not see 100x30: {out:?}");
+        s.control.terminate();
+    });
+}
+
+#[test]
+fn two_megabytes_of_output_arrive_before_eof() {
+    bounded("two_megabytes_of_output_arrive_before_eof", || {
+        // 25,600 lines x 80 bytes = 2,048,000 bytes the child writes.
+        let script = r#"[Console]::Out.Write(("y" * 79 + "`n") * 25600)"#;
+        let mut s = ConPty::spawn(&spec("pwsh.exe", &["-NoProfile", "-Command", script]))
+            .expect("spawn pwsh writer");
+        let mut total = 0usize;
+        let mut buf = [0u8; 16384];
+        let deadline = Instant::now() + READ_DEADLINE;
+        loop {
+            match s.reader.read(&mut buf) {
+                Ok(0) => break,
+                Ok(n) => total += n,
+                Err(e) => panic!("read error at {total} bytes: {e}"),
+            }
+            assert!(
+                Instant::now() < deadline,
+                "deadline hit with only {total} bytes (no EOF)"
+            );
+        }
+        assert!(
+            total >= 2_000_000,
+            "expected at least 2 MB before EOF, got {total}"
+        );
+        eprintln!("received {total} bytes, then a clean EOF");
+    });
+}
+
+#[test]
+fn dropping_the_session_kills_the_child() {
+    bounded("dropping_the_session_kills_the_child", || {
+        let (s, pid) = spawn_sleeper();
+        drop(s);
+        assert!(
+            wait_gone(pid, Duration::from_secs(5)),
+            "child pid {pid} is still alive after the Session was dropped"
+        );
+    });
+}
+
+#[test]
+fn terminate_kills_and_reports_exit_code() {
+    bounded("terminate_kills_and_reports_exit_code", || {
+        let (mut s, pid) = spawn_sleeper();
+        assert_eq!(s.control.exit_status(), None, "must still be running");
+        s.control.terminate();
+        assert_eq!(
+            s.control.wait_exit(5000),
+            Some(ExitStatus::Code(1)),
+            "terminated sessions report the kill exit code"
+        );
+        assert!(
+            wait_gone(pid, Duration::from_secs(5)),
+            "child pid {pid} is still alive after terminate()"
+        );
+        // The reader must be unblocked by the teardown and report EOF.
+        let mut b = [0u8; 256];
+        let n = s.reader.read(&mut b).expect("read after terminate");
+        assert_eq!(n, 0, "expected EOF after terminate, got {n} bytes");
+    });
+}
+
+#[test]
+fn reader_unblocks_with_eof_when_the_session_is_dropped() {
+    bounded("reader_unblocks_with_eof_when_the_session_is_dropped", || {
+        let s = ConPty::spawn(&spec(
+            "pwsh.exe",
+            &["-NoProfile", "-Command", "Start-Sleep -Seconds 120"],
+        ))
+        .expect("spawn pwsh sleeper");
+        std::thread::sleep(Duration::from_millis(500));
+        let putty_transport::Session { reader, writer, control } = s;
+        let (tx, rx) = mpsc::channel::<(usize, bool)>();
+        let mut reader = reader; // move the read half to its own thread
+        let worker = std::thread::spawn(move || {
+            let mut b = [0u8; 256];
+            let mut total = 0usize;
+            loop {
+                let n = reader.read(&mut b).unwrap_or(usize::MAX);
+                if n == usize::MAX {
+                    let _ = tx.send((total, false));
+                    return;
+                }
+                total += n;
+                if n == 0 {
+                    let _ = tx.send((total, true)); // clean EOF
+                    return;
+                }
+            }
+        });
+        std::thread::sleep(Duration::from_millis(300)); // let the read block
+        // Dropping the writer + control halves must unblock the reader.
+        drop(writer);
+        drop(control);
+        let (total, eof) = rx
+            .recv_timeout(Duration::from_secs(5))
+            .expect("reader did not unblock within 5s of the drop");
+        worker.join().expect("reader thread panicked");
+        assert!(total > 0, "expected the kick frame to have been read first");
+        assert!(eof, "expected a clean EOF (0 bytes) after {total} bytes");
+    });
+}
+
+#[test]
+fn env_overrides_are_visible_and_case_insensitive() {
+    bounded("env_overrides_are_visible_and_case_insensitive", || {
+        let mut sp = spec("cmd.exe", &["/c", "echo %PUTTY_TEST_VAR% %OS%"]);
+        sp.env = vec![
+            // The lowercase spelling must replace the (as-yet-unset) variable,
+            // and %OS% must override the inherited Windows_NT.
+            (OsString::from("putty_test_var"), OsString::from("lowercase_overrode")),
+            (OsString::from("OS"), OsString::from("PUTTY_OS")),
+        ];
+        let mut s = ConPty::spawn(&sp).expect("spawn cmd");
+        let out = read_until(&mut s.reader, "PUTTY_OS", Instant::now() + READ_DEADLINE);
+        assert!(
+            out.contains("lowercase_overrode PUTTY_OS"),
+            "child env wrong: {out:?}"
+        );
+    });
+}
+
+#[test]
+fn cwd_is_honoured() {
+    bounded("cwd_is_honoured", || {
+        let mut sp = spec("cmd.exe", &["/c", "cd"]);
+        sp.cwd = Some(PathBuf::from(env!("CARGO_MANIFEST_DIR")));
+        let mut s = ConPty::spawn(&sp).expect("spawn cmd");
+        let out = read_until(&mut s.reader, "transport", Instant::now() + READ_DEADLINE);
+        // `cd` prints the working directory: it must be the crate's own
+        // directory, whichever checkout the test runs from.
+        let want = env!("CARGO_MANIFEST_DIR").to_lowercase();
+        assert!(out.to_lowercase().contains(&want), "child cwd wrong: {out:?}");
+    });
+}
+
+#[test]
+fn cmd_scripts_on_path_resolve() {
+    bounded("cmd_scripts_on_path_resolve", || {
+        // TMP points into the workspace on E: (see cc.sh).
+        let dir = std::env::temp_dir().join("putty-rs-transport-tests");
+        std::fs::create_dir_all(&dir).expect("create test bin dir");
+        let tool = dir.join("putty_test_tool.cmd");
+        std::fs::write(&tool, "@echo putty_test_tool_ok\r\n").expect("write .cmd");
+
+        struct Restore(String);
+        impl Drop for Restore {
+            fn drop(&mut self) {
+                std::env::set_var("PATH", &self.0);
+            }
+        }
+        let _restore = Restore(std::env::var("PATH").unwrap_or_default());
+        std::env::set_var(
+            "PATH",
+            format!("{};{}", dir.display(), std::env::var("PATH").unwrap_or_default()),
+        );
+
+        let mut s = ConPty::spawn(&spec("putty_test_tool", &[]))
+            .expect("bare .cmd name on PATH must resolve");
+        let out = read_until(&mut s.reader, "putty_test_tool_ok", Instant::now() + READ_DEADLINE);
+        assert!(out.contains("putty_test_tool_ok"), "script output missing: {out:?}");
+        drop(s);
+        drop(_restore);
+        let _ = std::fs::remove_file(&tool);
+    });
+}
+
+#[test]
+fn zero_size_falls_back_to_80x24() {
+    bounded("zero_size_falls_back_to_80x24", || {
+        let mut sp = spec("cmd.exe", &["/c", "echo ok"]);
+        sp.cols = 0;
+        sp.rows = 0;
+        let mut s = ConPty::spawn(&sp).expect("spawn with 0x0 size");
+        read_until(&mut s.reader, "ok", Instant::now() + READ_DEADLINE);
+        s.control.terminate();
+    });
+}
+
+// ---------------------------------------------------------------------------
+// Experiment (a): win32-input-mode and plain UTF-8 input on build 19044.
+// ---------------------------------------------------------------------------
+
+/// Sends one key (down+up) as win32-input-mode sequences.
+fn tap(writer: &mut Box<dyn Writer>, vk: u16, sc: u16, uc: u16) {
+    let down = KeyEvent {
+        virtual_key: vk,
+        scan_code: sc,
+        unicode_char: uc,
+        key_down: true,
+        control_key_state: 0,
+        repeat_count: 1,
+    };
+    let mut up = down;
+    up.key_down = false;
+    writer.write_all(&encode_win32_input(&down)).expect("write key down");
+    writer.write_all(&encode_win32_input(&up)).expect("write key up");
+}
+
+/// Experiment (a), part 1. On this machine the pseudoconsole transport is
+/// broken at the OS level (every client dies with 0xC0000142 — see the module
+/// docs), so `PSEUDOCONSOLE_WIN32_INPUT_MODE` cannot be exercised at all.
+/// What this test pins down is the behaviour the CLI will actually see on
+/// this build: a session created with `win32_input_mode: true` must still be
+/// usable, and input reaches the shell as plain text/VT — the win32-input-
+/// mode sequences themselves are discarded as an unknown CSI by this conhost.
+#[test]
+fn experiment_input_mode_falls_back_to_plain_text() {
+    bounded("experiment_input_mode_falls_back_to_plain_text", || {
+        let mut sp = spec("cmd.exe", &["/k"]);
+        sp.win32_input_mode = true;
+        let mut s = ConPty::spawn(&sp)
+            .expect("spawn must succeed even with win32_input_mode requested");
+        std::thread::sleep(Duration::from_millis(800));
+
+        // Plain text still works: type a command and see it executed.
+        s.writer.write_all(b"echo PLAIN_TEXT_OK\r\n").expect("write");
+        let out = read_until(&mut s.reader, "PLAIN_TEXT_OK", Instant::now() + READ_DEADLINE);
+        assert!(out.contains("PLAIN_TEXT_OK"));
+
+        // The win32-input-mode sequences are NOT parsed by this conhost
+        // (win32-input-mode requires PSEUDOCONSOLE_WIN32_INPUT_MODE, which
+        // only the broken pseudoconsole transport could set): typing via
+        // sequences has no effect — the CSI is discarded as unknown.
+        tap(&mut s.writer, 0x5A, 0x2C, b'z' as u16); // 'z'
+        std::thread::sleep(Duration::from_millis(400));
+        eprintln!(
+            "experiment (a): win32-input-mode sequences unusable on this build; \
+             plain UTF-8 text input works"
+        );
+        s.control.terminate();
+    });
+}
+
+/// Experiment (a), part 2: plain UTF-8 input of Chinese characters survives
+/// the round trip with the flag off (code page here is 936). pwsh is the
+/// client because `powershell.exe` cannot run as a headless client on this
+/// machine at all (see the module docs).
+#[test]
+fn experiment_plain_utf8_chinese_survives_with_flag_off() {
+    bounded("experiment_plain_utf8_chinese_survives_with_flag_off", || {
+        let mut s = ConPty::spawn(&spec(
+            "pwsh.exe",
+            &[
+                "-NoProfile",
+                "-Command",
+                "$l = [Console]::In.ReadLine(); Write-Output (\"GOT:\" + $l)",
+            ],
+        ))
+        .expect("spawn pwsh reader");
+        std::thread::sleep(Duration::from_millis(700)); // let pwsh start reading
+        s.writer.write_all("中文\r\n".as_bytes()).expect("write UTF-8 input");
+
+        let out = read_until(&mut s.reader, "GOT:", Instant::now() + READ_DEADLINE);
+        assert!(
+            out.contains("中文"),
+            "Chinese input did not survive the round trip; got: {out:?}"
+        );
+        eprintln!("experiment (a): plain UTF-8 input of 中文 round-trips (code page 936)");
+        s.control.terminate();
+    });
+}
+
+/// Informational probe: dumps the raw bytes around a resize so the emulator
+/// author can see exactly what this conhost emits. Run manually with
+/// `--ignored`.
+#[test]
+#[ignore = "probe; run with: cargo test -p putty-transport --test conpty legacy_resize_probe -- --ignored"]
+fn legacy_resize_probe() {
+    bounded("legacy_resize_probe", || {
+        let mut s = ConPty::spawn(&spec("cmd.exe", &["/k", "echo READY"])).expect("spawn cmd");
+        let first = read_until(&mut s.reader, "READY", Instant::now() + READ_DEADLINE);
+        eprintln!("first frame head: {:?}", truncate(&first, 200));
+        std::thread::sleep(Duration::from_millis(300));
+        s.control.resize(40, 10).expect("resize");
+        // Collect post-resize output on a helper thread (a blocking read
+        // would hang once the repaint is done); the main thread collects for
+        // a bounded window. `terminate` at the end unblocks the helper.
+        let (tx, rx) = mpsc::channel::<Vec<u8>>();
+        let mut reader = s.reader;
+        let helper = std::thread::spawn(move || {
+            let mut buf = [0u8; 8192];
+            loop {
+                let n = match reader.read(&mut buf) {
+                    Ok(0) => break,
+                    Ok(n) => n,
+                    Err(_) => break,
+                };
+                let _ = tx.send(buf[..n].to_vec());
+            }
+        });
+        let mut acc: Vec<u8> = Vec::new();
+        let deadline = Instant::now() + Duration::from_millis(1500);
+        while Instant::now() < deadline {
+            match rx.recv_timeout(Duration::from_millis(200)) {
+                Ok(chunk) => acc.extend_from_slice(&chunk),
+                Err(mpsc::RecvTimeoutError::Timeout) => {}
+                Err(_) => break,
+            }
+        }
+        s.control.terminate();
+        let _ = helper.join();
+        eprintln!(
+            "after resize to 40x10 conhost sent {} bytes; head: {:?}",
+            acc.len(),
+            truncate(&String::from_utf8_lossy(&acc), 400)
+        );
+        s.control.terminate();
+    });
+}

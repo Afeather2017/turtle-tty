@@ -1,0 +1,13 @@
+# putty-rs theme
+# author = Catppuccin
+# source = https://github.com/catppuccin/catppuccin
+
+name = "Catppuccin Latte"
+author = "Catppuccin"
+source = "https://github.com/catppuccin/catppuccin (MIT)"
+background = "#eff1f5"
+foreground = "#4c4f69"
+cursor = "#dc8a78"
+selection_background = "#acb0be"
+ansi = ["#5c5f77", "#d20f39", "#40a02b", "#df8e1d", "#1e66f5", "#8839ef", "#179299", "#6c6f85", "#9ca0b0", "#d20f39", "#40a02b", "#df8e1d", "#1e66f5", "#8839ef", "#179299", "#8c8fa1"]
+minimum_contrast = 1.5

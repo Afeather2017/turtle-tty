@@ -1,0 +1,42 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[workspace.dependencies]
+putty-model = { path = "crates/model" }
+putty-vt = { path = "crates/vt" }
+putty-theme = { path = "crates/theme" }
+putty-config = { path = "crates/config" }
+putty-transport = { path = "crates/transport" }
+putty-ssh = { path = "crates/ssh" }
+putty-render = { path = "crates/render" }
+putty-ipc = { path = "crates/ipc" }
+putty-cli = { path = "crates/cli" }
+
+# Pinned once for the whole workspace. A crate adds its own `features` list on
+# top of these (Cargo unions them), e.g.
+#   windows = { workspace = true, features = ["Win32_Graphics_Gdi"] }
+windows = { version = "0.62", features = [] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "1"
+toml_edit = "0.25"
+unicode-width = "0.2"
+russh = { version = "0.66", default-features = false }
+
+[profile.release]
+opt-level = 3
+lto = "thin"
+codegen-units = 1
+strip = "debuginfo"
+
+[profile.release.package.putty-vt]
+opt-level = 3
+
+[profile.dev.package.putty-vt]
+opt-level = 2

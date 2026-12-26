@@ -1,0 +1,12 @@
+[package]
+name = "putty-render"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "CPU-only GDI terminal renderer for putty-rs"
+
+[dependencies]
+putty-model = { workspace = true }
+putty-vt = { workspace = true }
+putty-theme = { workspace = true }
+windows = { workspace = true, features = ["Win32_Foundation", "Win32_Graphics_Gdi"] }
