@@ -1,6 +1,6 @@
 # putty-rs · Windows x64
 
-双击 **putty-rs.exe** 即可打开本地终端。首次启动会创建 `local` 配置，优先寻找 PowerShell 7，接着尝试 Windows PowerShell 和 cmd。每次启动都打开独立窗口，每个窗口运行一个会话。
+双击 **putty-rs.exe** 即可打开本地终端。首次启动会创建 `local` 配置。未指定 `shell` 或全局 `default_shell` 时，按 PowerShell 7 (`pwsh.exe`)、Nushell (`nu.exe`)、Windows PowerShell (`powershell.exe`)、`cmd.exe` 的顺序在 PATH 中查找。每次启动都打开独立窗口，每个窗口运行一个会话。
 
 这是 Windows 原生的本地终端。文字和窗口内容由 CPU 和 GDI 绘制。程序可直接运行，用户配置默认存在 Windows 账户目录中。无需安装 Rust 或 Python。
 
@@ -8,6 +8,20 @@
 - [config.example.toml](config.example.toml) 包含三种本地配置。程序不会自动加载示例。已有配置时只复制需要的段落，手动修改后从 **右键菜单 → 重新加载配置** 应用。启动程序、编码等参数在下次开窗时生效。
 - `kind = "local"` 可用 `shell = "cmd.exe /d"` 固定 shell。`kind = "command"` 用 `command = "wsl.exe ~"` 启动指定本地程序。
 - 可以用 `PUTTY_RS_CONFIG_DIR` 指定配置目录，用 `PUTTY_RS_STATE_DIR` 指定运行状态目录。默认状态目录是 `%LOCALAPPDATA%\putty-rs`。只重定向配置目录时，状态也会跟到该目录。命令行通过状态目录发现当前用户的各个窗口。
+
+**使用 Nushell**
+
+安装 Nushell 并将 `nu.exe` 加入 PATH 后，编辑已有的 `[profiles.local]` 段即可固定使用 nu，即使同时安装了 PowerShell 7。
+
+```toml
+[profiles.local]
+kind = "local"
+shell = "nu"
+```
+
+nu 本身不依赖 `TERM`。为了让 ssh、vim、less 等子程序识别终端能力，本地 nu 默认获得 `TERM=xterm-256color` 和 `COLORTERM=truecolor`。在 nu 中运行 `^cmd.exe /d /c set TERM` 可检查子进程收到的值。
+
+**多行粘贴可能立即执行命令。** Windows 版 nu 0.112.2 实测会在按 Enter 前执行第一行。请先检查内容，逐行粘贴。Ctrl+C 和命令捕获的实测行为见 [Nushell 兼容性](docs/features/local.md#nushell-兼容性)。
 
 **键盘和鼠标**
 

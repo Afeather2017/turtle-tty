@@ -37,6 +37,8 @@ close_exited = "Enter"
 
 [profiles.local]
 kind = "local"
+# 默认依次查找 pwsh.exe、nu.exe、powershell.exe、cmd.exe。取消下一行的注释可固定使用 Nushell。
+# shell = "nu"
 
 [profiles.cmd]
 kind = "command"

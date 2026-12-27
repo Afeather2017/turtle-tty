@@ -178,7 +178,7 @@ pub struct General {
     pub alt_screen_scroll: bool,
     /// Use `PSEUDOCONSOLE_WIN32_INPUT_MODE` for local shells when the OS supports it. Default true.
     pub win32_input_mode: bool,
-    /// Shell for `kind = "local"` profiles without `shell`; `None` = first of pwsh, powershell, cmd.
+    /// Shell for `kind = "local"` profiles without `shell`; `None` uses the shell search order.
     pub default_shell: Option<String>,
     /// Initial window size in cells. Defaults 120 x 36.
     pub window_cols: u16,

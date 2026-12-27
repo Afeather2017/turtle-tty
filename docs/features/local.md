@@ -8,9 +8,18 @@
 
 | 配置 | 实际行为 |
 |---|---|
-| `kind = "local"` | 依次查找 profile 的 `shell`、全局 `default_shell`、PATH 里的 `pwsh.exe`、`powershell.exe` 和 `cmd.exe`。识别为 POSIX shell 时预设 `TERM=xterm-256color` |
+| `kind = "local"` | 依次查找 profile 的 `shell`、全局 `default_shell`、PATH 里的 `pwsh.exe`、`nu.exe`、`powershell.exe` 和 `cmd.exe`。POSIX shell 和 Nushell 都预设 `TERM=xterm-256color` |
 | `kind = "command"` | 按 Windows 命令行引号规则拆分 `command`，直接启动程序。需要管道或重定向时显式指定解释器。没有可用命令时退回 shell 解析 |
 | `env` 和 `cwd` | profile 的环境变量可覆盖自动添加的默认值。工作目录交给新进程 |
+
+## Nushell 兼容性
+
+首次启动创建的 `local` 配置省略 `shell`，每次开窗都按上表解析。要固定使用 Nushell，可在 `[profiles.local]` 中写 `shell = "nu"`。以下行为在 Windows 版 nu 0.112.2 和随包 ConPTY 下验证。
+
+- ↑ 和 ↓ 可切换历史记录。Ctrl+C 可取消当前输入，但实测未能提前结束 nu 内置的 `sleep`。空行按 Ctrl+D 退出时横幅显示退出码 0，`exit 7` 显示 7。按 Enter 关窗。
+- 即使 `$env.config.bracketed_paste` 为 `true`，用中键粘贴两行命令时，第一行也会立即执行，第二行留在编辑区。LF 和 CRLF 都有这一现象。请逐行粘贴，或先在编辑器里检查脚本。
+- `capture ID --last-command` 使用 OSC 133 的输出标记。此版本默认发送标记。需要恢复时可在 nu 的 `config.nu` 中设置 `$env.config.shell_integration.osc133 = true`。捕获范围内没有输出标记时，返回与普通 `capture` 相同的内容。
+- OSC 1337 用于[内联图片](../../README.md)。在 `[general]` 中开启 `images = true` 后，可在仓库根目录用 `^target\release\putty-rs.exe img photo.png --width 10` 预览图片。
 
 ## 本地中文重绘
 

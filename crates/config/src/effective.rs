@@ -22,9 +22,9 @@ impl Profile {
     /// Resolves the process to start for `kind = "local"` / `"command"`
     /// profiles.
     ///
-    /// * local: `shell` ?? `general.default_shell` ?? the first of
-    ///   `pwsh.exe`, `powershell.exe`, `cmd.exe` found on `PATH`.
-    ///   POSIX-flavoured shells (bash, sh, zsh, …) additionally get
+    /// * local: `shell` ?? `general.default_shell` ?? the first match on
+    ///   `PATH` in [`SHELL_SEARCH_ORDER`].
+    ///   POSIX-flavoured shells and Nushell additionally get
     ///   `TERM=xterm-256color` in the environment.
     /// * command: `command` is split with the `CommandLineToArgvW` rules and
     ///   executed **directly** (CreateProcess-style), never through
@@ -64,7 +64,7 @@ impl Profile {
     }
 
     /// Shell resolution for `kind = "local"` (and command profiles with no
-    /// usable command). `env` receives `TERM` for POSIX-flavoured shells.
+    /// usable command).
     fn resolve_shell(&self, general: &General, env: &mut BTreeMap<String, String>) -> (String, Vec<String>) {
         // Trimmed empty strings are treated as unset, at both levels.
         let from_profile = self.shell.as_deref().map(str::trim).filter(|s| !s.is_empty());
@@ -79,7 +79,8 @@ impl Profile {
                 (found.display().to_string(), Vec::new())
             }
         };
-        if is_posix_shell(&program) {
+        // Nushell is not POSIX, but its children (ssh, vim, less) use TERM.
+        if is_posix_shell(&program) || shell_stem(&program).eq_ignore_ascii_case("nu") {
             env.insert("TERM".to_string(), DEFAULT_TERM.to_string());
         }
         (program, args)
@@ -87,7 +88,11 @@ impl Profile {
 }
 
 /// The shells tried on `PATH`, in order, when no shell is configured.
-pub const SHELL_SEARCH_ORDER: &[&str] = &["pwsh.exe", "powershell.exe", "cmd.exe"];
+pub const SHELL_SEARCH_ORDER: &[&str] = &["pwsh.exe", "nu.exe", "powershell.exe", "cmd.exe"];
+
+fn shell_stem(program: &str) -> &str {
+    Path::new(program).file_stem().and_then(|s| s.to_str()).unwrap_or_default()
+}
 
 /// File stems (lower-case, without `.exe`) that mean a POSIX-flavoured
 /// shell and want `TERM` set.
@@ -96,11 +101,7 @@ const POSIX_SHELL_STEMS: &[&str] = &["bash", "sh", "zsh", "dash", "ksh", "mksh"]
 /// True if `program` looks like a POSIX shell (bash / sh / zsh / …). Git
 /// Bash installs land here via their `bash.exe` name.
 pub fn is_posix_shell(program: &str) -> bool {
-    let stem = Path::new(program)
-        .file_stem()
-        .map(|s| s.to_string_lossy().into_owned())
-        .unwrap_or_default();
-    POSIX_SHELL_STEMS.contains(&stem.to_ascii_lowercase().as_str())
+    POSIX_SHELL_STEMS.contains(&shell_stem(program).to_ascii_lowercase().as_str())
 }
 
 /// Finds the first of `names` that exists in a directory listed in `PATH`.
@@ -253,10 +254,31 @@ mod tests {
         let spec = profile.local_spawn_spec(&gen, 80, 24);
         let shell = Path::new(&spec.program).file_name().unwrap().to_str().unwrap();
         assert!(SHELL_SEARCH_ORDER.contains(&shell), "got {}", spec.program);
-        assert!(spec.env.get("TERM").is_none());
+        assert_eq!(spec.env.get("TERM").map(String::as_str), (shell == "nu.exe").then_some(DEFAULT_TERM));
 
         profile.shell = Some("   ".into());
         assert_eq!(profile.local_spawn_spec(&gen, 80, 24).program, spec.program);
+    }
+
+    #[test]
+    fn nushell_sets_term_for_children_and_respects_profile_env() {
+        let mut profile = Profile {
+            kind: crate::ProfileKind::Local,
+            shell: Some("nu".into()),
+            ..Default::default()
+        };
+        let spec = profile.local_spawn_spec(&general(), 80, 24);
+        assert!(!is_posix_shell(&spec.program));
+        assert_eq!(spec.env["TERM"], "xterm-256color");
+        assert_eq!(spec.env["COLORTERM"], "truecolor");
+
+        profile.shell = Some(r#""C:\Program Files\Nu\NU.EXE" --no-config-file"#.into());
+        let spec = profile.local_spawn_spec(&general(), 80, 24);
+        assert_eq!(spec.args, ["--no-config-file"]);
+        assert_eq!(spec.env["TERM"], "xterm-256color");
+
+        profile.env.insert("TERM".into(), "dumb".into());
+        assert_eq!(profile.local_spawn_spec(&general(), 80, 24).env["TERM"], "dumb");
     }
 
     #[test]
@@ -266,7 +288,13 @@ mod tests {
         for d in &dirs {
             std::fs::create_dir_all(d).unwrap();
         }
-        for (i, name) in [(0, "cmd.exe"), (1, "powershell.exe"), (2, "pwsh.exe"), (1, "pwsh.exe")] {
+        for (i, name) in [
+            (0, "cmd.exe"),
+            (1, "powershell.exe"),
+            (2, "nu.exe"),
+            (2, "pwsh.exe"),
+            (1, "pwsh.exe"),
+        ] {
             let path = dirs[i].join(name);
             std::fs::write(&path, b"").unwrap();
             assert_eq!(find_in_dirs(SHELL_SEARCH_ORDER, &dirs), Some(path));
@@ -289,8 +317,8 @@ mod tests {
         // Empty command falls back to the shell resolution.
         profile.command = Some("   ".into());
         let spec = profile.local_spawn_spec(&general(), 80, 24);
-        assert!(spec.program.ends_with("cmd.exe") || spec.program.ends_with("pwsh.exe")
-            || spec.program.ends_with("powershell.exe"));
+        let shell = Path::new(&spec.program).file_name().unwrap().to_str().unwrap();
+        assert!(SHELL_SEARCH_ORDER.contains(&shell), "got {}", spec.program);
     }
 
     #[test]
