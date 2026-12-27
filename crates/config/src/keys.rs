@@ -8,6 +8,9 @@ pub enum Shortcut {
     Copy,
     Paste,
     SelectAll,
+    Search,
+    FindNext,
+    FindPrevious,
     ZoomIn,
     ZoomOut,
     ZoomReset,
@@ -24,6 +27,9 @@ const DEFAULTS: &[(Shortcut, &str)] = &[
     (Copy, "Ctrl+Shift+C, Ctrl+Insert"),
     (Paste, "Ctrl+Shift+V, Shift+Insert"),
     (SelectAll, "Ctrl+Shift+A"),
+    (Search, "Ctrl+Shift+F"),
+    (FindNext, "F3"),
+    (FindPrevious, "Shift+F3"),
     (ZoomIn, "Ctrl+="),
     (ZoomOut, "Ctrl+-"),
     (ZoomReset, "Ctrl+0"),
@@ -180,6 +186,7 @@ mod tests {
     #[test]
     fn reject_unknown_actions_conflicts_and_invalid_keys() {
         for line in [
+            "search='F3'",
             "cop='Ctrl+C'",
             "copy='Ctrl+Ctrl+X'",
             "paste='Ctrl+Shift+C'",

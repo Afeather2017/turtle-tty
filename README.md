@@ -24,12 +24,16 @@
 | 上下翻阅历史 | `page_up`、`page_down` | Shift+PageUp、Shift+PageDown |
 | 新建窗口 | `new_window` | Ctrl+Shift+N |
 | 切换全屏 | `fullscreen` | F11 |
+| 打开搜索栏 | `search` | Ctrl+Shift+F |
+| 下一个、上一个命中 | `find_next`、`find_previous` | F3、Shift+F3 |
 | 启动时取消、退出后隐藏横幅 | `dismiss` | Esc |
 | 关闭已退出的窗口 | `close_exited` | Enter |
 
 按 **F11** 无边框铺满当前显示器，再按一次还原原来的位置、尺寸或最大化状态。可在 `[keys]` 中设置 `fullscreen = "Ctrl+F11"` 改键。
 
 拖动选择，双击选词，三击选逻辑行，Ctrl+拖动做矩形选择。默认关闭窗口无需确认，`confirm_close = "running"` 可在会话运行时询问。默认选中即复制，`copy_on_select = false` 可关闭自动复制。右键默认打开菜单，可复制、粘贴、全选（含历史）、调整字号、新建窗口、按配置另开窗口、切换当前主题或重新加载配置。中键粘贴。`right_click = "paste"` 可让右键直接粘贴，`"menu"` 恢复菜单。默认拒绝终端程序通过 OSC 52 读取剪贴板。
+
+右键选择“搜索”或按 Ctrl+Shift+F 可在当前窗口的历史和屏幕中查找。默认按文本搜索并忽略大小写，可切换为区分大小写或正则表达式。软换行视作同一行。搜索栏内 Enter 和 Shift+Enter 循环跳到下一个和上一个命中，Esc 关闭并清除高亮。正则忽略零长度命中。
 
 **在 Vim 中使用鼠标**
 

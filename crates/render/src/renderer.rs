@@ -256,6 +256,7 @@ pub struct Renderer {
     /// none) and foreground.
     sel_bg: u32,
     sel_fg: Option<u32>,
+    highlights: std::collections::HashMap<u64, Vec<(std::ops::Range<u16>, bool)>>,
 
     surface: Surface,
     cache: FontCache,
@@ -330,6 +331,7 @@ impl Renderer {
             palette_gen: 0,
             sel_bg: 0xFFFFFF,
             sel_fg: None,
+            highlights: Default::default(),
             cache,
             em_px,
             cell_w: 1,
@@ -570,6 +572,16 @@ impl Renderer {
         self.paint_frame(screen, view, frame.scroll_delta)
     }
 
+    pub fn highlight_search(&mut self, hits: &[putty_vt::SearchHit], current: usize) {
+        self.highlights.clear();
+        for (index, hit) in hits.iter().enumerate() {
+            for span in &hit.spans {
+                self.highlights.entry(span.line).or_default().push((span.cols.clone(), index == current));
+            }
+        }
+        self.invalidate();
+    }
+
     fn paint_frame(
         &mut self,
         screen: &Screen,
@@ -729,9 +741,10 @@ impl Renderer {
         let y = grid_y + row as i32 * self.cell_h;
         let row_rect = Rect::new(grid_x, y, grid_x + cols as i32 * self.cell_w, y + self.cell_h);
 
-        let blank = sel_range.is_none() && !line.has_extras() && line.is_blank();
+        let id = screen.line_id(row);
+        let blank = !self.highlights.contains_key(&id) && sel_range.is_none() && !line.has_extras() && line.is_blank();
         if !blank || cursor_here.is_some() {
-            self.analyze_row(line, cols, sel_range, view);
+            self.analyze_row(line, cols, sel_range, view, id);
         }
         if blank {
             // Single fill; no runs, no extras.
@@ -759,6 +772,7 @@ impl Renderer {
         cols: u16,
         sel_range: Option<(u16, u16)>,
         view: &ViewSettings,
+        id: u64,
     ) {
         self.row_paint.clear();
         self.row_extras.clear();
@@ -775,6 +789,16 @@ impl Renderer {
             let selected = sel_range.is_some_and(|rg| i + usize::from(cell.is_wide()) >= rg.0 as usize && i < rg.1 as usize);
             let cp = self.resolve_cell(cell, selected, reverse, blink_on);
             self.row_paint.push(cp);
+        }
+        if let Some(spans) = self.highlights.get(&id) {
+            for (range, active) in spans {
+                for col in range.start..range.end.min(cols) {
+                    if sel_range.is_some_and(|(x,y)| (x..y).contains(&col)) { continue; }
+                    let cell = &mut self.row_paint[col as usize];
+                    cell.bg = if *active { 0xffad42 } else { 0x93d9ed };
+                    cell.fg = 0x15202b;
+                }
+            }
         }
         // Zero-width extras are drawn on top of their base cell.
         for (col, text) in line.extras() {

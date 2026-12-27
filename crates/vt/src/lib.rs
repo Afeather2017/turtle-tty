@@ -30,6 +30,8 @@ mod osc;
 mod parser;
 mod reflow;
 mod screen;
+mod search;
+pub use search::{SearchHit, SearchSpan};
 mod terminal;
 
 pub use events::{Event, MouseKind, MouseMode, MouseEvent, Modes};

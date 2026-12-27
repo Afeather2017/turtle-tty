@@ -137,6 +137,7 @@ pub struct App {
     theme_override: Option<String>,
     look: Look,
     renderer: Renderer,
+    search: Option<search::Bar>,
     view: ViewSettings,
     /// Cursor bounds in client pixels while Windows owns a composition.
     composition: Option<RECT>,
@@ -202,6 +203,7 @@ impl App {
             theme_override: None,
             look,
             renderer,
+            search: None,
             view,
             composition: None,
             blink_on: true,
@@ -347,7 +349,7 @@ impl App {
                 win::WINDOW_EX_STYLE(0),
                 PCWSTR::from_raw(class_name.as_ptr()),
                 PCWSTR::from_raw(wide_title.as_ptr()),
-                WS_OVERLAPPEDWINDOW,
+                WS_OVERLAPPEDWINDOW | win::WS_CLIPCHILDREN,
                 x,
                 y,
                 width,
@@ -452,6 +454,7 @@ impl App {
         unsafe {
             let _ = GetClientRect(self.hwnd, &mut rect);
         }
+        if self.search.is_some() { rect.bottom -= self.dip(38); }
         rect
     }
 
@@ -563,6 +566,9 @@ impl App {
             return;
         }
         self.update_caption_theme();
+        if self.search.is_some() {
+            self.layout_search();
+        }
         let (cols, rows) = self.current_grid();
         let (cw, ch) = self.renderer.cell_size();
         if let Some(pane) = self.pane.as_mut() {
@@ -574,6 +580,7 @@ impl App {
                     let _ = control.resize(cols, rows);
                 }
                 self.renderer.invalidate();
+                if let Some(bar) = &mut self.search { bar.dirty = true; }
             }
         }
         self.request_paint();
@@ -790,6 +797,7 @@ impl App {
         let mut replies = Vec::new();
         let mouse = pane.terminal.modes().mouse;
         pane.terminal.feed(&data, &mut replies);
+        if let Some(bar) = &mut self.search { bar.dirty = true; }
         pane.terminal.tick(now_ms(), &mut replies);
         if self.config.general.scroll_on_output && pane.terminal.screen().is_scrolled_back() {
             pane.terminal.screen_mut().scroll_to_bottom();
@@ -1152,6 +1160,9 @@ impl App {
     /// Draw to the back buffer first, invalidating just the changed pixels.
     /// WM_PAINT can also be delivered by the OS for an unchanged, exposed area.
     fn refresh_terminal(&mut self) {
+        if self.search.as_ref().is_some_and(|bar| bar.dirty) {
+            self.update_search(false);
+        }
         let Some(pane) = self.pane.as_mut() else {
             return;
         };
@@ -1370,6 +1381,11 @@ impl App {
             if let Some(action) = self.config.keys.lookup(vk, mods.shift, mods.ctrl, mods.alt) {
                 let state = self.pane.as_ref().map(|p| &p.state);
                 match (action, state) {
+                    (Shortcut::Dismiss, _) if self.search.is_some() => {
+                        self.close_search();
+                        return LRESULT(0);
+                    }
+                    (Shortcut::FindNext | Shortcut::FindPrevious, _) if self.search.is_none() => {}
                     (Shortcut::Dismiss, Some(PaneState::Running)) => {}
                     (
                         Shortcut::CloseExited,
@@ -1445,6 +1461,9 @@ impl App {
 
     fn run_shortcut(&mut self, shortcut: Shortcut) {
         match shortcut {
+            Shortcut::Search => self.open_search(),
+            Shortcut::FindNext => self.step_search(false),
+            Shortcut::FindPrevious => self.step_search(true),
             Shortcut::SelectAll => self.select_all(),
             Shortcut::NewWindow => self.new_window(None),
             Shortcut::CloseExited => self.request_quit(),
@@ -2025,6 +2044,10 @@ impl App {
     /// (DefWindowProc).
     fn handle_message(&mut self, msg: u32, wparam: WPARAM, lparam: LPARAM) -> Option<LRESULT> {
         match msg {
+            win::WM_COMMAND if self.search.is_some() => {
+                self.search_command(wparam.0);
+                Some(LRESULT(0))
+            }
             WM_ERASEBKGND => Some(LRESULT(1)),
             WM_PAINT => {
                 let mut ps = windows::Win32::Graphics::Gdi::PAINTSTRUCT::default();
@@ -2272,6 +2295,13 @@ impl Window {
                 if result == 0 {
                     break message.wParam.0 as i32;
                 }
+                if message.hwnd != hwnd && self.app.borrow().search.is_some() {
+                    if matches!(message.message, WM_KEYDOWN | WM_SYSKEYDOWN)
+                        && self.app.borrow_mut().search_key(message.wParam.0 as u32) {
+                        continue;
+                    }
+                    let _ = win::TranslateMessage(&message);
+                }
                 if message.hwnd == hwnd && ime::needs_translation(message.message, message.wParam.0)
                 {
                     let _ = win::TranslateMessage(&message);
@@ -2333,6 +2363,7 @@ impl Window {
             item(2, "复制", Shortcut::Copy);
             item(3, "粘贴", Shortcut::Paste);
             item(4, "全选", Shortcut::SelectAll);
+            item(9, "搜索", Shortcut::Search);
             add(menu, 0, "", win::MF_SEPARATOR);
             item(6, "放大字号", Shortcut::ZoomIn);
             item(7, "缩小字号", Shortcut::ZoomOut);
@@ -2379,6 +2410,7 @@ impl Window {
         match chosen {
             1 => app.new_window(None),
             4 => app.select_all(),
+            9 => app.open_search(),
             6 => app.run_shortcut(Shortcut::ZoomIn),
             7 => app.run_shortcut(Shortcut::ZoomOut),
             8 => app.run_shortcut(Shortcut::ZoomReset),
@@ -2658,6 +2690,7 @@ pub fn run_app(options: AppOptions, ready: Option<mpsc::Sender<isize>>) -> i32 {
 
 #[cfg(test)]
 mod mouse_tests;
+mod search;
 
 #[cfg(test)]
 mod tests {

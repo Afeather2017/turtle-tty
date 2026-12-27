@@ -9,3 +9,5 @@ description = "VT/ANSI terminal emulator for putty-rs: parser, screen with histo
 putty-model = { workspace = true }
 unicode-width = { workspace = true }
 encoding_rs = "0.8"
+
+regex = "1"
