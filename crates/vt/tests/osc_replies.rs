@@ -212,19 +212,30 @@ fn dsr_and_cursor_reports() {
 fn decrqm_reports_mode_state() {
     let t = &mut sized(10, 5);
     // DECAWM is on by default.
-    assert_eq!(feed(t, b"\x1b[?7$p"), b"\x1bP?7;1$y\x1b\\".to_vec());
+    assert_eq!(feed(t, b"\x1b[?7$p"), b"\x1b[?7;1$y");
     // Reset it, ask again.
     feed(t, b"\x1b[?7l");
-    assert_eq!(feed(t, b"\x1b[?7$p"), b"\x1bP?7;2$y\x1b\\".to_vec());
-    // Bracketed paste.
-    feed(t, b"\x1b[?2004h");
-    assert_eq!(feed(t, b"\x1b[?2004$p"), b"\x1bP?2004;1$y\x1b\\".to_vec());
+    assert_eq!(feed(t, b"\x1b[?7$p"), b"\x1b[?7;2$y");
     // Unknown DEC mode.
-    assert_eq!(feed(t, b"\x1b[?42$p"), b"\x1bP?42;0$r\x1b\\".to_vec());
+    assert_eq!(feed(t, b"\x1b[?42$p"), b"\x1b[?42;0$y");
     // ANSI modes: no `?` in the reply.
     feed(t, b"\x1b[4h");
-    assert_eq!(feed(t, b"\x1b[4$p"), b"\x1bP4;1$y\x1b\\".to_vec());
-    assert_eq!(feed(t, b"\x1b[9$p"), b"\x1bP9;0$r\x1b\\".to_vec(), "unknown ANSI mode");
+    assert_eq!(feed(t, b"\x1b[4$p"), b"\x1b[4;1$y");
+    assert_eq!(feed(t, b"\x1b[9$p"), b"\x1b[9;0$y", "unknown ANSI mode");
+}
+
+#[test]
+fn decrqm_startup_queries_return_two_complete_csi_reports() {
+    // Codex probes bracketed paste and Win32 input together. A DCS or
+    // stray terminator here can become editable text in the input box.
+    let t = &mut sized(80, 24);
+    let probe = b"\x1b[?2004h\x1b[?1004l\x1b[?2004$p\x1b[?9001$p";
+    let mut replies = Vec::new();
+    for byte in probe {
+        t.feed(&[*byte], &mut replies);
+    }
+    assert_eq!(replies, b"\x1b[?2004;1$y\x1b[?9001;0$y");
+    assert_eq!(t.screen().text(), "");
 }
 
 #[test]

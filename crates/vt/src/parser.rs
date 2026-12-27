@@ -491,12 +491,12 @@ impl Terminal {
         }
     }
 
-    /// DECRQM: reports whether mode `ps` is known and set. The reply is a DCS.
+    /// DECRQM requests a DECRPM report: CSI [ ? ] Ps ; Pm $ y.
+    /// An unrecognized mode has status 0 and the same final byte.
     pub(crate) fn decrqm(&mut self, private: bool) {
         let ps = self.params.get(0);
         let (known, set) = self.mode_status(private, ps);
-        self.reply.push(0x1B);
-        self.reply.push(b'P');
+        self.reply.extend_from_slice(b"\x1b[");
         if private {
             self.reply.push(b'?');
         }
@@ -507,9 +507,7 @@ impl Terminal {
             (true, false) => 2,
             (false, _) => 0,
         });
-        self.reply.push(b'$');
-        self.reply.push(if known { b'y' } else { b'r' });
-        self.reply.extend_from_slice(b"\x1b\\");
+        self.reply.extend_from_slice(b"$y");
     }
 
     pub(crate) fn mode_status(&self, private: bool, m: u32) -> (bool, bool) {
