@@ -25,14 +25,19 @@
 
 在 Windows 切换到中文输入法并确认处于中文模式。使用微软拼音时，输入 `nihao`，在终端光标旁用空格或数字选词。按 Esc 取消未确认的拼音。
 
-| 操作 | 快捷键 |
-|---|---|
-| 复制 | Ctrl+Shift+C 或 Ctrl+Insert |
-| 粘贴 | Ctrl+Shift+V 或 Shift+Insert |
-| 放大、缩小、恢复字号 | Ctrl+=、Ctrl+-、Ctrl+0 |
-| 上下翻阅历史 | Shift+PageUp、Shift+PageDown |
-| 连接中取消、退出后隐藏横幅 | Esc |
-| 关闭已退出的窗口 | Enter |
+在 `config.toml` 的 `[keys]` 段中写 `copy = "Ctrl+Alt+C"` 即可改键。每项替换该操作的全部绑定，多个组合用英文逗号分隔。省略的项沿用默认值。可用 Ctrl、Shift、Alt 搭配字母、数字、F1–F24、方向键、编辑键、等号或减号。Alt+F4 和 Alt+Space 留给系统。先运行 `config validate` 检查拼写和冲突，再从右键菜单重新加载配置。
+
+| 操作 | 配置名 | 默认快捷键 |
+|---|---|---|
+| 复制 | `copy` | Ctrl+Shift+C 或 Ctrl+Insert |
+| 粘贴 | `paste` | Ctrl+Shift+V 或 Shift+Insert |
+| 全选 | `select_all` | Ctrl+Shift+A |
+| 放大、缩小、恢复字号 | `zoom_in`、`zoom_out`、`zoom_reset` | Ctrl+=、Ctrl+-、Ctrl+0 |
+| 上下翻阅历史 | `page_up`、`page_down` | Shift+PageUp、Shift+PageDown |
+| 新建窗口 | `new_window` | Ctrl+Shift+N |
+| 切换全屏 | `fullscreen` | F11 |
+| 连接中取消、退出后隐藏横幅 | `dismiss` | Esc |
+| 关闭已退出的窗口 | `close_exited` | Enter |
 
 拖动选择，双击选词，三击选逻辑行，Ctrl+拖动做矩形选择。默认关闭窗口无需确认，`confirm_close = "running"` 可在会话运行时询问。默认选中即复制，`copy_on_select = false` 可关闭自动复制。右键默认打开菜单，可复制、粘贴、全选（含历史）、调整字号、新建窗口、按配置另开窗口、切换当前主题或重新加载配置。中键粘贴。`right_click = "paste"` 可让右键直接粘贴，`"menu"` 恢复菜单。默认拒绝终端程序通过 OSC 52 读取剪贴板。
 

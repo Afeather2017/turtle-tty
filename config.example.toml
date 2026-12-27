@@ -23,6 +23,21 @@ use_agent = true
 # 指定后窗口和命令行可以共用同一份主机密钥记录。请填本机的绝对路径。
 # known_hosts_file = 'D:\Terminal\known_hosts'
 
+# 每项覆盖该操作的全部默认键。多个组合用英文逗号分隔。
+[keys]
+copy = "Ctrl+Shift+C, Ctrl+Insert"
+paste = "Ctrl+Shift+V, Shift+Insert"
+select_all = "Ctrl+Shift+A"
+zoom_in = "Ctrl+="
+zoom_out = "Ctrl+-"
+zoom_reset = "Ctrl+0"
+page_up = "Shift+PageUp"
+page_down = "Shift+PageDown"
+new_window = "Ctrl+Shift+N"
+fullscreen = "F11"
+dismiss = "Esc"
+close_exited = "Enter"
+
 [profiles.local]
 kind = "local"
 

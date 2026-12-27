@@ -12,6 +12,8 @@
 //! (so tests can redirect everything, state included); `PUTTY_RS_STATE_DIR`
 //! redirects only [`state_dir`].
 
+mod keys;
+pub use keys::{Keys, Shortcut};
 pub mod effective;
 pub mod putty_import;
 pub mod ssh_config;
@@ -80,6 +82,7 @@ impl From<std::io::Error> for ConfigError {
 #[serde(default)]
 pub struct Config {
     pub general: General,
+    pub keys: Keys,
     /// `[profiles.<name>]`, ordered by name.
     pub profiles: BTreeMap<String, Profile>,
 }
@@ -485,7 +488,7 @@ pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
 // ---------------------------------------------------------------------------
 
 /// Known top-level keys of `config.toml`.
-pub(crate) const KNOWN_TOP: &[&str] = &["general", "profiles"];
+pub(crate) const KNOWN_TOP: &[&str] = &["general", "keys", "profiles"];
 /// Known keys of `[general]`.
 pub(crate) const KNOWN_GENERAL: &[&str] = &[
     "default_profile", "theme", "font_family", "bold_font", "italic_font", "bold_italic_font",

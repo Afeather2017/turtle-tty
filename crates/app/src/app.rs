@@ -49,12 +49,13 @@ use crate::ime;
 use crate::inbox::{
     Inbox, PromptQueue, SendHwnd, SessionEvent, WM_APP_EVENT, WM_APP_OUTPUT, WM_APP_PROMPT,
 };
-use crate::input::{self, Shortcut};
+use crate::input;
 use crate::pane::{self, Pane, PaneState};
 use crate::paths::AppPaths;
 use crate::prompt;
 use crate::settings::{self, Look};
 use crate::AppOptions;
+use putty_config::Shortcut;
 
 const TIMER_BLINK: usize = 1;
 const TIMER_FRAME: usize = 2;
@@ -1269,12 +1270,19 @@ impl App {
             PaneState::Connecting { description } => (
                 putty_render::blend(pane.palette.foreground, pane.palette.background, 0.12),
                 pane.palette.foreground,
-                format!("{description}   按 Esc 取消"),
+                format!(
+                    "{description}   按 {} 取消",
+                    self.config.keys.label(Shortcut::Dismiss)
+                ),
             ),
             PaneState::Exited { reason } => (
                 putty_render::blend(pane.palette.foreground, pane.palette.background, 0.12),
                 pane.palette.foreground,
-                format!("会话已结束  ·  Enter 关闭窗口  ·  Esc 隐藏    {reason}"),
+                format!(
+                    "会话已结束  ·  {} 关闭窗口  ·  {} 隐藏    {reason}",
+                    self.config.keys.label(Shortcut::CloseExited),
+                    self.config.keys.label(Shortcut::Dismiss)
+                ),
             ),
         };
         let (_, cell_h) = self.renderer.cell_size();
@@ -1390,30 +1398,27 @@ impl App {
         let mods = self.mods_now();
         let altgr = self.altgr_now();
         // App shortcuts first — they never reach the terminal.
-        if let Some(shortcut) = input::app_shortcut(vk, mods.shift, mods.ctrl, mods.alt || altgr) {
-            self.run_shortcut(shortcut);
-            return LRESULT(0);
+        if !altgr {
+            if let Some(action) = self.config.keys.lookup(vk, mods.shift, mods.ctrl, mods.alt) {
+                let state = self.pane.as_ref().map(|p| &p.state);
+                match (action, state) {
+                    (Shortcut::Dismiss, Some(PaneState::Running)) | (Shortcut::Fullscreen, _) => {}
+                    (
+                        Shortcut::CloseExited,
+                        Some(PaneState::Running | PaneState::Connecting { .. }),
+                    ) => {}
+                    _ => {
+                        if !matches!(action, Shortcut::NewWindow | Shortcut::Fullscreen)
+                            || lparam.0 & (1 << 30) == 0
+                        {
+                            self.run_shortcut(action);
+                        }
+                        return LRESULT(0);
+                    }
+                }
+            }
         }
         let scancode = ((lparam.0 >> 16) & 0xff) as u32;
-        // Esc cancels a connecting pane; Enter closes an exited one.
-        match (vk, self.pane.as_ref().map(|t| t.state.clone())) {
-            (input::VK_ESCAPE, Some(PaneState::Connecting { .. })) => {
-                self.request_quit();
-                return LRESULT(0);
-            }
-            (input::VK_ESCAPE, Some(PaneState::Exited { .. })) => {
-                if let Some(pane) = self.pane.as_mut() {
-                    pane.banner_hidden = true;
-                }
-                self.request_paint();
-                return LRESULT(0);
-            }
-            (input::VK_RETURN, Some(PaneState::Exited { .. })) => {
-                self.request_quit();
-                return LRESULT(0);
-            }
-            _ => {}
-        }
         let Some(pane) = self.pane.as_mut() else {
             return LRESULT(0);
         };
@@ -1472,12 +1477,26 @@ impl App {
 
     fn run_shortcut(&mut self, shortcut: Shortcut) {
         match shortcut {
+            Shortcut::SelectAll => self.select_all(),
+            Shortcut::NewWindow => self.new_window(None),
+            Shortcut::CloseExited => self.request_quit(),
+            Shortcut::Dismiss => {
+                if let Some(pane) = self.pane.as_mut() {
+                    if matches!(pane.state, PaneState::Connecting { .. }) {
+                        self.request_quit();
+                    } else {
+                        pane.banner_hidden = true;
+                        self.request_paint();
+                    }
+                }
+            }
+            Shortcut::Fullscreen => {}
             Shortcut::Copy => self.copy_selection(),
             Shortcut::Paste => self.paste(),
             Shortcut::ZoomIn => self.zoom(1.0),
             Shortcut::ZoomOut => self.zoom(-1.0),
             Shortcut::ZoomReset => self.zoom(0.0),
-            Shortcut::ScrollPageUp => {
+            Shortcut::PageUp => {
                 let rows = self
                     .pane
                     .as_ref()
@@ -1485,7 +1504,7 @@ impl App {
                     .unwrap_or(10);
                 self.scroll_active(-rows);
             }
-            Shortcut::ScrollPageDown => {
+            Shortcut::PageDown => {
                 let rows = self
                     .pane
                     .as_ref()
@@ -2250,13 +2269,14 @@ impl Window {
     }
 
     fn show_menu(&self, hwnd: HWND, x: i32, y: i32) {
-        let (profiles, themes, current) = {
+        let (profiles, themes, current, keys) = {
             let app = self.app.borrow();
             let profiles: Vec<_> = app.config.profiles.keys().cloned().collect();
             (
                 profiles,
                 app.library.names(),
                 Some(app.current_theme().name),
+                app.config.keys.clone(),
             )
         };
         // SAFETY: child popup handles become the property of the root on success.
@@ -2280,15 +2300,23 @@ impl Window {
                     None
                 }
             };
-            add(menu, 2, "复制\tCtrl+Shift+C", win::MF_STRING);
-            add(menu, 3, "粘贴\tCtrl+Shift+V", win::MF_STRING);
-            add(menu, 4, "全选", win::MF_STRING);
+            let item = |id, label: &str, action| {
+                add(
+                    menu,
+                    id,
+                    &format!("{label}\t{}", keys.label(action)),
+                    win::MF_STRING,
+                )
+            };
+            item(2, "复制", Shortcut::Copy);
+            item(3, "粘贴", Shortcut::Paste);
+            item(4, "全选", Shortcut::SelectAll);
             add(menu, 0, "", win::MF_SEPARATOR);
-            add(menu, 6, "放大字号\tCtrl+=", win::MF_STRING);
-            add(menu, 7, "缩小字号\tCtrl+-", win::MF_STRING);
-            add(menu, 8, "恢复字号\tCtrl+0", win::MF_STRING);
+            item(6, "放大字号", Shortcut::ZoomIn);
+            item(7, "缩小字号", Shortcut::ZoomOut);
+            item(8, "恢复字号", Shortcut::ZoomReset);
             add(menu, 0, "", win::MF_SEPARATOR);
-            add(menu, 1, "新建窗口", win::MF_STRING);
+            item(1, "新建窗口", Shortcut::NewWindow);
             if let Some(m) = sub("使用配置新建窗口") {
                 for (i, name) in profiles.iter().take(10000).enumerate() {
                     add(m, 100 + i, name, win::MF_STRING);

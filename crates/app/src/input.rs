@@ -7,18 +7,6 @@
 
 use putty_vt::{encode_key, Key, Mods};
 
-/// Application shortcuts that are never sent to the terminal.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Shortcut {
-    Copy,
-    Paste,
-    ZoomIn,
-    ZoomOut,
-    ZoomReset,
-    ScrollPageUp,
-    ScrollPageDown,
-}
-
 /// Virtual keys of the non-character keys the terminal cares about.
 pub const VK_BACK: u32 = 0x08;
 pub const VK_TAB: u32 = 0x09;
@@ -70,35 +58,6 @@ pub fn vk_to_key(vk: u32) -> Option<Key> {
         VK_INSERT => Some(Key::Insert),
         VK_DELETE => Some(Key::Delete),
         VK_F1..=VK_F24 => Some(Key::F((vk - VK_F1 + 1) as u8)),
-        _ => None,
-    }
-}
-
-/// The application shortcuts. Checked before any terminal encoding.
-/// `shift`, `ctrl`, `alt` are the live modifier states.
-pub fn app_shortcut(vk: u32, shift: bool, ctrl: bool, alt: bool) -> Option<Shortcut> {
-    if alt {
-        return None;
-    }
-    match (vk, ctrl, shift) {
-        _ if ctrl && shift => match vk {
-            0x43 /* C */ => Some(Shortcut::Copy),
-            0x56 /* V */ => Some(Shortcut::Paste),
-            _ => None,
-        },
-        _ if ctrl && !shift && !alt => match vk {
-            VK_INSERT => Some(Shortcut::Copy),
-            VK_OEM_PLUS => Some(Shortcut::ZoomIn),
-            VK_OEM_MINUS => Some(Shortcut::ZoomOut),
-            0x30 /* 0 */ => Some(Shortcut::ZoomReset),
-            _ => None,
-        },
-        _ if shift && !ctrl && !alt => match vk {
-            VK_INSERT => Some(Shortcut::Paste),
-            VK_PRIOR => Some(Shortcut::ScrollPageUp),
-            VK_NEXT => Some(Shortcut::ScrollPageDown),
-            _ => None,
-        },
         _ => None,
     }
 }
@@ -310,6 +269,9 @@ mod tests {
 
     #[test]
     fn shortcuts_are_recognised_and_terminal_keys_are_not() {
+        use putty_config::{Keys, Shortcut};
+        let keys = Keys::default();
+        let app_shortcut = |vk, shift, ctrl, alt| keys.lookup(vk, shift, ctrl, alt);
         let (c, s, a) = (true, true, false);
         assert_eq!(app_shortcut(0x54, s, c, a), None);
         assert_eq!(app_shortcut(0x57, s, c, a), None);
@@ -333,11 +295,11 @@ mod tests {
         assert_eq!(app_shortcut(0x30, false, c, a), Some(Shortcut::ZoomReset));
         assert_eq!(
             app_shortcut(VK_PRIOR, true, false, a),
-            Some(Shortcut::ScrollPageUp)
+            Some(Shortcut::PageUp)
         );
         assert_eq!(
             app_shortcut(VK_NEXT, true, false, a),
-            Some(Shortcut::ScrollPageDown)
+            Some(Shortcut::PageDown)
         );
         // Plain keys and Ctrl+letter are terminal input, not shortcuts.
         assert_eq!(app_shortcut(0x43, false, false, false), None, "plain C");
