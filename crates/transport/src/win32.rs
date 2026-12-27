@@ -209,7 +209,7 @@ fn env_key(name: &[u16]) -> Vec<u16> {
 
 /// The current process environment as (name, value) pairs in UTF-16. Entries
 /// that begin with `=` (the hidden drive-lookup variables such as `=C:`) are
-/// skipped: they need special ordering and nothing in putty-rs reads them.
+/// skipped: they need special ordering and nothing in turtle-tty reads them.
 fn current_env_pairs() -> Vec<(Vec<u16>, Vec<u16>)> {
     let mut out = Vec::new();
     // SAFETY: the returned block is a NUL-terminated sequence of NUL-terminated
@@ -305,7 +305,7 @@ mod tests {
         let overrides = vec![
             (OsString::from("ZZ_TOP"), OsString::from("first")),
             (OsString::from("zz_top"), OsString::from("wins")),
-            (OsString::from("PUTTY_NEW_VAR"), OsString::from("added")),
+            (OsString::from("TURTLE_TTY_NEW_VAR"), OsString::from("added")),
             // Overrides an existing variable of the current process.
             (OsString::from("PATH"), OsString::from("replaced")),
         ];
@@ -329,7 +329,7 @@ mod tests {
             .filter(|e| e.to_uppercase().starts_with("ZZ_TOP="))
             .collect();
         assert_eq!(zz, vec![&"zz_top=wins"]);
-        assert!(entries.contains(&"PUTTY_NEW_VAR=added"));
+        assert!(entries.contains(&"TURTLE_TTY_NEW_VAR=added"));
         assert!(entries.contains(&"PATH=replaced"));
         assert_eq!(
             entries.iter().filter(|e| e.to_uppercase().starts_with("PATH=")).count(),

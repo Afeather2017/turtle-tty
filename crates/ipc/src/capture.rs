@@ -1,8 +1,8 @@
-//! Reading the screen back: the single source of truth for `putty-rs
-//! capture`, `putty-rs run` and `putty-rs bench`.
+//! Reading the screen back: the single source of truth for `turtle-tty
+//! capture`, `turtle-tty run` and `turtle-tty bench`.
 
-use putty_model::mark;
-use putty_vt::{Color, Cursor, DEFAULT_PALETTE, Screen};
+use turtle_tty_model::mark;
+use turtle_tty_vt::{Color, Cursor, DEFAULT_PALETTE, Screen};
 
 use crate::schema::{CaptureData, CaptureFormat, CellDto, CursorPos};
 
@@ -47,7 +47,7 @@ pub fn color_hex(color: Color, is_foreground: bool) -> String {
 /// plus, when asked, the requested number of history lines.
 ///
 /// Rows are ordered oldest first; the text form is the rows joined by
-/// `\n`, each row's trailing blanks trimmed ([`putty_vt::Line::text`]) and
+/// `\n`, each row's trailing blanks trimmed ([`turtle_tty_vt::Line::text`]) and
 /// trailing blank rows removed unless `opts.trailing_blank_rows`. The
 /// cursor is reported in live-screen coordinates.
 pub fn capture_screen(screen: &Screen, opts: &CaptureOptions) -> CaptureData {
@@ -55,7 +55,7 @@ pub fn capture_screen(screen: &Screen, opts: &CaptureOptions) -> CaptureData {
     // live rows.
     let history = screen.history_len();
     let take_history = opts.scrollback.min(history);
-    let mut rows: Vec<&putty_vt::Line> =
+    let mut rows: Vec<&turtle_tty_vt::Line> =
         Vec::with_capacity(take_history + screen.rows() as usize);
     for i in (history - take_history)..history {
         rows.push(screen.history_line(i));
@@ -106,7 +106,7 @@ pub fn capture_screen(screen: &Screen, opts: &CaptureOptions) -> CaptureData {
 
 /// The cells of one row with per-row trailing blank cells trimmed (so a
 /// blank row is `[]` and agents do not pay for an empty screen).
-fn line_cells(line: &putty_vt::Line) -> Vec<CellDto> {
+fn line_cells(line: &turtle_tty_vt::Line) -> Vec<CellDto> {
     let cells = line.cells();
     let mut end = 0usize;
     for (i, cell) in cells.iter().enumerate() {

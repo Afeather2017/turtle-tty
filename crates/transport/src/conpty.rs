@@ -63,9 +63,9 @@ use crate::{Control, ExitStatus, Reader, Session, SpawnSpec, Writer};
 /// (standard transport only).
 const PSEUDOCONSOLE_WIN32_INPUT_MODE: u32 = 0x4;
 
-/// Grid width used when `SpawnSpec.cols` is 0 (PuTTY's default).
+/// Grid width used when `SpawnSpec.cols` is 0.
 const DEFAULT_COLS: u16 = 80;
-/// Grid height used when `SpawnSpec.rows` is 0 (PuTTY's default).
+/// Grid height used when `SpawnSpec.rows` is 0.
 const DEFAULT_ROWS: u16 = 24;
 /// Exit code reported for processes killed by [`Control::terminate`] or by
 /// dropping the session.
@@ -94,7 +94,7 @@ fn provider() -> Option<Provider> {
 /// A process can exit successfully without being attached to the console.
 /// Require the marker on our own pipe and EOF without an explicit terminate.
 fn probe(provider: Provider) -> bool {
-    const MARKER: &str = "putty-rs-conpty-probe";
+    const MARKER: &str = "turtle-tty-conpty-probe";
     let spec = SpawnSpec {
         program: OsStr::new("cmd.exe").to_owned(),
         args: vec!["/d".into(), "/c".into(), format!("echo {MARKER}").into()],
@@ -582,7 +582,7 @@ impl ConPtyWriter {
         // On spawn failure the closure (and with it the pipe handle) is
         // dropped, so nothing leaks.
         let _ = std::thread::Builder::new()
-            .name("putty-conpty-writer".into())
+            .name("turtle-tty-conpty-writer".into())
             .spawn(move || writer_loop(handle, q));
         ConPtyWriter { queue }
     }
@@ -1103,7 +1103,7 @@ fn finish_session(
         let conhost_pid = pi.dwProcessId;
         // Detached watcher: bounded by CLIENT_WATCH_SECS, fills `client_slot`.
         let _ = std::thread::Builder::new()
-            .name("putty-conpty-client-watch".into())
+            .name("turtle-tty-conpty-client-watch".into())
             .spawn(move || watch_client(conhost_pid, client_slot));
     }
 

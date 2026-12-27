@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use putty_vt::Terminal;
+use turtle_tty_vt::Terminal;
 
 #[test]
 fn history_is_bounded() {

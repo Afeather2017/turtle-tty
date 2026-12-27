@@ -226,7 +226,7 @@ mod tests {
     fn local_spawn_uses_configured_shell() {
         let mut profile = Profile { kind: crate::ProfileKind::Local, ..Default::default() };
         // A path with spaces that exists: must stay whole (not argv-split).
-        let dir = std::env::temp_dir().join(format!("putty-spawn-shell-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turtle-tty-spawn-shell-{}", std::process::id()));
         let bash = dir.join("Program Dir").join("bash.exe");
         std::fs::create_dir_all(bash.parent().expect("parent")).expect("mkdir");
         std::fs::write(&bash, b"").expect("write");
@@ -283,7 +283,7 @@ mod tests {
 
     #[test]
     fn shell_preference_precedes_path_order() {
-        let dir = std::env::temp_dir().join(format!("putty-shell-order-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turtle-tty-shell-order-{}", std::process::id()));
         let dirs = [dir.join("system"), dir.join("legacy"), dir.join("modern")];
         for d in &dirs {
             std::fs::create_dir_all(d).unwrap();
@@ -363,7 +363,7 @@ mod tests {
     #[test]
     fn shell_spec_splitting() {
         // Unquoted path with spaces that exists on disk: whole string.
-        let dir = std::env::temp_dir().join(format!("putty-shell-spec-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turtle-tty-shell-spec-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
         let spaced = dir.join("Program Dir").join("bash.exe");
         std::fs::create_dir_all(spaced.parent().expect("parent")).expect("mkdir");

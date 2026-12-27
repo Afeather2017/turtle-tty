@@ -32,7 +32,7 @@ pub(super) fn api() -> Option<&'static Api> {
 
 impl Api {
     fn load() -> io::Result<Self> {
-        let base = std::path::absolute(putty_config::state_dir())?;
+        let base = std::path::absolute(turtle_tty_config::state_dir())?;
         let dir = base
             .join("conpty")
             .join(package::VERSION)

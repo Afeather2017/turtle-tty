@@ -1,6 +1,6 @@
-//! putty-app — the putty-rs GUI, exposed as a library so the smoke tests
+//! turtle-tty — the Turtle TTY GUI, exposed as a library so the smoke tests
 //! can run the real window (message loop included) on a thread with test
-//! paths. The `putty-rs` binary is a thin wrapper.
+//! paths. The `turtle-tty` binary is a thin wrapper.
 
 pub mod app;
 pub mod clipboard;
@@ -19,9 +19,9 @@ use std::path::PathBuf;
 /// Everything a test (or an embedding program) may override. `None`
 /// fields mean production behaviour.
 pub struct AppOptions {
-    /// Overrides `PUTTY_RS_CONFIG_DIR` for this run.
+    /// Overrides `TURTLE_TTY_CONFIG_DIR` for this run.
     pub config_dir: Option<PathBuf>,
-    /// Overrides `PUTTY_RS_STATE_DIR` for this run.
+    /// Overrides `TURTLE_TTY_STATE_DIR` for this run.
     pub state_dir: Option<PathBuf>,
     /// The IPC pipe to serve (default: the per-window pipe).
     pub pipe_name: Option<String>,

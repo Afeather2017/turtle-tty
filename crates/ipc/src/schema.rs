@@ -8,12 +8,12 @@ use serde_json::Value;
 
 use crate::keys::KeyStroke;
 
-/// The version of the protocol and of the running putty-rs (`ping` echoes it).
+/// The version of the protocol and of the running turtle-tty (`ping` echoes it).
 pub const PROTOCOL_VERSION: u8 = 2;
 
 /// The hint every `not_running` error carries, so an agent knows what to do.
 pub const GUI_NOT_RUNNING_HINT: &str =
-    "putty-rs GUI is not running — start it with `putty-rs` or `putty-rs open <profile>`";
+    "Turtle TTY GUI is not running — start it with `turtle-tty` or `turtle-tty open <profile>`";
 
 /// One request. Serialized with an internal `"cmd"` tag in `snake_case`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -285,7 +285,7 @@ impl std::error::Error for IpcError {}
 /// `ping` result.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct PingResult {
-    /// The putty-rs version of the running GUI.
+    /// The turtle-tty version of the running GUI.
     pub version: String,
     /// Its process id.
     pub pid: u32,

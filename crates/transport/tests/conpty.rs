@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
-use putty_transport::{
+use turtle_tty_transport::{
     encode_win32_input, ConPty, ExitStatus, KeyEvent, Reader, SpawnSpec, Writer,
 };
 
@@ -142,7 +142,7 @@ fn extract_pid(out: &str) -> u32 {
 /// `python.exe` starts in ~100 ms (pwsh needs several seconds), which keeps
 /// these tests inside their time bounds. Returns the session and the client's
 /// PID (read from its output).
-fn spawn_sleeper() -> (putty_transport::Session, u32) {
+fn spawn_sleeper() -> (turtle_tty_transport::Session, u32) {
     let mut s = ConPty::spawn(&spec(
         "python.exe",
         &["-X", "utf8", "-c", "import os,time; print('PID=%d' % os.getpid(), flush=True); time.sleep(120)"],
@@ -220,7 +220,7 @@ fn nvim_cjk_deletion() {
                 }
             }
         });
-        let mut term = putty_vt::Terminal::new(nvim.cols, nvim.rows, 0);
+        let mut term = turtle_tty_vt::Terminal::new(nvim.cols, nvim.rows, 0);
         // Answer startup queries and wait for each redraw to go quiet.
         for key in ["", "i", "你好啊"].into_iter().chain(keys.iter().copied()) {
             if !key.is_empty() {
@@ -277,7 +277,7 @@ print('\x1b[1;4H标\x1b[1;6H签\x1b[1;8H \x1b[1;10H \x1b[1;16Hv0.1.0'
 "#;
         let mut session = ConPty::spawn(&spec("python.exe", &["-X", "utf8", "-c", script])).unwrap();
         let output = read_until(&mut session.reader, "DONE", Instant::now() + READ_DEADLINE);
-        let mut term = putty_vt::Terminal::new(80, 24, 0);
+        let mut term = turtle_tty_vt::Terminal::new(80, 24, 0);
         term.feed(output.as_bytes(), &mut Vec::new());
         assert_eq!(term.screen().live_line(0).text(), "   标签        v0.1.0");
         assert_eq!(term.screen().live_line(1).text(), "   作者        Demo");
@@ -366,7 +366,7 @@ fn reader_unblocks_with_eof_when_the_session_is_dropped() {
         ))
         .expect("spawn pwsh sleeper");
         std::thread::sleep(Duration::from_millis(500));
-        let putty_transport::Session { reader, writer, control } = s;
+        let turtle_tty_transport::Session { reader, writer, control } = s;
         let (tx, rx) = mpsc::channel::<(usize, bool)>();
         let mut reader = reader; // move the read half to its own thread
         let worker = std::thread::spawn(move || {
@@ -401,17 +401,17 @@ fn reader_unblocks_with_eof_when_the_session_is_dropped() {
 #[test]
 fn env_overrides_are_visible_and_case_insensitive() {
     bounded("env_overrides_are_visible_and_case_insensitive", || {
-        let mut sp = spec("cmd.exe", &["/c", "echo %PUTTY_TEST_VAR% %OS%"]);
+        let mut sp = spec("cmd.exe", &["/c", "echo %TURTLE_TTY_TEST_VAR% %OS%"]);
         sp.env = vec![
             // The lowercase spelling must replace the (as-yet-unset) variable,
             // and %OS% must override the inherited Windows_NT.
-            (OsString::from("putty_test_var"), OsString::from("lowercase_overrode")),
-            (OsString::from("OS"), OsString::from("PUTTY_OS")),
+            (OsString::from("turtle_tty_test_var"), OsString::from("lowercase_overrode")),
+            (OsString::from("OS"), OsString::from("TURTLE_TTY_OS")),
         ];
         let mut s = ConPty::spawn(&sp).expect("spawn cmd");
-        let out = read_until(&mut s.reader, "PUTTY_OS", Instant::now() + READ_DEADLINE);
+        let out = read_until(&mut s.reader, "TURTLE_TTY_OS", Instant::now() + READ_DEADLINE);
         assert!(
-            out.contains("lowercase_overrode PUTTY_OS"),
+            out.contains("lowercase_overrode TURTLE_TTY_OS"),
             "child env wrong: {out:?}"
         );
     });
@@ -435,10 +435,10 @@ fn cwd_is_honoured() {
 fn cmd_scripts_on_path_resolve() {
     bounded("cmd_scripts_on_path_resolve", || {
         // TMP points into the workspace on E: (see cc.sh).
-        let dir = std::env::temp_dir().join("putty-rs-transport-tests");
+        let dir = std::env::temp_dir().join("turtle-tty-transport-tests");
         std::fs::create_dir_all(&dir).expect("create test bin dir");
-        let tool = dir.join("putty_test_tool.cmd");
-        std::fs::write(&tool, "@echo putty_test_tool_ok\r\n").expect("write .cmd");
+        let tool = dir.join("turtle_tty_test_tool.cmd");
+        std::fs::write(&tool, "@echo turtle_tty_test_tool_ok\r\n").expect("write .cmd");
 
         struct Restore(String);
         impl Drop for Restore {
@@ -452,10 +452,10 @@ fn cmd_scripts_on_path_resolve() {
             format!("{};{}", dir.display(), std::env::var("PATH").unwrap_or_default()),
         );
 
-        let mut s = ConPty::spawn(&spec("putty_test_tool", &[]))
+        let mut s = ConPty::spawn(&spec("turtle_tty_test_tool", &[]))
             .expect("bare .cmd name on PATH must resolve");
-        let out = read_until(&mut s.reader, "putty_test_tool_ok", Instant::now() + READ_DEADLINE);
-        assert!(out.contains("putty_test_tool_ok"), "script output missing: {out:?}");
+        let out = read_until(&mut s.reader, "turtle_tty_test_tool_ok", Instant::now() + READ_DEADLINE);
+        assert!(out.contains("turtle_tty_test_tool_ok"), "script output missing: {out:?}");
         drop(s);
         drop(_restore);
         let _ = std::fs::remove_file(&tool);
@@ -547,7 +547,7 @@ fn experiment_plain_utf8_chinese_survives_with_flag_off() {
 /// author can see exactly what this conhost emits. Run manually with
 /// `--ignored`.
 #[test]
-#[ignore = "probe; run with: cargo test -p putty-transport --test conpty legacy_resize_probe -- --ignored"]
+#[ignore = "probe; run with: cargo test -p turtle-tty-transport --test conpty legacy_resize_probe -- --ignored"]
 fn legacy_resize_probe() {
     bounded("legacy_resize_probe", || {
         let mut s = ConPty::spawn(&spec("cmd.exe", &["/k", "echo READY"])).expect("spawn cmd");

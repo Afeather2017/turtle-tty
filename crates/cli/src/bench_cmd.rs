@@ -1,10 +1,10 @@
-//! `putty-rs bench parse` — feed generated streams through the VT
+//! `turtle-tty bench parse` — feed generated streams through the VT
 //! emulator and report throughput.
 
 use std::io::Write;
 use std::time::Instant;
 
-use putty_vt::Terminal;
+use turtle_tty_vt::Terminal;
 
 use crate::args::Args;
 use crate::{exit, CliError};
@@ -14,10 +14,10 @@ pub fn run(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     match args.positional.get(1).map(String::as_str) {
         Some("parse") => bench_parse(out),
         Some(other) => {
-            let _ = writeln!(err, "putty-rs: unknown bench target {other:?} (only `parse` exists)");
-            CliError::usage("usage: putty-rs bench parse").report(err)
+            let _ = writeln!(err, "turtle-tty: unknown bench target {other:?} (only `parse` exists)");
+            CliError::usage("usage: turtle-tty bench parse").report(err)
         }
-        None => CliError::usage("usage: putty-rs bench parse").report(err),
+        None => CliError::usage("usage: turtle-tty bench parse").report(err),
     }
 }
 

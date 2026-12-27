@@ -4,7 +4,7 @@
 
 ## 从配置到进程
 
-窗口的 `open_session` 与无窗口的 `run` 都使用 `putty_cli::spawn_local`。`Profile::local_spawn_spec` 先解析程序和参数，再合并工作目录及环境变量。`SpawnSpec` 把这些信息与网格尺寸交给 `ConPty::spawn`。
+窗口的 `open_session` 与无窗口的 `run` 都使用 `turtle_tty_cli::spawn_local`。`Profile::local_spawn_spec` 先解析程序和参数，再合并工作目录及环境变量。`SpawnSpec` 把这些信息与网格尺寸交给 `ConPty::spawn`。
 
 | 配置 | 实际行为 |
 |---|---|
@@ -19,7 +19,7 @@
 - ↑ 和 ↓ 可切换历史记录。Ctrl+C 可取消当前输入，但实测未能提前结束 nu 内置的 `sleep`。空行按 Ctrl+D 退出时横幅显示退出码 0，`exit 7` 显示 7。按 Enter 关窗。
 - 即使 `$env.config.bracketed_paste` 为 `true`，用中键粘贴两行命令时，第一行也会立即执行，第二行留在编辑区。LF 和 CRLF 都有这一现象。请逐行粘贴，或先在编辑器里检查脚本。
 - `capture ID --last-command` 使用 OSC 133 的输出标记。此版本默认发送标记。需要恢复时可在 nu 的 `config.nu` 中设置 `$env.config.shell_integration.osc133 = true`。捕获范围内没有输出标记时，返回与普通 `capture` 相同的内容。
-- OSC 1337 用于[内联图片](../../README.md)。在 `[general]` 中开启 `images = true` 后，可在仓库根目录用 `^target\release\putty-rs.exe img photo.png --width 10` 预览图片。
+- OSC 1337 用于[内联图片](../../README.md)。在 `[general]` 中开启 `images = true` 后，可在仓库根目录用 `^target\release\turtle-tty.exe img photo.png --width 10` 预览图片。
 
 ## 本地中文重绘
 
@@ -41,7 +41,7 @@
 
 前两项把 `HPCON` 句柄值直接交给 `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`，并显式留空客户端的标准句柄，由控制台初始化时填入，避免继承命令行工具重定向的输出。内嵌版本在客户端接入后调用 `ConptyReleasePseudoConsole`，使最后一个客户端退出时读端能收到 EOF。调整尺寸只在兼容路径使用输入队列，否则窗口大小可能变成输入文字。
 
-若状态目录不可写或系统禁止加载内嵌组件，程序会尝试系统路径。旧系统的重绘问题可能再次出现。可在任务管理器中检查 putty-rs 启动的 `OpenConsole.exe` 的路径。应用输入使用文本和 VT 键序列。输入框出现可删除的模式查询回复时，参见[模式查询与输入框](terminal.md#模式查询与输入框)。
+若状态目录不可写或系统禁止加载内嵌组件，程序会尝试系统路径。旧系统的重绘问题可能再次出现。可在任务管理器中检查 Turtle TTY 启动的 `OpenConsole.exe` 的路径。应用输入使用文本和 VT 键序列。输入框出现可删除的模式查询回复时，参见[模式查询与输入框](terminal.md#模式查询与输入框)。
 
 ## 输入、输出和关闭
 
@@ -52,7 +52,7 @@
 
 ## 回归验证
 
-- `cargo test --locked -p putty-transport --test conpty replacing_one_half` 用真实子进程写两帧，经过宿主和 VT 解析后检查两行完整文字。无需 Codex 会话。
+- `cargo test --locked -p turtle-tty-transport --test conpty replacing_one_half` 用真实子进程写两帧，经过宿主和 VT 解析后检查两行完整文字。无需 Codex 会话。
 - 实机可在 140×31 的本地窗口恢复包含上述表格的 Codex 会话，用 `capture` 保存原始画面。按一次 `Ctrl+T` 确认切换到记录，再按一次返回。核对表格空白、输入框和原来一致。调整窗口尺寸后再次检查输入框。
 
 [传输测试](../../crates/transport/tests/conpty.rs)覆盖工作目录、环境变量、两兆字节输出、退出码、结束子进程和释放阻塞读端。[窗口测试](../../crates/app/tests/gui.rs)覆盖开页立即输入、启动中取消、同时存在两个标签和持续输出时退出。修改进程继承规则后，另检查脚本通过管道读取 `ping --json` 能否在窗口仍打开时收到 EOF。

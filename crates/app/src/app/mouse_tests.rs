@@ -6,7 +6,7 @@ use std::path::PathBuf;
 
 struct Sink(mpsc::Sender<Vec<u8>>);
 
-impl putty_transport::Writer for Sink {
+impl turtle_tty_transport::Writer for Sink {
     fn write_all(&mut self, bytes: &[u8]) -> std::io::Result<()> {
         self.0.send(bytes.to_vec()).unwrap();
         Ok(())
@@ -22,7 +22,7 @@ struct Fixture {
 
 impl Fixture {
     fn new(modes: &[u8]) -> Self {
-        let dir = std::env::temp_dir().join(format!("putty-mouse-{}", putty_ipc::new_session_id()));
+        let dir = std::env::temp_dir().join(format!("turtle-tty-mouse-{}", turtle_tty_ipc::new_session_id()));
         std::fs::create_dir(&dir).unwrap();
         let options = AppOptions {
             config_dir: Some(dir.clone()),
@@ -31,7 +31,7 @@ impl Fixture {
         };
         let mut app = App::new(&options, AppPaths::resolve(&options), 96).unwrap();
         app.config.general.copy_on_select = false;
-        app.config.general.right_click = putty_config::RightClick::Menu;
+        app.config.general.right_click = turtle_tty_config::RightClick::Menu;
         let (tx, input) = mpsc::channel();
         let mut pane = pane::new_pane(
             1,

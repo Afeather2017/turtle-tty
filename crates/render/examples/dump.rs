@@ -1,13 +1,13 @@
 //! Renders sample screens to BMP files so the output can be looked at.
-//! Run: cargo run --release -p putty-render --example dump -- <out_dir>
+//! Run: cargo run --release -p turtle-tty-render --example dump -- <out_dir>
 #![allow(unsafe_code)]
 
 use std::{env, fs, path::Path};
 
-use putty_model::{Attrs, Color};
-use putty_render::{RenderOptions, Renderer, ViewSettings};
-use putty_theme::Palette;
-use putty_vt::Screen;
+use turtle_tty_model::{Attrs, Color};
+use turtle_tty_render::{RenderOptions, Renderer, ViewSettings};
+use turtle_tty_theme::Palette;
+use turtle_tty_vt::Screen;
 
 fn u32le(v: u32) -> [u8; 4] { v.to_le_bytes() }
 fn u16le(v: u16) -> [u8; 2] { v.to_le_bytes() }
@@ -70,7 +70,7 @@ fn theme(bg: &str, fg: &str, cursor: &str, ansi: [&str; 16]) -> Sample {
             foreground,
             rgb(cursor),
             background,
-            putty_render::blend(foreground, background, 0.3),
+            turtle_tty_render::blend(foreground, background, 0.3),
             None,
             table,
             1.5,
@@ -137,10 +137,10 @@ fn main() {
         s.put_line(1, "│                                                       │", fg, bg, Attrs::EMPTY);
         s.put_line(2, "│   ✻ Claude Code v2.1.0                                │", fg, bg, Attrs::EMPTY);
         s.put_line(3, "│                                                       │", fg, bg, Attrs::EMPTY);
-        s.put_line(4, "│   cwd: E:\\putty-rs                                   │", t(0x89, 0xb4, 0xfa), bg, Attrs::EMPTY);
+        s.put_line(4, "│   cwd: E:\\turtle-tty                                 │", t(0x89, 0xb4, 0xfa), bg, Attrs::EMPTY);
         s.put_line(5, "│                                                       │", fg, bg, Attrs::EMPTY);
         s.put_line(6, "╰───────────────────────────────────────────────────────╯", fg, bg, Attrs::BOLD);
-        s.put_line(8, " > 用 Rust 重写 PuTTY，支持 24 位真彩色、中文和 emoji 🚀🌟", t(0xf9, 0xe2, 0xaf), bg, Attrs::EMPTY);
+        s.put_line(8, " > 用 Rust 编写终端，支持 24 位真彩色、中文和 emoji 🚀🌟", t(0xf9, 0xe2, 0xaf), bg, Attrs::EMPTY);
         s.put_line(10, "● 我来帮你重构这个终端模拟器。先看一下现有的代码结构：", fg, bg, Attrs::EMPTY);
         s.put_line(12, "  ⎿  Read  crates/vt/src/parser.rs (488 行)", t(0xa6, 0xad, 0xc8), bg, Attrs::EMPTY);
         s.put_line(13, "  ⎿  Read  crates/vt/src/screen.rs (189 行)", t(0xa6, 0xad, 0xc8), bg, Attrs::EMPTY);
@@ -175,14 +175,14 @@ fn main() {
         c.col = 15;
         s.set_cursor(c);
         // Selection over two lines.
-        s.set_selection(Some(putty_vt::Selection::new(putty_vt::Pos::new(12, 4), putty_vt::Pos::new(13, 20))));
+        s.set_selection(Some(turtle_tty_vt::Selection::new(turtle_tty_vt::Pos::new(12, 4), turtle_tty_vt::Pos::new(13, 20))));
     })
     .unwrap();
 
     // 2. Light theme, the same kinds of content (checks contrast and dark-on-light).
     shot(dir, "02_light_breeze", 100, 24, breeze_light, |s| {
         let (fg, bg) = (Color::DEFAULT, Color::DEFAULT);
-        s.put_line(0, "user@debian:~/projects/putty-rs$ ls --color=always", fg, bg, Attrs::EMPTY);
+        s.put_line(0, "user@debian:~/projects/turtle-tty$ ls --color=always", fg, bg, Attrs::EMPTY);
         s.put_line(1, "crates  target  Cargo.toml  README.md  中文目录名", fg, bg, Attrs::EMPTY);
         s.put(1, 0, "crates", Color::indexed(4), bg, Attrs::BOLD);
         s.put(1, 7, "target", Color::indexed(4), bg, Attrs::BOLD);
@@ -228,7 +228,7 @@ fn main() {
         }
         s.put_line(16, "F1Help F2Setup F3Search F4Filter F5Tree F6SortBy F7Nice F8Hide", Color::indexed(2), Color::indexed(0), Attrs::BOLD);
         s.put_line(17, "中文: 终端模拟器 24位真彩色测试 → ← ↑ ↓ ✓ ✗ ★ ☆ ♥", fg, bg, Attrs::EMPTY);
-        s.set_cursor(putty_vt::Cursor { visible: false, ..Default::default() });
+        s.set_cursor(turtle_tty_vt::Cursor { visible: false, ..Default::default() });
     })
     .unwrap();
 }

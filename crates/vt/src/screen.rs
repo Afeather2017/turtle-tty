@@ -7,7 +7,7 @@
 
 use std::collections::VecDeque;
 
-use putty_model::{mark, Attrs, Cell, Color, Line, LineFlags, MAX_COLS};
+use turtle_tty_model::{mark, Attrs, Cell, Color, Line, LineFlags, MAX_COLS};
 
 use crate::reflow;
 use crate::{Cursor, FrameInfo, Selection};

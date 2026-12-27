@@ -1,5 +1,5 @@
 //! Route session commands to the window that reported the session.
-use putty_ipc::{IpcClient, IpcError, Request, Response, SessionsResult};
+use turtle_tty_ipc::{IpcClient, IpcError, Request, Response, SessionsResult};
 
 use std::time::{Duration, Instant};
 
@@ -26,7 +26,7 @@ impl LiveLink {
     fn sessions(&mut self) -> Result<SessionsResult, IpcError> {
         self.windows.clear();
         let mut sessions = Vec::new();
-        for client in putty_ipc::window_clients() {
+        for client in turtle_tty_ipc::window_clients() {
             let result: SessionsResult = client.request(&Request::Sessions)?.into_typed()?;
             self.windows.push((
                 client,
@@ -61,7 +61,7 @@ impl IpcLink for LiveLink {
                 client.request(req)
             }
             _ => {
-                let mut clients = putty_ipc::window_clients();
+                let mut clients = turtle_tty_ipc::window_clients();
                 let first = clients
                     .next()
                     .ok_or_else(|| IpcError::not_running("no running windows"))?;
@@ -86,7 +86,7 @@ impl IpcLink for LiveLink {
         rows: Option<u16>,
     ) -> Result<Response, IpcError> {
         let config =
-            putty_config::Config::load_from(&putty_config::config_dir().join("config.toml"))
+            turtle_tty_config::Config::load_from(&turtle_tty_config::config_dir().join("config.toml"))
                 .map_err(|e| IpcError::bad_request(e.to_string()))?
                 .config;
         if !config.profiles.contains_key(profile)
@@ -96,7 +96,7 @@ impl IpcLink for LiveLink {
         }
         let pid =
             start_gui_detached(Some(profile)).map_err(|e| IpcError::internal(e.to_string()))?;
-        let (pipe, token) = putty_ipc::window_endpoint(pid)?;
+        let (pipe, token) = turtle_tty_ipc::window_endpoint(pid)?;
         let deadline = Instant::now() + Duration::from_secs(8);
         let client = loop {
             if let Ok(client) = IpcClient::connect_to(&pipe, &token) {
@@ -145,7 +145,7 @@ pub fn start_gui_detached(profile: Option<&str>) -> std::io::Result<u32> {
     // A caller waiting for EOF on a redirected pipe must not wait for
     // the lifetime of the GUI. Null stdio alone still inherits other
     // inheritable handles. Explicitly disable all handle inheritance.
-    let exe = std::env::current_exe()?.with_file_name("putty-rs.exe");
+    let exe = std::env::current_exe()?.with_file_name("turtle-tty.exe");
     let app: Vec<u16> = exe.as_os_str().encode_wide().chain(Some(0)).collect();
     // The profile is the final argument. Quote embedded quotes and trailing slashes.
     let mut args = String::from(" --start-for-cli");

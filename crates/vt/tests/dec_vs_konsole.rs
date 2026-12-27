@@ -1,4 +1,4 @@
-use putty_vt::Terminal;
+use turtle_tty_vt::Terminal;
 
 /// Konsole's `vt100_graphics[32]` (konsole/src/Vt102Emulation.cpp line 67), byte 0x5f..=0x7e.
 const KONSOLE: [u16; 32] = [

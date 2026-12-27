@@ -5,7 +5,7 @@
 //! are executed inside escape and CSI sequences (as Konsole does) and ignored
 //! inside OSC strings. Unknown sequences are consumed silently.
 
-use putty_model::Attrs;
+use turtle_tty_model::Attrs;
 
 use crate::charset::designator;
 use crate::events::{Event, MouseMode};

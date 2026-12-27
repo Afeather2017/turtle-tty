@@ -7,6 +7,5 @@
 /.tmp/
 *.log
 
-# Separate upstream checkouts used for reference
+# Separate upstream checkout used for reference
 /konsole/
-/putty/

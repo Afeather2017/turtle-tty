@@ -1,8 +1,8 @@
-//! putty-rs — the VT/ANSI terminal emulator: parser, screen model with
+//! turtle-tty — the VT/ANSI terminal emulator: parser, screen model with
 //! scrollback and alternate screen, and the input side (key, mouse and paste
 //! encoding). Pure Rust, no platform dependencies.
 //!
-//! The layout mirrors PuTTY's `terminal.c` and Konsole's `Vt102Emulation`:
+//! The layout mirrors Konsole's `Vt102Emulation`:
 //!
 //! * [`Terminal`] owns a [`Screen`], the parser state machine, the modes, the
 //!   current SGR pen, tab stops, saved cursors, character sets and the queue
@@ -19,12 +19,12 @@
 //!
 //! The crate is `Send` throughout and never panics on malformed input.
 
-pub use putty_model::{Attrs, Cell, Color, Line, LineFlags, MAX_COLS, Underline, mark};
+pub use turtle_tty_model::{Attrs, Cell, Color, Line, LineFlags, MAX_COLS, Underline, mark};
 
 mod base64;
 mod images;
 pub use images::{ImagePlacement, encode_image};
-pub use putty_image::ImageData;
+pub use turtle_tty_image::ImageData;
 mod charset;
 mod decode;
 mod events;

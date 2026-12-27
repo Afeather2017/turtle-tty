@@ -242,13 +242,13 @@ fn saved_cursor_scosc_scorc() {
 fn decscusr_shapes() {
     let t = &mut sized(10, 5);
     for (param, shape, blink) in [
-        (0, putty_vt::CursorShape::Block, true),
-        (1, putty_vt::CursorShape::Block, true),
-        (2, putty_vt::CursorShape::Block, false),
-        (3, putty_vt::CursorShape::Underline, true),
-        (4, putty_vt::CursorShape::Underline, false),
-        (5, putty_vt::CursorShape::Bar, true),
-        (6, putty_vt::CursorShape::Bar, false),
+        (0, turtle_tty_vt::CursorShape::Block, true),
+        (1, turtle_tty_vt::CursorShape::Block, true),
+        (2, turtle_tty_vt::CursorShape::Block, false),
+        (3, turtle_tty_vt::CursorShape::Underline, true),
+        (4, turtle_tty_vt::CursorShape::Underline, false),
+        (5, turtle_tty_vt::CursorShape::Bar, true),
+        (6, turtle_tty_vt::CursorShape::Bar, false),
     ] {
         feed(t, format!("\x1b[{} q", param).as_bytes());
         let c = t.screen().cursor();
@@ -256,7 +256,7 @@ fn decscusr_shapes() {
     }
     // Bare `CSI SP q` acts like `CSI 1 SP q`.
     feed(t, b"\x1b[ q");
-    assert_eq!(t.screen().cursor().shape, putty_vt::CursorShape::Block);
+    assert_eq!(t.screen().cursor().shape, turtle_tty_vt::CursorShape::Block);
 }
 
 #[test]
@@ -355,14 +355,12 @@ fn insert_mode_pushes_text_right() {
 fn edit_operations_repair_wide_chars() {
     let mut t = sized(10, 2);
     feed(&mut t, "中中中中中".as_bytes());
-    // DCH over the second half of the first pair leaves a space behind, as
-    // PuTTY's check_boundary does.
+    // DCH over the second half of the first pair leaves a space behind.
     feed(&mut t, b"\x1b[1;2H\x1b[1P");
     let line = t.screen().live_line(0);
     assert_eq!(row(&t, 0), " 中中中中");
     assert!(!line.get(0).is_wide(), "the orphaned half is blank");
-    // ECH across a boundary: both orphaned halves become blanks, as PuTTY's
-    // check_boundary does.
+    // ECH across a boundary: both orphaned halves become blanks.
     feed(&mut t, b"\x1b[1;3H\x1b[2X");
     let line = t.screen().live_line(0);
     assert_eq!(line.get(2).ch, ' ');

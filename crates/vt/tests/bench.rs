@@ -1,9 +1,9 @@
 //! Performance: measured with the standard test harness, no extra deps.
 //!
 //! Run with:
-//!   cargo test --release -p putty-vt -- --ignored bench --nocapture
+//!   cargo test --release -p turtle-tty-vt -- --ignored bench --nocapture
 
-use putty_vt::Terminal;
+use turtle_tty_vt::Terminal;
 use std::time::Instant;
 
 #[test]

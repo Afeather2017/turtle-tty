@@ -1,4 +1,4 @@
-//! putty-render — paints a [`putty_vt::Screen`] with GDI, CPU only.
+//! turtle-tty-render — paints a [`turtle_tty_vt::Screen`] with GDI, CPU only.
 //!
 //! The renderer keeps a 32-bit top-down DIB section ([`Surface`]) as its back
 //! buffer. [`Renderer::render`] paints only the rows whose content changed
@@ -15,9 +15,9 @@
 //! Typical frame:
 //!
 //! ```no_run
-//! # use putty_render::{Renderer, RenderOptions, ViewSettings};
-//! # use putty_theme::Palette;
-//! # fn body(screen: &mut putty_vt::Screen, palette: &Palette) -> Result<(), Box<dyn std::error::Error>> {
+//! # use turtle_tty_render::{Renderer, RenderOptions, ViewSettings};
+//! # use turtle_tty_theme::Palette;
+//! # fn body(screen: &mut turtle_tty_vt::Screen, palette: &Palette) -> Result<(), Box<dyn std::error::Error>> {
 //! let mut renderer = Renderer::new(&RenderOptions::default())?;
 //! let (w, h) = renderer.pixel_size_for(screen.cols().max(1), screen.rows().max(1));
 //! let (_got_cols, _got_rows) = renderer.resize_pixels(w, h);

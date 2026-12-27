@@ -1,4 +1,4 @@
-//! putty-theme — colour themes and the resolved palette the renderer draws with.
+//! turtle-tty-theme — colour themes and the resolved palette the renderer draws with.
 //!
 //! A [`Theme`] is the stored form (TOML file, built-in, or imported from
 //! Konsole `.colorscheme` / Windows Terminal JSON). [`Palette::from_theme`]
@@ -17,7 +17,7 @@ pub mod wtjson;
 pub use library::{ImportError, ThemeLibrary, DEFAULT_THEME_NAME};
 pub use math::{adjust_for_contrast, blend, contrast_ratio, relative_luminance};
 
-pub use putty_model::Color;
+pub use turtle_tty_model::Color;
 
 use std::collections::BTreeMap;
 
@@ -57,7 +57,7 @@ impl std::error::Error for ThemeError {}
 pub struct Theme {
     /// Display name. Defaults to the file stem of the theme file.
     pub name: String,
-    /// Attribution, shown by `putty-rs theme show`.
+    /// Attribution, shown by `turtle-tty theme show`.
     pub author: Option<String>,
     /// Where the palette comes from, e.g. "KDE Breeze", "https://draculatheme.com".
     pub source: Option<String>,
@@ -139,11 +139,11 @@ impl Theme {
 }
 
 /// Minimum contrast applied to formats that carry no contrast setting of
-/// their own (Konsole, Windows Terminal, PuTTY imports).
+/// their own (Konsole, Windows Terminal imports).
 pub const DEFAULT_MINIMUM_CONTRAST: f32 = 1.5;
 
 /// Like [`Color::parse`], but also accepts decimal `r,g,b` triples written
-/// without spaces (`35,38,39`, the Konsole/PuTTY style). `Color::parse`
+/// without spaces (`35,38,39`, the Konsole style). `Color::parse`
 /// alone misreads that form as an 8-digit hex string.
 pub fn parse_color_relaxed(text: &str) -> Option<Color> {
     if let Some(c) = Color::parse(text) {
@@ -188,7 +188,7 @@ fn format_float(v: f32) -> String {
 
 fn to_toml_string(theme: &Theme) -> String {
     let mut out = String::new();
-    out.push_str("# putty-rs theme\n");
+    out.push_str("# turtle-tty theme\n");
     if let Some(author) = &theme.author {
         out.push_str(&format!("# author = {}\n", escape_toml_string(author)));
     }

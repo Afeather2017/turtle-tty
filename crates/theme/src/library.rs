@@ -315,7 +315,7 @@ mod tests {
 
     #[test]
     fn user_dir_roundtrip_and_errors() {
-        let dir = std::env::temp_dir().join(format!("putty-theme-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turtle-tty-theme-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
         let cleanup = || std::fs::remove_dir_all(&dir);
 
@@ -340,7 +340,7 @@ mod tests {
 
     #[test]
     fn install_refuses_builtins_and_writes_safe_names() {
-        let dir = std::env::temp_dir().join(format!("putty-theme-install-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turtle-tty-theme-install-{}", std::process::id()));
         let lib = ThemeLibrary::load(Path::new(""));
 
         let mut clone = lib.default().clone();
@@ -359,7 +359,7 @@ mod tests {
 
     #[test]
     fn user_theme_shadows_builtin() {
-        let dir = std::env::temp_dir().join(format!("putty-theme-shadow-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turtle-tty-theme-shadow-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
         let mut theme = Theme::default();
         theme.name = "Nord".into();

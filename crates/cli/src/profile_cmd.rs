@@ -1,11 +1,11 @@
-//! `putty-rs profile …` — profile management through `ConfigStore` (which
+//! `turtle-tty profile …` — profile management through `ConfigStore` (which
 //! preserves the user's comments and formatting).
 
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::PathBuf;
 
-use putty_config::{
+use turtle_tty_config::{
     config_file, Config, ConfigStore, Profile, ProfileKind, ProfilePatch,
     SetOpt,
 };
@@ -30,7 +30,7 @@ pub fn run_with_link(
     let sub = args.positional.get(1).map(String::as_str);
     let result: Result<(), CliError> = match sub {
         None => Err(CliError::usage(
-            "profile needs a subcommand: list, add, show, set, remove, rename, default (see `putty-rs help profile`)",
+            "profile needs a subcommand: list, add, show, set, remove, rename, default (see `turtle-tty help profile`)",
         )),
         Some("list") => list(out),
         Some("add") => add(args, out),
@@ -60,7 +60,7 @@ fn list(out: &mut dyn Write) -> Result<(), CliError> {
     let entries = ConfigStore::list_profiles(&config_path())
         .map_err(|e| CliError::error(format!("{e}")))?;
     if entries.is_empty() {
-        let _ = writeln!(out, "no profiles (add one with `putty-rs profile add --name N --kind local`)");
+        let _ = writeln!(out, "no profiles (add one with `turtle-tty profile add --name N --kind local`)");
         return Ok(());
     }
     for entry in entries {
@@ -236,7 +236,7 @@ fn remove(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
 fn rename(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
     let rest = args.positional_from(2);
     if rest.len() != 2 {
-        return Err(CliError::usage("usage: putty-rs profile rename OLD NEW"));
+        return Err(CliError::usage("usage: turtle-tty profile rename OLD NEW"));
     }
     let (old, new) = (rest[0].as_str(), rest[1].as_str());
     ConfigStore::rename_profile(&config_path(), old, new)

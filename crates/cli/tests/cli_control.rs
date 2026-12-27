@@ -8,18 +8,18 @@ use common::{fake_link, run_cli};
 #[test]
 fn is_cli_invocation_table() {
     let os = |s: &str| std::ffi::OsString::from(s);
-    assert!(putty_cli::is_cli_invocation(&[os("ping")]));
-    assert!(putty_cli::is_cli_invocation(&[os("sessions")]));
-    assert!(putty_cli::is_cli_invocation(&[os("run")]));
-    assert!(putty_cli::is_cli_invocation(&[os("bench")]));
-    assert!(putty_cli::is_cli_invocation(&[os("help")]));
-    assert!(putty_cli::is_cli_invocation(&[os("--help")]));
-    assert!(putty_cli::is_cli_invocation(&[os("-h")]));
-    assert!(putty_cli::is_cli_invocation(&[os("theme"), os("list")]));
+    assert!(turtle_tty_cli::is_cli_invocation(&[os("ping")]));
+    assert!(turtle_tty_cli::is_cli_invocation(&[os("sessions")]));
+    assert!(turtle_tty_cli::is_cli_invocation(&[os("run")]));
+    assert!(turtle_tty_cli::is_cli_invocation(&[os("bench")]));
+    assert!(turtle_tty_cli::is_cli_invocation(&[os("help")]));
+    assert!(turtle_tty_cli::is_cli_invocation(&[os("--help")]));
+    assert!(turtle_tty_cli::is_cli_invocation(&[os("-h")]));
+    assert!(turtle_tty_cli::is_cli_invocation(&[os("theme"), os("list")]));
     // A bare invocation starts the GUI -> not a CLI invocation.
-    assert!(!putty_cli::is_cli_invocation(&[]));
-    assert!(!putty_cli::is_cli_invocation(&[os("--version")]));
-    assert!(!putty_cli::is_cli_invocation(&[os("definitely-not-a-command")]));
+    assert!(!turtle_tty_cli::is_cli_invocation(&[]));
+    assert!(!turtle_tty_cli::is_cli_invocation(&[os("--version")]));
+    assert!(!turtle_tty_cli::is_cli_invocation(&[os("definitely-not-a-command")]));
 }
 
 #[test]
@@ -46,11 +46,11 @@ fn sessions_lists_and_marks_exit() {
     let link = fake_link();
     {
         let mut state = link.borrow_mut();
-        state.sessions.push(putty_ipc::SessionInfo {
+        state.sessions.push(turtle_tty_ipc::SessionInfo {
             id: "s3".into(),
             title: "local".into(),
             profile: Some("shell".into()),
-            kind: putty_ipc::SessionKind::Local,
+            kind: turtle_tty_ipc::SessionKind::Local,
             cols: 100,
             rows: 30,
             connected: false,
@@ -98,7 +98,7 @@ fn capture_prints_text_and_supports_flags() {
     assert!(out.contains("hello world"), "{out:?}");
 
     // --json prints the raw response envelope; it also switches the capture
-    // to the per-cell format (see `putty-rs help capture`).
+    // to the per-cell format (see `turtle-tty help capture`).
     let (code, out, _) = run_cli(&link, &["capture", "s1", "--json"]);
     assert_eq!(code, 0);
     let value: serde_json::Value = serde_json::from_str(out.trim()).expect("json");
@@ -139,7 +139,7 @@ fn send_builds_the_request() {
             .seen
             .iter()
             .find_map(|r| match r {
-                putty_ipc::Request::Send { text, keys, enter, .. } => {
+                turtle_tty_ipc::Request::Send { text, keys, enter, .. } => {
                     Some((text.clone(), keys.clone(), *enter))
                 }
                 _ => None,
@@ -152,7 +152,7 @@ fn send_builds_the_request() {
 
     // --file reads the file (and \n is sent through unchanged here; the
     // GUI translates it).
-    let dir = std::env::temp_dir().join(format!("putty-cli-send-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("turtle-tty-cli-send-{}", std::process::id()));
     std::fs::create_dir_all(&dir).expect("mkdir");
     let file = dir.join("input.txt");
     std::fs::write(&file, "from file").expect("write");
@@ -165,7 +165,7 @@ fn send_builds_the_request() {
             .iter()
             .rev()
             .find_map(|r| match r {
-                putty_ipc::Request::Send { text, .. } => Some(text.clone()),
+                turtle_tty_ipc::Request::Send { text, .. } => Some(text.clone()),
                 _ => None,
             })
             .expect("file send")
@@ -230,7 +230,7 @@ fn resize_close_quit_forward_the_ids() {
         .seen
         .iter()
         .find_map(|r| match r {
-            putty_ipc::Request::Resize { session, cols, rows } => {
+            turtle_tty_ipc::Request::Resize { session, cols, rows } => {
                 Some((session.clone(), *cols, *rows))
             }
             _ => None,
@@ -250,12 +250,12 @@ fn resize_close_quit_forward_the_ids() {
     assert_eq!(code, 0, "{err}");
     assert!(matches!(
         link.borrow().seen.last(),
-        Some(putty_ipc::Request::Close { session }) if session == "s1"
+        Some(turtle_tty_ipc::Request::Close { session }) if session == "s1"
     ));
 
     let (code, _, err) = run_cli(&link, &["quit"]);
     assert_eq!(code, 0, "{err}");
-    assert!(matches!(link.borrow().seen.last(), Some(putty_ipc::Request::Quit)));
+    assert!(matches!(link.borrow().seen.last(), Some(turtle_tty_ipc::Request::Quit)));
 }
 
 #[test]
@@ -271,7 +271,7 @@ fn not_running_is_exit_3_with_the_hint() {
         let (code, _, err) = run_cli(&link, &args);
         assert_eq!(code, 3, "args {args:?}: {err}");
         assert!(err.contains("not running"), "{err}");
-        assert!(err.contains("putty-rs open <profile>"), "{err}");
+        assert!(err.contains("turtle-tty open <profile>"), "{err}");
     }
 }
 
@@ -296,7 +296,7 @@ fn help_prints_usage_and_topics() {
     assert!(out.contains("--keys"), "{out}");
 
     // Key notation help is public and mentions the named keys.
-    let help = putty_cli::key_notation_help();
+    let help = turtle_tty_cli::key_notation_help();
     assert!(help.contains("pagedown"));
     assert!(help.contains("ctrl+c"));
 }
@@ -306,5 +306,5 @@ fn empty_invocation_prints_help_ok() {
     let link = fake_link();
     let (code, out, _) = run_cli(&link, &[]);
     assert_eq!(code, 0);
-    assert!(out.contains("putty-rs —"), "{out}");
+    assert!(out.contains("turtle-tty —"), "{out}");
 }

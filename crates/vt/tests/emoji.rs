@@ -1,4 +1,4 @@
-use putty_vt::{cluster_width, Terminal};
+use turtle_tty_vt::{cluster_width, Terminal};
 const SAMPLES: &[&str] = &["👨‍👩‍👧‍👦", "👩🏽‍💻", "🇨🇳", "❤️", "🫨", "🫪", "1️⃣", "👍🏽"];
 #[test]
 fn fragmented_clusters_have_one_lead_and_one_spacer() {

@@ -1,12 +1,12 @@
-//! `putty-rs theme …` — list/show/set/import/install themes. Reads and
-//! writes the config through `putty-config` / `putty-theme` and notifies a
+//! `turtle-tty theme …` — list/show/set/import/install themes. Reads and
+//! writes the config through `turtle-tty-config` / `turtle-tty-theme` and notifies a
 //! running GUI (silently skipped when there is none).
 
 use std::io::Write;
 
-use putty_config::{config_file, themes_dir, ConfigStore};
-use putty_ipc::{Request, ThemeInfo};
-use putty_theme::ThemeLibrary;
+use turtle_tty_config::{config_file, themes_dir, ConfigStore};
+use turtle_tty_ipc::{Request, ThemeInfo};
+use turtle_tty_theme::ThemeLibrary;
 
 use crate::args::Args;
 use crate::{exit, CliError};
@@ -70,7 +70,7 @@ fn show(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
     let name = args
         .positional
         .get(2)
-        .ok_or_else(|| CliError::usage("theme show needs a name: putty-rs theme show NAME"))?;
+        .ok_or_else(|| CliError::usage("theme show needs a name: turtle-tty theme show NAME"))?;
     let library = library();
     let theme = library
         .get(name)
@@ -81,7 +81,7 @@ fn show(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
 }
 
 fn current_theme_name() -> String {
-    match putty_config::Config::load() {
+    match turtle_tty_config::Config::load() {
         Ok(loaded) => loaded.config.general.theme.clone().unwrap_or_default(),
         Err(_) => String::new(),
     }
@@ -113,13 +113,13 @@ fn set(link: &mut dyn crate::link::IpcLink, args: &Args, out: &mut dyn Write) ->
     let name = args
         .positional
         .get(2)
-        .ok_or_else(|| CliError::usage("theme set needs a name: putty-rs theme set NAME"))?;
+        .ok_or_else(|| CliError::usage("theme set needs a name: turtle-tty theme set NAME"))?;
     let library = library();
     let canonical = match library.get(name) {
         Some(theme) => theme.name.clone(),
         None => {
             return Err(CliError::not_found(format!(
-                "no theme named {name:?} (see `putty-rs theme list`)"
+                "no theme named {name:?} (see `turtle-tty theme list`)"
             )))
         }
     };
@@ -138,7 +138,7 @@ fn set(link: &mut dyn crate::link::IpcLink, args: &Args, out: &mut dyn Write) ->
 }
 
 /// `theme import FILE` (any supported format) and `theme install FILE`
-/// (a putty-rs TOML theme); both end in the user's theme directory.
+/// (a turtle-tty TOML theme); both end in the user's theme directory.
 fn import_or_install(
     link: &mut dyn crate::link::IpcLink,
     args: &Args,

@@ -1,7 +1,7 @@
-//! Shared helpers for the putty-vt integration tests.
+//! Shared helpers for the turtle-tty-vt integration tests.
 #![allow(dead_code)]
 
-use putty_vt::{Event, Terminal};
+use turtle_tty_vt::{Event, Terminal};
 
 /// Feeds `bytes` to `t` and returns the terminal's replies.
 pub fn feed(t: &mut Terminal, bytes: &[u8]) -> Vec<u8> {

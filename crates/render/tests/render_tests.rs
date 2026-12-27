@@ -1,15 +1,15 @@
-//! Headless pixel tests and benchmarks for putty-render.
+//! Headless pixel tests and benchmarks for turtle-tty-render.
 //!
 //! Everything runs on memory DCs (the renderer's DIB-section back buffer);
 //! no window is created or shown.
 
-use putty_model::{Attrs, Color};
-use putty_render::{
+use turtle_tty_model::{Attrs, Color};
+use turtle_tty_render::{
     blend, contrast_ratio, draw_text_simple, FontCache, Rect, RenderOptions, Renderer, Surface,
     TextQuality, ViewSettings,
 };
-use putty_theme::Palette;
-use putty_vt::{Cursor, Screen, Selection, Pos};
+use turtle_tty_theme::Palette;
+use turtle_tty_vt::{Cursor, Screen, Selection, Pos};
 
 // ---- helpers ---------------------------------------------------------------
 
@@ -267,8 +267,8 @@ fn make_rows(prefix: &str, rows: usize) -> Vec<RowSpec> {
 
 /// Feeds `lines` into a real terminal (so `Screen::take_frame_info` reports
 /// real scroll deltas) and returns it.
-fn vt_with_lines(cols: u16, rows: u16, lines: &[String]) -> putty_vt::Terminal {
-    let mut term = putty_vt::Terminal::new(cols, rows, 1000);
+fn vt_with_lines(cols: u16, rows: u16, lines: &[String]) -> turtle_tty_vt::Terminal {
+    let mut term = turtle_tty_vt::Terminal::new(cols, rows, 1000);
     let mut replies = Vec::new();
     for (i, line) in lines.iter().enumerate() {
         let mut text = line.clone();
@@ -289,7 +289,7 @@ fn vt_pair(
     rows: u16,
     prefix: &str,
     v: &ViewSettings,
-) -> (putty_vt::Terminal, putty_vt::Terminal) {
+) -> (turtle_tty_vt::Terminal, turtle_tty_vt::Terminal) {
     let lines: Vec<String> =
         make_rows(prefix, rows as usize).into_iter().map(|(t, _, _, _)| t).collect();
     let mut term_full = vt_with_lines(cols, rows, &lines);
@@ -312,7 +312,7 @@ fn vt_pair(
 }
 
 /// Appends `k` more lines (they scroll the screen up by `k` rows).
-fn vt_append(term: &mut putty_vt::Terminal, k: usize, tag: &str) {
+fn vt_append(term: &mut turtle_tty_vt::Terminal, k: usize, tag: &str) {
     let mut replies = Vec::new();
     for i in 0..k {
         let text = format!("{tag} new {i} appended line after scroll\r\n");
@@ -581,7 +581,7 @@ fn cursor_shapes_paint_correctly() {
     screen.set_cursor(Cursor {
         row: 0,
         col: 0,
-        shape: putty_vt::CursorShape::Block,
+        shape: turtle_tty_vt::CursorShape::Block,
         blinking: false,
         visible: true,
     });
@@ -602,7 +602,7 @@ fn cursor_shapes_paint_correctly() {
     screen.set_cursor(Cursor {
         row: 3,
         col: 0,
-        shape: putty_vt::CursorShape::Block,
+        shape: turtle_tty_vt::CursorShape::Block,
         blinking: false,
         visible: true,
     });
@@ -614,7 +614,7 @@ fn cursor_shapes_paint_correctly() {
     screen.set_cursor(Cursor {
         row: 3,
         col: 1,
-        shape: putty_vt::CursorShape::Underline,
+        shape: turtle_tty_vt::CursorShape::Underline,
         blinking: false,
         visible: true,
     });
@@ -627,7 +627,7 @@ fn cursor_shapes_paint_correctly() {
     screen.set_cursor(Cursor {
         row: 3,
         col: 2,
-        shape: putty_vt::CursorShape::Bar,
+        shape: turtle_tty_vt::CursorShape::Bar,
         blinking: false,
         visible: true,
     });
@@ -640,7 +640,7 @@ fn cursor_shapes_paint_correctly() {
     screen.set_cursor(Cursor {
         row: 3,
         col: 4,
-        shape: putty_vt::CursorShape::Block,
+        shape: turtle_tty_vt::CursorShape::Block,
         blinking: false,
         visible: true,
     });
@@ -658,7 +658,7 @@ fn cursor_shapes_paint_correctly() {
     screen.set_cursor(Cursor {
         row: 0,
         col: 0,
-        shape: putty_vt::CursorShape::Block,
+        shape: turtle_tty_vt::CursorShape::Block,
         blinking: true,
         visible: true,
     });
@@ -774,7 +774,7 @@ fn ls_like_screen(cols: u16, rows: u16) -> Screen {
         ("target", 2, Attrs::EMPTY),
         ("Cargo.toml", 7, Attrs::EMPTY),
         ("README.md", 7, Attrs::EMPTY),
-        ("putty.exe", 1, Attrs::EMPTY),
+        ("turtle-tty.exe", 1, Attrs::EMPTY),
         ("notes.txt", 7, Attrs::EMPTY),
         ("中文目录", 2, Attrs::BOLD),
         ("picture.png", 5, Attrs::EMPTY),
@@ -832,7 +832,7 @@ fn benchmarks() {
     // Benchmarks use the default quality (ClearType), like the app would.
     let mut opts = RenderOptions::default();
     opts.fallback_fonts = vec!["Microsoft YaHei UI".to_string()];
-    if let Ok(pt) = std::env::var("PUTTY_RS_BENCH_PT") {
+    if let Ok(pt) = std::env::var("TURTLE_TTY_BENCH_PT") {
         opts.font_size_pt = pt.parse().expect("numeric benchmark point size");
     }
 
@@ -924,7 +924,7 @@ fn benchmarks() {
     // 3-line scroll frames on a real terminal: three fresh lines feed the
     // vt each frame, `take_frame_info` reports delta = 3, and the renderer
     // takes the scroll path (blit + repaint of the 3 new bottom rows).
-    let mut vt = putty_vt::Terminal::new(cols, rows, 1000);
+    let mut vt = turtle_tty_vt::Terminal::new(cols, rows, 1000);
     let lines: Vec<String> =
         make_rows("L", rows as usize).into_iter().map(|(t, _, _, _)| t).collect();
     {
@@ -1037,7 +1037,7 @@ fn cached_spans_preserve_gdi_pixels_and_scroll_position() {
     let mut r = make_renderer(&["Microsoft YaHei UI"], 12.0, (3, 4));
     let (w, h) = r.pixel_size_for(64, 8);
     r.resize_pixels(w, h);
-    let mut vt = putty_vt::Terminal::new(64, 8, 128);
+    let mut vt = turtle_tty_vt::Terminal::new(64, 8, 128);
     let mut replies = vec![];
     for n in 0..20 {
         let line = format!("{n:02} \x1b[32m中文\x1b[0;3m italic\x1b[0;4m under\x1b[0m\r\n");
@@ -1063,7 +1063,7 @@ fn cached_spans_preserve_gdi_pixels_and_scroll_position() {
 #[test]
 fn combining_mark_alone_dirties_the_row() {
     let mut r = make_renderer(&[], 12.0, (0, 0));
-    let mut vt = putty_vt::Terminal::new(8, 3, 8);
+    let mut vt = turtle_tty_vt::Terminal::new(8, 3, 8);
     let (w, h) = r.pixel_size_for(8, 3);
     r.resize_pixels(w, h);
     vt.feed(b"e", &mut vec![]);
@@ -1148,14 +1148,14 @@ fn async_image_invalidates_a_blank_row_and_erase_restores_it() {
     let mut r = make_renderer(&[], 11.0, (0, 0));
     let (cw,ch) = r.cell_size();
     r.resize_pixels(cw*10,ch*5);
-    let mut t = putty_vt::Terminal::new(10,5,0);
+    let mut t = turtle_tty_vt::Terminal::new(10,5,0);
     t.set_cell_pixel_size(cw as u16,ch as u16);
     t.set_images_enabled(true);
     t.feed(b"\x1b]1337;File=inline=1;width=4:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC\x07", &mut vec![]);
-    let putty_vt::Event::Image { id, bytes } = t.drain_events().pop().unwrap() else { panic!() };
+    let turtle_tty_vt::Event::Image { id, bytes } = t.drain_events().pop().unwrap() else { panic!() };
     r.render(t.screen_mut(), &view()).unwrap();
     assert_eq!(px(r.backbuffer(),0,0),0x101020);
-    t.screen_mut().complete_image(id,Some(putty_image::decode(&bytes).unwrap()));
+    t.screen_mut().complete_image(id,Some(turtle_tty_image::decode(&bytes).unwrap()));
     assert!(r.render(t.screen_mut(), &view()).unwrap().is_some());
     assert_eq!(px(r.backbuffer(),0,0),0xff0000);
     assert!(r.render(t.screen_mut(), &view()).unwrap().is_none());

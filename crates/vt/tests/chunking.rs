@@ -1,5 +1,5 @@
 //! The UTF-8 bulk path must be identical to byte-by-byte input.
-use putty_vt::Terminal;
+use turtle_tty_vt::Terminal;
 
 #[test]
 fn utf8_bulk_matches_streaming_at_wrap_and_encoding_boundaries() {
@@ -62,7 +62,7 @@ fn recycled_rows_erase_old_wide_cells_and_marks() {
 
 #[test]
 fn legacy_input_and_decoder_round_trip() {
-    use putty_vt::Encoding;
+    use turtle_tty_vt::Encoding;
     for (encoding, sample) in [
         (Encoding::Gbk, "你好世界"),
         (Encoding::Gb18030, "中文𠀀"),

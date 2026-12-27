@@ -5,7 +5,7 @@ fn bench_parse_reports_throughput_and_debug_note() {
     let args: Vec<std::ffi::OsString> = ["bench", "parse"].iter().map(Into::into).collect();
     let mut out = Vec::new();
     let mut err = Vec::new();
-    let code = putty_cli::run(&args, &mut out, &mut err);
+    let code = turtle_tty_cli::run(&args, &mut out, &mut err);
     let text = String::from_utf8_lossy(&out).into_owned();
     assert_eq!(code, 0, "{}", String::from_utf8_lossy(&err));
     assert!(text.contains("MB/s"), "{text}");

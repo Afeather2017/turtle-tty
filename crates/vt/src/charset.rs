@@ -19,7 +19,7 @@ pub(crate) enum Charset {
 
 /// DEC Special Graphics: the glyph for each of `0x5f..=0x7e`, in order.
 ///
-/// Verified against Konsole's `vt100_graphics` and PuTTY's linedraw table.
+/// Verified against Konsole's `vt100_graphics`.
 const DEC_GRAPHICS: [char; 32] = [
     '\u{0020}', // 0x5f  blank
     '\u{25C6}', // 0x60  black diamond

@@ -1,13 +1,18 @@
-# putty-rs · Windows x64
+# Turtle TTY
 
-双击 **putty-rs.exe** 即可打开本地终端。首次启动会创建 `local` 配置。未指定 `shell` 或全局 `default_shell` 时，按 PowerShell 7 (`pwsh.exe`)、Nushell (`nu.exe`)、Windows PowerShell (`powershell.exe`)、`cmd.exe` 的顺序在 PATH 中查找。每次启动都打开独立窗口，每个窗口运行一个会话。
+Turtle TTY —— 一个不吹速度的 Windows 终端 / The terminal that never bragged about speed. 🐢
+
+别人比谁快，我们选了龟速。支持 Windows x64。
+
+双击 **turtle-tty.exe** 即可打开本地终端。首次启动会创建 `local` 配置。未指定 `shell` 或全局 `default_shell` 时，按 PowerShell 7 (`pwsh.exe`)、Nushell (`nu.exe`)、Windows PowerShell (`powershell.exe`)、`cmd.exe` 的顺序在 PATH 中查找。每次启动都打开独立窗口，每个窗口运行一个会话。
 
 这是 Windows 原生的本地终端。文字和窗口内容由 CPU 和 GDI 绘制。程序可直接运行，用户配置默认存在 Windows 账户目录中。无需安装 Rust 或 Python。
 
-- `config path` 显示配置路径，默认是 `%APPDATA%\putty-rs\config.toml`。`config validate` 检查文件。配置文件使用 UTF-8，中文名称写成 `[profiles."工作机"]`。
+- `config path` 显示配置路径，默认是 `%APPDATA%\turtle-tty\config.toml`。`config validate` 检查文件。配置文件使用 UTF-8，中文名称写成 `[profiles."工作机"]`。
+- 旧版配置不会自动迁移。要保留旧版的 `config.toml`，首次启动并退出后，在旧配置目录打开命令提示符，执行 `copy /-Y config.toml "%APPDATA%\turtle-tty\config.toml"`，确认后覆盖默认配置。
 - [config.example.toml](config.example.toml) 包含三种本地配置。程序不会自动加载示例。已有配置时只复制需要的段落，手动修改后从 **右键菜单 → 重新加载配置** 应用。启动程序、编码等参数在下次开窗时生效。
 - `kind = "local"` 可用 `shell = "cmd.exe /d"` 固定 shell。`kind = "command"` 用 `command = "wsl.exe ~"` 启动指定本地程序。
-- 可以用 `PUTTY_RS_CONFIG_DIR` 指定配置目录，用 `PUTTY_RS_STATE_DIR` 指定运行状态目录。默认状态目录是 `%LOCALAPPDATA%\putty-rs`。只重定向配置目录时，状态也会跟到该目录。命令行通过状态目录发现当前用户的各个窗口。
+- 可以用 `TURTLE_TTY_CONFIG_DIR` 指定配置目录，用 `TURTLE_TTY_STATE_DIR` 指定运行状态目录。默认状态目录是 `%LOCALAPPDATA%\turtle-tty`。只重定向配置目录时，状态也会跟到该目录。命令行通过状态目录发现当前用户的各个窗口。
 
 **使用 Nushell**
 
@@ -45,7 +50,7 @@ nu 本身不依赖 `TERM`。为了让 ssh、vim、less 等子程序识别终端�
 
 按 **F11** 无边框铺满当前显示器，再按一次还原原来的位置、尺寸或最大化状态。可在 `[keys]` 中设置 `fullscreen = "Ctrl+F11"` 改键。
 
-拖动选择，双击选词，三击选逻辑行，Ctrl+拖动做矩形选择。默认关闭窗口无需确认，`confirm_close = "running"` 可在会话运行时询问。默认选中即复制，`copy_on_select = false` 可关闭自动复制。右键默认打开菜单，可复制、粘贴、全选（含历史）、调整字号、新建窗口、按配置另开窗口、切换当前主题或重新加载配置。中键粘贴。`right_click = "paste"` 可让右键直接粘贴，`"menu"` 恢复菜单。默认拒绝终端程序通过 OSC 52 读取剪贴板。
+拖动选择，双击选词，三击选逻辑行，Ctrl+拖动做矩形选择。默认关闭窗口无需确认，`confirm_close = "running"` 可在会话运行时询问。默认选中即复制，`copy_on_select = false` 可关闭自动复制。[右键菜单](docs/menu.png)默认开启，可复制、粘贴、全选（含历史）、调整字号、新建 Turtle TTY 窗口、按配置另开窗口、切换当前主题或重新加载配置。中键粘贴。`right_click = "paste"` 可让右键直接粘贴，`"menu"` 恢复菜单。默认拒绝终端程序通过 OSC 52 读取剪贴板。
 
 右键选择“搜索”或按 Ctrl+Shift+F 可在当前窗口的历史和屏幕中查找。默认按文本搜索并忽略大小写，可切换为区分大小写或正则表达式。软换行视作同一行。搜索栏内 Enter 和 Shift+Enter 循环跳到下一个和上一个命中，Esc 关闭并清除高亮。正则忽略零长度命中。
 
@@ -54,8 +59,8 @@ nu 本身不依赖 `TERM`。为了让 ssh、vim、less 等子程序识别终端�
 在配置文件的 `[general]` 段添加 `images = true` 并重新加载。默认关闭。仅当本次会话实际使用随包 ConPTY 时才会接收图片。系统 ConPTY 可能改写控制序列，回退时程序会忽略图片请求，并通过 `OutputDebugStringW` 记录原因。
 
 ```powershell
-.\putty-rs.exe img .\photo.jpg --width 64 2>&1 | Out-Host
-.\putty-rs.exe img .\logo.png 2>&1 | Out-Host
+.\turtle-tty.exe img .\photo.jpg --width 64 2>&1 | Out-Host
+.\turtle-tty.exe img .\logo.png 2>&1 | Out-Host
 ```
 
 `img` 向标准输出写一条 OSC 1337 序列。PowerShell 中使用上面的管道可等待 GUI 子系统程序退出并显示错误。脚本转发原始字节时请单独保留标准错误。`--width` 以单元格为单位，可设 1 到 1024。不指定时按原始像素宽度折算为整列，最多使用光标右侧的可用宽度。图片按比例占用若干行，之后缩窄窗口只裁剪。光标停在最后一行的图后，在右边界时下个可打印字符换行。
@@ -74,7 +79,7 @@ imgthumb() {
 
 图片跟随所在行滚入历史，覆盖或擦除任一相交单元格会移除整张图片。ED2 清除与当前屏幕相交的图片，ED3 还清除历史。复制、搜索和文本捕获只处理文字。备用屏有自己的图片位置。
 
-在 Windows 上实测 Codex CLI 0.180.0，`view_image` 的工具记录只显示文件名或路径。将 `TERM_PROGRAM` 设为 `iTerm.app` 也未让这条记录出图。可在 putty-rs 的 PowerShell 中直接对该路径执行上面的 `img` 命令。程序不会代替用户设置 `TERM_PROGRAM`。
+在 Windows 上实测 Codex CLI 0.180.0，`view_image` 的工具记录只显示文件名或路径。将 `TERM_PROGRAM` 设为 `iTerm.app` 也未让这条记录出图。可在 Turtle TTY 的 PowerShell 中直接对该路径执行上面的 `img` 命令。程序不会代替用户设置 `TERM_PROGRAM`。
 
 **在 Vim 中使用鼠标**
 
@@ -86,7 +91,7 @@ imgthumb() {
 在程序所在目录运行。GUI 子系统程序在部分 Windows shell 中会异步返回，下列 PowerShell 示例通过管道等到命令完成。`run` 可单独运行本地配置。`ping`、`sessions`、`open`、`send`、`wait`、`capture`、`resize`、`close`、`quit` 以及 `theme set/current` 会按需自动启动窗口。
 
 ```powershell
-$exe = '.\putty-rs.exe'
+$exe = '.\turtle-tty.exe'
 & $exe config path | Out-String
 & $exe profile list | Out-String
 & $exe run local --command 'echo READY' --wait 'READY' --json | Out-String
@@ -128,8 +133,8 @@ $session = $opened.result.session.id
 图片解码依赖 image 0.25.10，最低需要 Rust 1.88。请使用 Rust 的 `x86_64-pc-windows-msvc` 工具链、MSVC 和 Windows SDK。请从包含 Cargo.toml 的源码根目录执行。
 
 ```powershell
-cargo build --release --locked -p putty-app
+cargo build --release --locked -p turtle-tty
 cargo test --workspace --no-fail-fast --locked
 ```
 
-主程序生成在 `target\release\putty-rs.exe`。本地终端优先使用随程序提供的 Microsoft ConPTY，修复 Windows 10 旧版控制台在 Codex 切换记录等操作中留下中文残字的问题。首次打开本地会话会在状态目录下准备 `conpty` 子目录，无需联网或单独安装 Windows Terminal。如果内嵌组件不可用，程序会尝试系统控制台，详见[本地终端](docs/features/local.md)。当前键盘输入走 VT 序列。尚无窗口内搜索和 OSC 8 链接点击，部分加密 PEM 私钥需转换为受支持的格式。
+主程序生成在 `target\release\turtle-tty.exe`。本地终端优先使用随程序提供的 Microsoft ConPTY，修复 Windows 10 旧版控制台在 Codex 切换记录等操作中留下中文残字的问题。首次打开本地会话会在状态目录下准备 `conpty` 子目录，无需联网或单独安装 Windows Terminal。如果内嵌组件不可用，程序会尝试系统控制台，详见[本地终端](docs/features/local.md)。当前键盘输入走 VT 序列。尚无窗口内搜索和 OSC 8 链接点击，部分加密 PEM 私钥需转换为受支持的格式。

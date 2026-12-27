@@ -42,7 +42,7 @@ impl<T> SetOpt<T> {
 /// `kind` is a plain `Option` (a profile always has a kind; `None` keeps it).
 ///
 /// ```no_run
-/// # use putty_config::{ProfilePatch, SetOpt};
+/// # use turtle_tty_config::{ProfilePatch, SetOpt};
 /// let patch = ProfilePatch {
 ///     theme: SetOpt::Set("Breeze".into()),
 ///     ..ProfilePatch::default()
@@ -217,7 +217,7 @@ fn open_document(path: &Path) -> Result<(DocumentMut, bool), ConfigError> {
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let mut doc = DocumentMut::new();
-            doc.as_table_mut().decor_mut().set_prefix("# putty-rs configuration\n");
+            doc.as_table_mut().decor_mut().set_prefix("# Turtle TTY configuration\n");
             Ok((doc, false))
         }
         Err(e) => Err(ConfigError::Io(e)),
@@ -441,7 +441,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("putty-store-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turtle-tty-store-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create temp dir");
         dir

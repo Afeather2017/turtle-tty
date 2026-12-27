@@ -1,7 +1,7 @@
 //! Things the terminal reports to its owner: events parsed from the stream
 //! and the settable modes.
 
-use putty_model::Color;
+use turtle_tty_model::Color;
 
 /// Which mouse events the application asked for with `CSI ? 9`/`1000`/`1002`/`1003 h`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

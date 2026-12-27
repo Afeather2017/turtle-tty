@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use putty_vt::{encode_key, Key, Mods, MouseEvent, MouseKind, MouseMode};
+use turtle_tty_vt::{encode_key, Key, Mods, MouseEvent, MouseKind, MouseMode};
 
 fn m(shift: bool, ctrl: bool, alt: bool) -> Mods {
     Mods { shift, ctrl, alt }
@@ -125,7 +125,7 @@ fn numpad_rows() {
     assert_eq!(encode_key(Key::Numpad('\r'), Mods::NONE, false, false, true), b"\r\n");
 }
 
-fn mouse(t: &mut putty_vt::Terminal, kind: MouseKind, button: u8, col: u16, row: u16, mods: Mods) -> Option<Vec<u8>> {
+fn mouse(t: &mut turtle_tty_vt::Terminal, kind: MouseKind, button: u8, col: u16, row: u16, mods: Mods) -> Option<Vec<u8>> {
     t.encode_mouse(MouseEvent { kind, button, col, row, mods })
 }
 

@@ -1,21 +1,21 @@
 //! `capture_screen` against the real emulator: trimming, scrollback,
 //! last_command (OSC 133 marks + fallback), JSON cells.
 
-use putty_ipc::{capture_screen, color_hex, CaptureFormat, CaptureOptions};
-use putty_vt::{Attrs, Color, Terminal};
+use turtle_tty_ipc::{capture_screen, color_hex, CaptureFormat, CaptureOptions};
+use turtle_tty_vt::{Attrs, Color, Terminal};
 
 fn feed(terminal: &mut Terminal, text: &str) {
     let mut out = Vec::new();
     terminal.feed(text.as_bytes(), &mut out);
 }
 
-fn text_of(screen: &putty_vt::Screen, opts: &CaptureOptions) -> String {
+fn text_of(screen: &turtle_tty_vt::Screen, opts: &CaptureOptions) -> String {
     capture_screen(screen, opts).text.expect("text")
 }
 
 #[test]
 fn trims_trailing_blanks_and_blank_rows() {
-    let mut screen = putty_vt::Screen::new(20, 5);
+    let mut screen = turtle_tty_vt::Screen::new(20, 5);
     screen.put_line(0, "alpha", Color::DEFAULT, Color::DEFAULT, Attrs::EMPTY);
     screen.put_line(2, "beta", Color::DEFAULT, Color::DEFAULT, Attrs::EMPTY);
     let opts = CaptureOptions::default();
@@ -86,7 +86,7 @@ fn last_command_falls_back_to_the_whole_screen() {
 
 #[test]
 fn json_cells_carry_colors_and_attributes() {
-    let mut screen = putty_vt::Screen::new(20, 3);
+    let mut screen = turtle_tty_vt::Screen::new(20, 3);
     screen.put_line(0, "ab", Color::indexed(1), Color::rgb(0x10, 0x20, 0x30), Attrs::BOLD);
     let opts = CaptureOptions { format: CaptureFormat::Json, ..Default::default() };
     let data = capture_screen(&screen, &opts);
@@ -101,7 +101,7 @@ fn json_cells_carry_colors_and_attributes() {
     assert_eq!(row[0].attrs, vec!["bold".to_string()]);
 
     // A wide character: the base cell and its spacer.
-    let mut screen = putty_vt::Screen::new(10, 2);
+    let mut screen = turtle_tty_vt::Screen::new(10, 2);
     screen.put_line(0, "中", Color::DEFAULT, Color::DEFAULT, Attrs::EMPTY);
     let cells = capture_screen(&screen, &CaptureOptions {
         format: CaptureFormat::Json,
@@ -129,7 +129,7 @@ fn color_hex_maps_defaults_and_palette() {
 
 #[test]
 fn json_keeps_the_grapheme_in_the_leading_cell() {
-    let mut screen = putty_vt::Screen::new(12, 2);
+    let mut screen = turtle_tty_vt::Screen::new(12, 2);
     screen.put_line(0, "👨‍👩‍👧‍👦❤️🇨🇳", Color::DEFAULT, Color::DEFAULT, Attrs::EMPTY);
     let data = capture_screen(&screen, &CaptureOptions {
         format: CaptureFormat::Json,

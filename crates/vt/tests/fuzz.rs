@@ -4,7 +4,7 @@
 mod common;
 
 use common::*;
-use putty_vt::Encoding;
+use turtle_tty_vt::Encoding;
 
 /// A tiny deterministic PRNG (xorshift64*), so failures reproduce.
 struct Rng(u64);
@@ -129,7 +129,7 @@ fn truncated_csi_at_chunk_end() {
     feed(t, b";10;20;30mA");
     let cell = t.screen().live_line(0).get(0);
     assert_eq!(cell.ch, 'A');
-    assert_eq!(cell.fg, putty_vt::Color::rgb(10, 20, 30));
+    assert_eq!(cell.fg, turtle_tty_vt::Color::rgb(10, 20, 30));
 }
 
 #[test]

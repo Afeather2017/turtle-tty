@@ -7,8 +7,8 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use putty_ipc::{Backend, IpcClient, Request, Response, UiBackend, UiDispatcher, WAKE_MESSAGE};
-use putty_vt::{Attrs, Color, Screen};
+use turtle_tty_ipc::{Backend, IpcClient, Request, Response, UiBackend, UiDispatcher, WAKE_MESSAGE};
+use turtle_tty_vt::{Attrs, Color, Screen};
 
 /// The UI-owned state (as a real GUI would have it).
 #[derive(Default)]
@@ -43,7 +43,7 @@ fn wake_message_is_wm_app_plus_one() {
 fn call_runs_closures_on_the_pumping_thread() {
     // HWND(1) is not a real window, so PostMessageW fails harmlessly; the
     // pump thread below is what makes the calls complete.
-    let dispatcher = Arc::new(UiDispatcher::<UiState>::new(putty_ipc::HWND(
+    let dispatcher = Arc::new(UiDispatcher::<UiState>::new(turtle_tty_ipc::HWND(
         1usize as *mut _,
     )));
     let state = Arc::new(std::sync::Mutex::new(UiState::default()));
@@ -75,19 +75,19 @@ fn call_runs_closures_on_the_pumping_thread() {
 
 /// The one function a GUI writes: requests in, responses out, full access
 /// to the UI state it receives.
-fn ui_handler(state: &mut UiState, request: Request) -> Result<Response, putty_ipc::IpcError> {
+fn ui_handler(state: &mut UiState, request: Request) -> Result<Response, turtle_tty_ipc::IpcError> {
     state.calls += 1;
     match request {
-        Request::Ping => Ok(Response::ok(&putty_ipc::PingResult {
+        Request::Ping => Ok(Response::ok(&turtle_tty_ipc::PingResult {
             version: "test".into(),
             pid: 1234,
         })),
-        Request::Sessions => Ok(Response::ok(&putty_ipc::SessionsResult {
-            sessions: vec![putty_ipc::SessionInfo {
+        Request::Sessions => Ok(Response::ok(&turtle_tty_ipc::SessionsResult {
+            sessions: vec![turtle_tty_ipc::SessionInfo {
                 id: "ui1".into(),
                 title: "UI session".into(),
                 profile: None,
-                kind: putty_ipc::SessionKind::Local,
+                kind: turtle_tty_ipc::SessionKind::Local,
                 cols: 40,
                 rows: 10,
                 connected: true,
@@ -96,35 +96,35 @@ fn ui_handler(state: &mut UiState, request: Request) -> Result<Response, putty_i
         })),
         Request::Capture { session, format, .. } => {
             if session != "ui1" {
-                return Err(putty_ipc::IpcError::not_found(format!("no session {session:?}")));
+                return Err(turtle_tty_ipc::IpcError::not_found(format!("no session {session:?}")));
             }
             let screen = state
                 .screen
                 .as_ref()
-                .ok_or_else(|| putty_ipc::IpcError::not_found("the tab went away"))?;
-            let data = putty_ipc::capture_screen(
+                .ok_or_else(|| turtle_tty_ipc::IpcError::not_found("the tab went away"))?;
+            let data = turtle_tty_ipc::capture_screen(
                 screen,
-                &putty_ipc::CaptureOptions { format, ..Default::default() },
+                &turtle_tty_ipc::CaptureOptions { format, ..Default::default() },
             );
-            Ok(Response::ok(&putty_ipc::CaptureResult::new(session, data)))
+            Ok(Response::ok(&turtle_tty_ipc::CaptureResult::new(session, data)))
         }
         Request::SetTheme { name } => {
             if let Some(name) = name {
                 state.theme = name;
             }
-            Ok(Response::ok(&putty_ipc::ThemeInfo {
+            Ok(Response::ok(&turtle_tty_ipc::ThemeInfo {
                 current: state.theme.clone(),
                 available: vec!["Breeze".into(), "Nord".into()],
             }))
         }
         Request::Quit => Ok(Response::ok(&())),
-        _ => Err(putty_ipc::IpcError::bad_request("the test handler handles less")),
+        _ => Err(turtle_tty_ipc::IpcError::bad_request("the test handler handles less")),
     }
 }
 
 #[test]
 fn ui_backend_serves_requests_through_the_server() {
-    let hwnd = putty_ipc::HWND(1usize as *mut _);
+    let hwnd = turtle_tty_ipc::HWND(1usize as *mut _);
     let (backend, dispatcher) = UiBackend::new(hwnd, Arc::new(ui_handler));
 
     // Seed the UI state with screen content before the traffic starts.
@@ -140,7 +140,7 @@ fn ui_backend_serves_requests_through_the_server() {
     let pipe = common::unique_pipe("uibackend");
     let dir = common::temp_dir("uibackend");
     let token_path = common::token_path_in(&dir);
-    let server = putty_ipc::IpcServer::start_on(&pipe, &token_path, Box::new(backend))
+    let server = turtle_tty_ipc::IpcServer::start_on(&pipe, &token_path, Box::new(backend))
         .expect("server over UiBackend starts");
 
     let client = IpcClient::connect_to(&pipe, &token_path).expect("connect");
@@ -158,7 +158,7 @@ fn ui_backend_serves_requests_through_the_server() {
             session: "ui1".into(),
             scrollback: 0,
             last_command: false,
-            format: putty_ipc::CaptureFormat::Text,
+            format: turtle_tty_ipc::CaptureFormat::Text,
             trailing_blank_rows: false,
         })
         .expect("capture");
@@ -170,7 +170,7 @@ fn ui_backend_serves_requests_through_the_server() {
             session: "zz".into(),
             scrollback: 0,
             last_command: false,
-            format: putty_ipc::CaptureFormat::Text,
+            format: turtle_tty_ipc::CaptureFormat::Text,
             trailing_blank_rows: false,
         })
         .expect("capture error response");
@@ -187,10 +187,10 @@ fn ui_backend_serves_requests_through_the_server() {
     );
 
     // A second UiBackend on the same dispatcher serves a direct call
-    // (what the `putty-rs run`-style code would do if it lived in-process).
+    // (what the `turtle-tty run`-style code would do if it lived in-process).
     let mut direct = UiBackend::with_dispatcher(dispatcher.clone(), Arc::new(ui_handler));
     let data = direct
-        .capture("ui1", &putty_ipc::CaptureOptions::default())
+        .capture("ui1", &turtle_tty_ipc::CaptureOptions::default())
         .expect("direct backend capture");
     assert!(data.text.expect("text").contains("on screen"));
 

@@ -1,4 +1,4 @@
-//! Shared helpers for the putty-cli tests: a fake IPC link, an output
+//! Shared helpers for the turtle-tty-cli tests: a fake IPC link, an output
 //! capture buffer, and a temp config dir helper.
 
 #![allow(dead_code)]
@@ -8,7 +8,7 @@ use std::ffi::OsString;
 use std::path::PathBuf;
 use std::rc::Rc;
 
-use putty_ipc::{
+use turtle_tty_ipc::{
     ErrorCode, IpcError, PingResult, Request, Response, SessionInfo, SessionKind,
     SessionsResult, ThemeInfo, GUI_NOT_RUNNING_HINT,
 };
@@ -19,7 +19,7 @@ pub static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// A temp directory for config/state, on the drive TMP points at (E:).
 pub fn temp_config_dir(tag: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!(
-        "putty-cli-tests-{tag}-{}-{}",
+        "turtle-tty-cli-tests-{tag}-{}-{}",
         std::process::id(),
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -79,7 +79,7 @@ pub fn fake_link_not_running() -> FakeLink {
 /// The link handle passed to `run_with`; shares state with the Rc above.
 pub struct FakeHandle(pub FakeLink);
 
-impl putty_cli::link::IpcLink for FakeHandle {
+impl turtle_tty_cli::link::IpcLink for FakeHandle {
 fn open_window(&mut self,profile:&str,cols:Option<u16>,rows:Option<u16>)->Result<Response,IpcError>{
 let mut state=self.0.borrow_mut();
 if let Some(e)=&state.fail_with{return Err(e.clone())}
@@ -119,7 +119,7 @@ Ok(Response::ok(&serde_json::json!({"session":session})))
                 if state.polls >= state.ready_after_polls && state.ready_after_polls > 0 {
                     text.push_str("READY");
                 }
-                if *format == putty_ipc::CaptureFormat::Text {
+                if *format == turtle_tty_ipc::CaptureFormat::Text {
                     let mut value = serde_json::json!({
                         "session": session,
                         "cols": 80, "rows": 24,
@@ -201,14 +201,14 @@ Ok(Response::ok(&serde_json::json!({"session":session})))
     }
 }
 
-/// Runs `putty-cli <args...>` against a fake link, returning
+/// Runs `turtle-tty-cli <args...>` against a fake link, returning
 /// (exit code, stdout, stderr).
 pub fn run_cli(link: &FakeLink, args: &[&str]) -> (i32, String, String) {
     let mut handle = FakeHandle(link.clone());
     let os_args: Vec<OsString> = args.iter().map(OsString::from).collect();
     let mut out = Vec::new();
     let mut err = Vec::new();
-    let code = putty_cli::run_with(&mut handle, &os_args, &mut out, &mut err);
+    let code = turtle_tty_cli::run_with(&mut handle, &os_args, &mut out, &mut err);
     (
         code,
         String::from_utf8_lossy(&out).into_owned(),

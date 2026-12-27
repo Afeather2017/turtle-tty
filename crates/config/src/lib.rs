@@ -1,13 +1,13 @@
-//! putty-config — user configuration: profiles, general settings, where the
+//! turtle-tty-config — user configuration: profiles, general settings, where the
 //! files live.
 //!
-//! * The structs below are the on-disk schema (`%APPDATA%\putty-rs\config.toml`)
+//! * The structs below are the on-disk schema (`%APPDATA%\turtle-tty\config.toml`)
 //!   and the contract between the GUI and the CLI.
 //! * [`store::ConfigStore`] edits profiles in place without destroying the
 //!   user's comments and formatting (it works on `toml_edit` documents).
 //!
-//! All path helpers honour the `PUTTY_RS_CONFIG_DIR` environment variable
-//! (so tests can redirect everything, state included); `PUTTY_RS_STATE_DIR`
+//! All path helpers honour the `TURTLE_TTY_CONFIG_DIR` environment variable
+//! (so tests can redirect everything, state included); `TURTLE_TTY_STATE_DIR`
 //! redirects only [`state_dir`].
 
 mod keys;
@@ -18,7 +18,7 @@ pub mod store;
 pub use effective::CommandSpec;
 pub use store::{ConfigStore, ProfileEntry, ProfilePatch, SetOpt};
 
-pub use putty_theme::Theme;
+pub use turtle_tty_theme::Theme;
 
 use std::collections::BTreeMap;
 use std::fmt;
@@ -133,7 +133,7 @@ pub enum CursorShapeSetting {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct General {
-    /// Profile opened by a bare `putty-rs` and by "new window".
+    /// Profile opened by a bare `turtle-tty` and by "new window".
     pub default_profile: Option<String>,
     /// Theme name; `None` = the built-in default theme.
     pub theme: Option<String>,
@@ -271,9 +271,9 @@ fn env_dir(var: &str) -> Option<PathBuf> {
     })
 }
 
-/// The configuration root: `$PUTTY_RS_CONFIG_DIR`, else `%APPDATA%\putty-rs`.
+/// The configuration root: `$TURTLE_TTY_CONFIG_DIR`, else `%APPDATA%\turtle-tty`.
 pub fn config_dir() -> PathBuf {
-    if let Some(dir) = env_dir("PUTTY_RS_CONFIG_DIR") {
+    if let Some(dir) = env_dir("TURTLE_TTY_CONFIG_DIR") {
         return dir;
     }
     let base = env_dir("APPDATA").unwrap_or_else(|| {
@@ -281,7 +281,7 @@ pub fn config_dir() -> PathBuf {
             .map(|h| h.join("AppData").join("Roaming"))
             .unwrap_or_else(|| PathBuf::from("."))
     });
-    base.join("putty-rs")
+    base.join("turtle-tty")
 }
 
 /// The main configuration file: `config_dir()\config.toml`.
@@ -295,13 +295,13 @@ pub fn themes_dir() -> PathBuf {
 }
 
 /// Mutable state (window positions, host-key cache, …):
-/// `$PUTTY_RS_STATE_DIR`, else `$PUTTY_RS_CONFIG_DIR` when that is set
-/// (so tests stay isolated), else `%LOCALAPPDATA%\putty-rs`.
+/// `$TURTLE_TTY_STATE_DIR`, else `$TURTLE_TTY_CONFIG_DIR` when that is set
+/// (so tests stay isolated), else `%LOCALAPPDATA%\turtle-tty`.
 pub fn state_dir() -> PathBuf {
-    if let Some(dir) = env_dir("PUTTY_RS_STATE_DIR") {
+    if let Some(dir) = env_dir("TURTLE_TTY_STATE_DIR") {
         return dir;
     }
-    if let Some(dir) = env_dir("PUTTY_RS_CONFIG_DIR") {
+    if let Some(dir) = env_dir("TURTLE_TTY_CONFIG_DIR") {
         return dir;
     }
     let base = env_dir("LOCALAPPDATA").unwrap_or_else(|| {
@@ -309,7 +309,7 @@ pub fn state_dir() -> PathBuf {
             .map(|h| h.join("AppData").join("Local"))
             .unwrap_or_else(|| PathBuf::from("."))
     });
-    base.join("putty-rs")
+    base.join("turtle-tty")
 }
 
 // ---------------------------------------------------------------------------
@@ -550,7 +550,7 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("putty-config-{tag}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turtle-tty-config-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create temp dir");
         dir
@@ -559,14 +559,14 @@ mod tests {
     #[test]
     fn paths_follow_the_env_override() {
         // Isolate these overrides from other tests and the caller's environment.
-        const CHILD: &str = "PUTTY_RS_TEST_PATHS_CHILD";
+        const CHILD: &str = "TURTLE_TTY_TEST_PATHS_CHILD";
         if let Some(root) = std::env::var_os(CHILD) {
             let dir = PathBuf::from(root);
             assert_eq!(config_dir(), dir);
             assert_eq!(config_file(), dir.join("config.toml"));
             assert_eq!(themes_dir(), dir.join("themes"));
             assert_eq!(state_dir(), dir);
-            std::env::set_var("PUTTY_RS_STATE_DIR", dir.join("state"));
+            std::env::set_var("TURTLE_TTY_STATE_DIR", dir.join("state"));
             assert_eq!(state_dir(), dir.join("state"));
             return;
         }
@@ -574,8 +574,8 @@ mod tests {
         let status = std::process::Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "tests::paths_follow_the_env_override"])
             .env(CHILD, &dir)
-            .env("PUTTY_RS_CONFIG_DIR", &dir)
-            .env_remove("PUTTY_RS_STATE_DIR")
+            .env("TURTLE_TTY_CONFIG_DIR", &dir)
+            .env_remove("TURTLE_TTY_STATE_DIR")
             .output()
             .unwrap();
         std::fs::remove_dir_all(&dir).ok();

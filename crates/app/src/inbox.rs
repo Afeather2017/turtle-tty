@@ -7,14 +7,14 @@ use std::collections::VecDeque;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
-use putty_transport::{ExitStatus, Session};
+use turtle_tty_transport::{ExitStatus, Session};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 
 /// `WM_APP` — the app's own messages start here.
 pub const WM_APP: u32 = 0x8000;
-/// The IPC dispatcher's wake-up (`putty_ipc::WAKE_MESSAGE`).
-pub const WM_APP_WAKE: u32 = putty_ipc::WAKE_MESSAGE;
+/// The IPC dispatcher's wake-up (`turtle_tty_ipc::WAKE_MESSAGE`).
+pub const WM_APP_WAKE: u32 = turtle_tty_ipc::WAKE_MESSAGE;
 /// Output arrived for a pane (wParam = pane id).
 pub const WM_APP_OUTPUT: u32 = WM_APP + 2;
 /// A session-level event is queued (connected / failed / exited).
@@ -139,7 +139,7 @@ impl OutputPipe {
 
 /// Session-level events from the per-pane threads.
 pub enum SessionEvent {
-    Image { pane:u32, id:u64, data:Option<putty_image::ImageData> },
+    Image { pane:u32, id:u64, data:Option<turtle_tty_image::ImageData> },
     /// The local startup worker finished.
     Connected {
         pane: u32,

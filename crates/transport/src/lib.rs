@@ -1,4 +1,4 @@
-//! putty-transport — the byte stream between the terminal emulator and the
+//! turtle-tty-transport — the byte stream between the terminal emulator and the
 //! program at the other end.
 //!
 //! Threading: `reader` is owned by a reader thread, `writer` and `control` by
@@ -90,7 +90,7 @@ pub struct SpawnSpec {
     /// Program to start; resolved through `PATH` if it is a bare name.
     pub program: OsString,
     pub args: Vec<OsString>,
-    /// Working directory; `None` = the putty-rs process's directory.
+    /// Working directory; `None` = the turtle-tty process's directory.
     pub cwd: Option<PathBuf>,
     /// Environment overrides applied on top of the current process environment.
     /// An empty value sets the variable to empty.

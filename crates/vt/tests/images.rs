@@ -1,4 +1,4 @@
-use putty_vt::{Event, Terminal};
+use turtle_tty_vt::{Event, Terminal};
 
 const PNG: &str =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC";
@@ -32,7 +32,7 @@ fn split_bel_and_st() {
         assert_eq!((p.id, p.col, p.cols, p.rows, offset), (*id, 1, 4, 2, 1));
         assert_eq!(p.anchor, t.screen().line_id(0));
         assert_eq!(
-            putty_image::decode(bytes).unwrap().pixels(),
+            turtle_tty_image::decode(bytes).unwrap().pixels(),
             [0, 0, 255, 255]
         );
         assert_eq!(t.screen().visible_line(1).get(5).ch, 'b');
@@ -127,7 +127,7 @@ fn first_intersection_removes_all_rows_and_ignores_late_completion() {
         };
         feed(&mut t, &format!("\x1b[2;2H{edit}"));
         t.screen_mut()
-            .complete_image(id, Some(putty_image::decode(&bytes).unwrap()));
+            .complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
         assert!((0..2).all(|r| t.screen().image_strips(r).next().is_none()));
     }
 }

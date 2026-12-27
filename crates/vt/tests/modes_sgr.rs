@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use putty_vt::{Attrs, Color, MouseMode, Terminal};
+use turtle_tty_vt::{Attrs, Color, MouseMode, Terminal};
 
 #[test]
 fn sgr_reset_and_attributes() {

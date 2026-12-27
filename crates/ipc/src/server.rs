@@ -75,7 +75,7 @@ impl IpcServer {
         if first.is_invalid() {
             return Err(crate::IpcError::internal(format!(
                 "cannot create the pipe {pipe_name:?} (error {}); \
-                 is another putty-rs GUI already running?",
+                 is another Turtle TTY GUI already running?",
                 last_error_code()
             )));
         }
@@ -92,7 +92,7 @@ impl IpcServer {
         let thread_shared = shared.clone();
         let first = SendHandle(first);
         let accept = std::thread::Builder::new()
-            .name("putty-ipc-accept".into())
+            .name("turtle-tty-ipc-accept".into())
             .spawn(move || accept_loop(first, thread_shared))
             .map_err(|e| crate::IpcError::internal(format!("cannot spawn the accept thread: {e}")))?;
         // Keep the receiver in the server so the channel stays alive.
@@ -184,10 +184,10 @@ fn accept_loop(pending: SendHandle, shared: Arc<Shared>) {
         let next = create_pipe_instance_again(&shared.pipe_name);
         let thread_shared = shared.clone();
         let spawned = std::thread::Builder::new()
-            .name("putty-ipc-conn".into())
+            .name("turtle-tty-ipc-conn".into())
             .spawn(move || connection_loop(connection, thread_shared));
         if let Err(err) = spawned {
-            eprintln!("putty-ipc: cannot spawn a connection thread: {err}");
+            eprintln!("turtle-tty-ipc: cannot spawn a connection thread: {err}");
             // SAFETY: the connection was accepted but nobody will serve it.
             close_pipe(pending);
         }
@@ -232,7 +232,7 @@ fn connection_loop(handle: SendHandle, shared: Arc<Shared>) {
             let _ = write_frame(
                 handle,
                 &Response::err(&crate::IpcError::denied(
-                    "the request does not carry the current IPC token (start putty-rs again)",
+                    "the request does not carry the current IPC token (start turtle-tty again)",
                 )),
             );
             break;

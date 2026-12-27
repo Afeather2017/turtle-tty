@@ -1,4 +1,4 @@
-# 保存为 %APPDATA%\putty-rs\config.toml，或把 PUTTY_RS_CONFIG_DIR 指向它的目录。
+# 保存为 %APPDATA%\turtle-tty\config.toml，或把 TURTLE_TTY_CONFIG_DIR 指向它的目录。
 [general]
 default_profile = "local"
 theme = "Breeze"

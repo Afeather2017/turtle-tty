@@ -1,8 +1,8 @@
-//! `putty-rs config …` — inspect and set the general configuration.
+//! `turtle-tty config …` — inspect and set the general configuration.
 
 use std::io::Write;
 
-use putty_config::{config_dir, config_file, Config, ConfigStore};
+use turtle_tty_config::{config_dir, config_file, Config, ConfigStore};
 
 use crate::args::Args;
 use crate::link::IpcLink;
@@ -97,7 +97,7 @@ fn get(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
         }
     }
     let cursor = found.ok_or_else(|| {
-        CliError::not_found(format!("no setting {key:?} (see `putty-rs help config`)"))
+        CliError::not_found(format!("no setting {key:?} (see `turtle-tty help config`)"))
     })?;
     // Print scalars without JSON quoting; keep structures as JSON.
     match cursor {
@@ -113,7 +113,7 @@ fn get(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
 fn set(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
     let rest = args.positional_from(2);
     if rest.len() != 2 {
-        return Err(CliError::usage("usage: putty-rs config set KEY VALUE"));
+        return Err(CliError::usage("usage: turtle-tty config set KEY VALUE"));
     }
     let (key, value) = (rest[0].as_str(), rest[1].as_str());
     let path = config_file();

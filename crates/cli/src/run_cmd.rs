@@ -5,14 +5,14 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use putty_config::{Config, Profile};
-use putty_ipc::{
+use turtle_tty_config::{Config, Profile};
+use turtle_tty_ipc::{
     capture_screen, normalize_send_text, parse_key_stroke, CaptureData, CaptureFormat,
     CaptureOptions, KeyStroke,
 };
-use putty_transport::{Control, Reader, Session, Writer};
+use turtle_tty_transport::{Control, Reader, Session, Writer};
 use crate::spawn_local;
-use putty_vt::Terminal;
+use turtle_tty_vt::Terminal;
 
 use crate::args::Args;
 use crate::{exit, CliError};
@@ -33,12 +33,12 @@ pub fn run(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
 fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i32, CliError> {
     let rest = args.positional_from(1);
     if rest.len() != 1 {
-        return Err(CliError::usage("usage: putty-rs run <profile> [options] (see `putty-rs help run`)"));
+        return Err(CliError::usage("usage: turtle-tty run <profile> [options] (see `turtle-tty help run`)"));
     }
     let profile_name = &rest[0];
 
     let loaded =
-        Config::load_from(&putty_config::config_file()).map_err(|e| CliError::error(format!("{e}")))?;
+        Config::load_from(&turtle_tty_config::config_file()).map_err(|e| CliError::error(format!("{e}")))?;
     let general = loaded.config.general.clone();
     let profile = loaded
         .config
@@ -139,7 +139,7 @@ fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i
         (terminal.cursor().col as usize, terminal.screen().cols() as usize)
     };
     if !input.is_empty() {
-        let encoding = profile.encoding.as_deref().and_then(putty_vt::Encoding::from_name).unwrap_or_default();
+        let encoding = profile.encoding.as_deref().and_then(turtle_tty_vt::Encoding::from_name).unwrap_or_default();
         send_bytes(&session, &encoding.encode_input(&input))?;
     }
     let mut matched = true;
@@ -180,7 +180,7 @@ fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i
                 let _ = writeln!(out, "{text}");
             }
             None => {
-                let _ = writeln!(err, "putty-rs: no capture text (internal error)");
+                let _ = writeln!(err, "turtle-tty: no capture text (internal error)");
             }
         }
     }
@@ -197,7 +197,7 @@ fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i
 }
 
 /// Initial grid size: `--cols/--rows`, else the general defaults.
-fn size_from_args(general: &putty_config::General, args: &Args) -> Result<(u16, u16), CliError> {
+fn size_from_args(general: &turtle_tty_config::General, args: &Args) -> Result<(u16, u16), CliError> {
     let cols = match args.int_value("cols") {
         Ok(Some(v)) if (1..=1000).contains(&v) => v as u16,
         Ok(Some(v)) => return Err(CliError::usage(format!("--cols must be 1..=1000, got {v}"))),
@@ -229,11 +229,11 @@ fn wire_up(
     cols: u16,
     rows: u16,
     profile: &Profile,
-    general: &putty_config::General,
+    general: &turtle_tty_config::General,
 ) -> Result<HeadlessSession, CliError> {
     let Session { reader, writer, control } = session;
     let mut term = Terminal::new(cols, rows, general.scrollback_lines);
-    if let Some(encoding) = profile.encoding.as_deref().and_then(putty_vt::Encoding::from_name) {
+    if let Some(encoding) = profile.encoding.as_deref().and_then(turtle_tty_vt::Encoding::from_name) {
         term.set_encoding(encoding);
     }
     let terminal = Arc::new(Mutex::new(term));
@@ -242,7 +242,7 @@ fn wire_up(
     let term_for_thread = terminal.clone();
     let writer_for_thread = writer.clone();
     let spawned = std::thread::Builder::new()
-        .name("putty-run-reader".into())
+        .name("turtle-tty-run-reader".into())
         .spawn(move || {
             let mut reader: Box<dyn Reader> = reader;
             let mut buf = vec![0u8; 16 * 1024];
@@ -355,8 +355,8 @@ fn echo_tail(typed: &str, start_col: usize, cols: usize) -> String {
     }
     let mut col = start_col;
     let mut tail = String::new();
-    for cluster in putty_vt::clusters(typed) {
-        let width = usize::from(putty_vt::cluster_width(cluster));
+    for cluster in turtle_tty_vt::clusters(typed) {
+        let width = usize::from(turtle_tty_vt::cluster_width(cluster));
         if col + width > cols {
             tail.clear();
             col = 0;
@@ -368,7 +368,7 @@ fn echo_tail(typed: &str, start_col: usize, cols: usize) -> String {
 }
 
 // (The GUI-side `wait` IPC command keeps its own semantics — see
-// `putty_ipc::poll_wait`, which searches the whole capture text; only the
+// `turtle_tty_ipc::poll_wait`, which searches the whole capture text; only the
 // headless `run` adds this echo boundary, because it knows what it typed.)
 
 /// Terminates the remote side and cleans up (bounded, never hangs).
@@ -382,7 +382,7 @@ impl Drop for HeadlessSession {
 /// Maps a parsed key stroke to wire bytes with the emulator's encoder
 /// (same mapping a GUI would use; here with the default modes).
 pub fn stroke_to_bytes(stroke: &KeyStroke) -> Option<Vec<u8>> {
-    use putty_vt::{encode_key, Key, Mods};
+    use turtle_tty_vt::{encode_key, Key, Mods};
     let mods = Mods { shift: stroke.shift, ctrl: stroke.ctrl, alt: stroke.alt };
     let key = match stroke.key.as_str() {
         "enter" => Key::Enter,
@@ -413,7 +413,7 @@ pub fn stroke_to_bytes(stroke: &KeyStroke) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use putty_vt::Terminal;
+    use turtle_tty_vt::Terminal;
 
     /// Simulates a shell on a real emulator: prints `prompt`, echoes
     /// `typed` after it (wrapping like a real echo), then `output`.

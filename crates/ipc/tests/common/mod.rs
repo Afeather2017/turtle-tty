@@ -1,4 +1,4 @@
-//! Shared helpers for the putty-ipc integration tests: unique pipe names,
+//! Shared helpers for the turtle-tty-ipc integration tests: unique pipe names,
 //! temp dirs (on the drive the test runner points TMP at — E:, never the
 //! nearly-full C:), and fake backends.
 //!
@@ -9,11 +9,11 @@
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use putty_ipc::{
+use turtle_tty_ipc::{
     capture_screen, Backend, CaptureData, CaptureOptions, IpcError, SendInput, SessionInfo,
     SessionKind, ThemeInfo,
 };
-use putty_vt::{Attrs, Color, Screen};
+use turtle_tty_vt::{Attrs, Color, Screen};
 
 /// Serializes tests that touch process-global environment variables.
 pub static ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -24,7 +24,7 @@ static COUNTER: AtomicUsize = AtomicUsize::new(0);
 pub fn unique_pipe(tag: &str) -> String {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     format!(
-        "\\\\.\\pipe\\putty-rs-test-{}-{tag}-{n}",
+        "\\\\.\\pipe\\turtle-tty-test-{}-{tag}-{n}",
         std::process::id()
     )
 }
@@ -33,7 +33,7 @@ pub fn unique_pipe(tag: &str) -> String {
 pub fn temp_dir(tag: &str) -> PathBuf {
     let n = COUNTER.fetch_add(1, Ordering::SeqCst);
     let dir = std::env::temp_dir()
-        .join("putty-ipc-tests")
+        .join("turtle-tty-ipc-tests")
         .join(format!("{}-{tag}-{n}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).expect("create temp dir");
@@ -49,7 +49,7 @@ pub fn demo_screen() -> Screen {
     let mut screen = Screen::new(20, 6);
     screen.put_line(0, "first", Color::indexed(2), Color::DEFAULT, Attrs::EMPTY);
     screen.put_line(1, "hello world", Color::DEFAULT, Color::rgb(0x11, 0x22, 0x33), Attrs::BOLD);
-    screen.set_cursor(putty_vt::Cursor { row: 3, col: 7, ..Default::default() });
+    screen.set_cursor(turtle_tty_vt::Cursor { row: 3, col: 7, ..Default::default() });
     screen
 }
 
@@ -138,11 +138,11 @@ impl Backend for FakeBackend {
 pub fn start_fake(
     tag: &str,
     backend: FakeBackend,
-) -> (putty_ipc::IpcServer, String, String, PathBuf) {
+) -> (turtle_tty_ipc::IpcServer, String, String, PathBuf) {
     let pipe = unique_pipe(tag);
     let dir = temp_dir(tag);
     let token_path = token_path_in(&dir);
-    let server = putty_ipc::IpcServer::start_on(&pipe, &token_path, Box::new(backend))
+    let server = turtle_tty_ipc::IpcServer::start_on(&pipe, &token_path, Box::new(backend))
         .expect("server starts");
     let token = std::fs::read_to_string(&token_path).expect("token file").trim().to_string();
     (server, pipe, token, token_path)

@@ -5,7 +5,7 @@
 //! (pure, unit-tested) — `produced_char` comes from `ToUnicode` in the live
 //! path and is passed in directly by the tests.
 
-use putty_vt::{encode_key, Key, Mods};
+use turtle_tty_vt::{encode_key, Key, Mods};
 
 /// Virtual keys of the non-character keys the terminal cares about.
 pub const VK_BACK: u32 = 0x08;
@@ -269,7 +269,7 @@ mod tests {
 
     #[test]
     fn shortcuts_are_recognised_and_terminal_keys_are_not() {
-        use putty_config::{Keys, Shortcut};
+        use turtle_tty_config::{Keys, Shortcut};
         let keys = Keys::default();
         let app_shortcut = |vk, shift, ctrl, alt| keys.lookup(vk, shift, ctrl, alt);
         let (c, s, a) = (true, true, false);

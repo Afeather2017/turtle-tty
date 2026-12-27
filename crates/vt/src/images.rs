@@ -1,7 +1,7 @@
 //! OSC 1337 File. Reserve cells synchronously so later bytes in the same
 //! read can already scroll or erase the image. Only the owner decodes pixels.
 use crate::{base64, screen::Slot, terminal::State, Event, ImageData, Screen, Terminal, MAX_COLS};
-use putty_image::{dimensions, MAX_FILE};
+use turtle_tty_image::{dimensions, MAX_FILE};
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
 
 const MAX_PAYLOAD: usize = 12 * 1024 * 1024;

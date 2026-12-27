@@ -25,7 +25,7 @@
 //!   * canonical:   `<root>/crates/theme`             -> `<root>/konsole/…`
 //! and both `data/color-schemes` and `src/color-schemes` spellings are tried.
 
-use putty_theme::{Color, Theme, ThemeLibrary, DEFAULT_THEME_NAME};
+use turtle_tty_theme::{Color, Theme, ThemeLibrary, DEFAULT_THEME_NAME};
 
 /// Candidate directories that may contain the Konsole reference schemes.
 fn konsole_scheme_dirs() -> Vec<std::path::PathBuf> {

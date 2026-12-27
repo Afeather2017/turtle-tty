@@ -1,4 +1,4 @@
-//! putty-rs — terminal emulator for Windows.
+//! turtle-tty — terminal emulator for Windows.
 //!
 //! Windows-subsystem binary (no console flash): CLI output is routed to
 //! the caller’s console with AttachConsole or to its redirected handles.
@@ -15,7 +15,7 @@ fn main() {
         .is_some_and(|s| s == "--profile" || s == "--start-for-cli")
     {
         gui_main(args.get(1));
-    } else if putty_cli::is_cli_invocation(&args) {
+    } else if turtle_tty_cli::is_cli_invocation(&args) {
         cli_main(args);
     } else {
         gui_main(args.first());
@@ -53,10 +53,10 @@ fn attach_console() {
 fn cli_main(args: Vec<OsString>) {
     // Auto-start the GUI for the GUI-dependent subcommands.
     if needs_gui(&args) && !gui_running() {
-        if let Err(error) = putty_cli::link::start_gui_detached(None) {
+        if let Err(error) = turtle_tty_cli::link::start_gui_detached(None) {
             attach_console();
-            eprintln!("putty-rs: cannot start GUI: {error}");
-            std::process::exit(putty_cli::exit::NOT_RUNNING);
+            eprintln!("turtle-tty: cannot start GUI: {error}");
+            std::process::exit(turtle_tty_cli::exit::NOT_RUNNING);
         }
         // Poll for the new instance (up to 8 s).
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(8);
@@ -66,19 +66,19 @@ fn cli_main(args: Vec<OsString>) {
     }
     attach_console();
     let (mut out, mut err) = (std::io::stdout().lock(), std::io::stderr().lock());
-    let code = putty_cli::run(&args, &mut out, &mut err);
+    let code = turtle_tty_cli::run(&args, &mut out, &mut err);
     let _ = out.flush();
     let _ = err.flush();
     std::process::exit(code);
 }
 
 fn gui_running() -> bool {
-    putty_ipc::window_clients().next().is_some()
+    turtle_tty_ipc::window_clients().next().is_some()
 }
 fn gui_main(profile: Option<&OsString>) {
     let profile = profile.map(|s| s.to_string_lossy().into_owned());
-    std::process::exit(putty_app::run_app(
-        putty_app::AppOptions::production(profile),
+    std::process::exit(turtle_tty::run_app(
+        turtle_tty::AppOptions::production(profile),
         None,
     ))
 }

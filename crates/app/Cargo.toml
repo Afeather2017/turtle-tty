@@ -1,28 +1,28 @@
 [package]
-name = "putty-app"
+name = "turtle-tty"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "putty-rs terminal emulator for Windows"
+description = "Turtle TTY terminal emulator for Windows"
 
 [lib]
-name = "putty_app"
+name = "turtle_tty"
 path = "src/lib.rs"
 
 [[bin]]
-name = "putty-rs"
+name = "turtle-tty"
 path = "src/main.rs"
 
 [dependencies]
-putty-image.workspace = true
-putty-model = { workspace = true }
-putty-vt = { workspace = true }
-putty-theme = { workspace = true }
-putty-config = { workspace = true }
-putty-transport = { workspace = true }
-putty-render = { workspace = true }
-putty-ipc = { workspace = true }
-putty-cli = { workspace = true }
+turtle-tty-image.workspace = true
+turtle-tty-model = { workspace = true }
+turtle-tty-vt = { workspace = true }
+turtle-tty-theme = { workspace = true }
+turtle-tty-config = { workspace = true }
+turtle-tty-transport = { workspace = true }
+turtle-tty-render = { workspace = true }
+turtle-tty-ipc = { workspace = true }
+turtle-tty-cli = { workspace = true }
 unicode-width = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]

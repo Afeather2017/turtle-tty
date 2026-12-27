@@ -9,7 +9,7 @@
 //! names are `ctrl`, `shift`, `alt` and (accepted but not supported yet)
 //! `win`; they are case-insensitive and must precede the key. The GUI maps
 //! a `KeyStroke` to bytes with the emulator's key encoder
-//! (`putty_vt::encode_key`).
+//! (`turtle_tty_vt::encode_key`).
 
 use std::fmt;
 
@@ -89,7 +89,7 @@ const NAMED_KEYS: &[&str] = &[
 /// Parses one stroke such as `ctrl+shift+left`, `enter` or `?`.
 ///
 /// Errors name the problem and the accepted grammar; the message is meant
-/// to be shown to the caller of `putty-rs send` as-is.
+/// to be shown to the caller of `turtle-tty send` as-is.
 pub fn parse_key_stroke(text: &str) -> Result<KeyStroke, String> {
     // Trimmed, so " ctrl+c " works; a bare space key is written "space".
     let text = text.trim();
@@ -164,7 +164,7 @@ pub fn parse_key_strokes(text: &str) -> Result<Vec<KeyStroke>, String> {
     Ok(out)
 }
 
-/// The notation as a help text (used by `putty-rs help` and `putty-rs send --help-keys`).
+/// The notation as a help text (used by `turtle-tty help` and `turtle-tty send --help-keys`).
 pub fn key_notation_help() -> &'static str {
     "Key stroke notation: \"ctrl+c\", \"shift+enter\", \"ctrl+shift+left\", \
      or a plain key such as \"a\", \"A\", \"?\". \

@@ -1,14 +1,14 @@
-//! putty-ipc — the control channel of a running putty-rs.
+//! turtle-tty-ipc — the control channel of a running turtle-tty.
 //!
 //! An AI agent (or a script) drives the running GUI through this crate:
-//! `putty-rs sessions / capture / send / wait / resize / close` are thin
+//! `turtle-tty sessions / capture / send / wait / resize / close` are thin
 //! wrappers around [`IpcClient`], the GUI hosts [`IpcServer`] over its own
 //! state. Everything is JSON over one Windows named pipe.
 //!
 //! # Protocol
 //!
 //! * **Transport**: one named pipe per user,
-//!   `\\.\pipe\putty-rs-<current user SID>` ([`pipe_name`]). Several clients
+//!   `\\.\pipe\turtle-tty-<current user SID>` ([`pipe_name`]). Several clients
 //!   may be connected at once (the server runs an accept loop plus one
 //!   thread per connection).
 //! * **Framing**: each request is a length-prefixed (u32, little endian)
@@ -47,7 +47,7 @@
 //! | `reload_config` | `null` |
 //!
 //! `capture` semantics (see [`capture_screen`], the single source of truth
-//! also used by `putty-rs run` and `putty-rs bench`):
+//! also used by `turtle-tty run` and `turtle-tty bench`):
 //!
 //! * `scrollback: N` prepends up to `N` history lines before the top live
 //!   row (clamped by the scrollback the session actually has).

@@ -16,7 +16,7 @@ impl Guarded {
     fn new(tag: &str) -> Guarded {
         let lock = ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
         let dir = common::temp_config_dir(tag);
-        std::env::set_var("PUTTY_RS_CONFIG_DIR", &dir);
+        std::env::set_var("TURTLE_TTY_CONFIG_DIR", &dir);
         Guarded { dir, _lock: lock }
     }
 
@@ -27,7 +27,7 @@ impl Guarded {
 
 impl Drop for Guarded {
     fn drop(&mut self) {
-        std::env::remove_var("PUTTY_RS_CONFIG_DIR");
+        std::env::remove_var("TURTLE_TTY_CONFIG_DIR");
         let _ = std::fs::remove_dir_all(&self.dir);
     }
 }
@@ -90,7 +90,7 @@ fn config_path_show_get_set_validate() {
     assert!(text.contains("Nord"), "{text}");
     assert!(matches!(
         link.borrow().seen.last(),
-        Some(putty_ipc::Request::ReloadConfig)
+        Some(turtle_tty_ipc::Request::ReloadConfig)
     ));
 
     // unknown key -> error
@@ -131,7 +131,7 @@ fn profile_add_show_set_rename_default_remove() {
     let text = std::fs::read_to_string(guard.config_file()).expect("read");
     assert!(text.contains("[profiles.web]"), "{text}");
     assert!(text.contains("cmd.exe"));
-    assert!(matches!(link.borrow().seen.last(), Some(putty_ipc::Request::ReloadConfig)));
+    assert!(matches!(link.borrow().seen.last(), Some(turtle_tty_ipc::Request::ReloadConfig)));
     assert_eq!(run_cli(&link, &["profile", "set", "web", "port=0"]).0, 1);
     // A fresh file starts the profiles section directly at the first
     // profile: no dangling [profiles] header.
@@ -167,7 +167,7 @@ fn profile_add_show_set_rename_default_remove() {
     assert_eq!(code, 0, "{err}");
     let (code, out, _) = run_cli(&link, &["profile", "set", "dev", "theme="]);
     assert_eq!(code, 0, "{out}");
-    let loaded = putty_config::Config::load_from(&guard.config_file()).expect("load");
+    let loaded = turtle_tty_config::Config::load_from(&guard.config_file()).expect("load");
     assert_eq!(loaded.config.profiles["dev"].font_size, Some(12.0));
     assert_eq!(loaded.config.profiles["dev"].theme, None);
     let text = std::fs::read_to_string(guard.config_file()).expect("read");
@@ -223,7 +223,7 @@ theme = \"Breeze\"
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("theme set to Nord"), "{out}");
     assert!(out.contains("running GUI switched to Nord"), "{out}");
-    let loaded = putty_config::Config::load_from(&guard.config_file()).expect("load");
+    let loaded = turtle_tty_config::Config::load_from(&guard.config_file()).expect("load");
     assert_eq!(loaded.config.general.theme.as_deref(), Some("Nord"));
 
     // set an unknown theme -> exit 2
@@ -250,7 +250,7 @@ theme = \"Breeze\"
     assert!(out.contains("My Konsole Theme"), "{out}");
     let installed = themes_dir.join("My Konsole Theme.toml");
     assert!(installed.exists(), "theme file installed");
-    let library = putty_theme::ThemeLibrary::load(&themes_dir);
+    let library = turtle_tty_theme::ThemeLibrary::load(&themes_dir);
     assert!(library.get("My Konsole Theme").is_some());
 
     // import a Windows Terminal JSON

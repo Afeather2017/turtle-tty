@@ -9,8 +9,8 @@
 //! seven methods, the GUI writes **one** function
 //!
 //! ```ignore
-//! fn handle(state: &mut AppState, request: putty_ipc::Request)
-//!     -> Result<putty_ipc::Response, putty_ipc::IpcError> { ... }
+//! fn handle(state: &mut AppState, request: turtle_tty_ipc::Request)
+//!     -> Result<turtle_tty_ipc::Response, turtle_tty_ipc::IpcError> { ... }
 //! ```
 //!
 //! [`UiDispatcher`] moves a closure onto the UI thread (queue +
@@ -28,19 +28,19 @@
 //!
 //!    ```ignore
 //!    let (backend, dispatcher) =
-//!        putty_ipc::UiBackend::new(hwnd, Arc::new(handle));
+//!        turtle_tty_ipc::UiBackend::new(hwnd, Arc::new(handle));
 //!    // store `dispatcher` in the window struct
 //!    ```
 //!
 //! 3. Start the server once, e.g. right before the message loop:
-//!    `let server = putty_ipc::IpcServer::start(Box::new(backend))?;`
+//!    `let server = turtle_tty_ipc::IpcServer::start(Box::new(backend))?;`
 //!    Keep the `IpcServer` value alive (e.g. in `main`); it is the running
 //!    service. Its threads never touch the UI thread directly — only via
 //!    the dispatcher.
 //! 4. In the WndProc, handle the wake-up message by draining the queue:
 //!
 //!    ```ignore
-//!    if msg == putty_ipc::WAKE_MESSAGE {   // WM_APP + 1
+//!    if msg == turtle_tty_ipc::WAKE_MESSAGE {   // WM_APP + 1
 //!        dispatcher.pump(state);           // runs every queued backend call
 //!        return 0;
 //!    }
@@ -122,7 +122,7 @@ impl<T: 'static> UiDispatcher<T> {
             let _ = tx.send(f(state));
         }));
         rx.recv_timeout(DISPATCH_TIMEOUT).map_err(|_| {
-            IpcError::timeout("the putty-rs UI thread did not answer within 10 s")
+            IpcError::timeout("the Turtle TTY UI thread did not answer within 10 s")
         })
     }
 

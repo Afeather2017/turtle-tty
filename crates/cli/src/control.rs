@@ -3,7 +3,7 @@
 
 use std::io::Write;
 
-use putty_ipc::{CaptureFormat, CaptureOptions, Request, Response, SessionInfo};
+use turtle_tty_ipc::{CaptureFormat, CaptureOptions, Request, Response, SessionInfo};
 
 use crate::args::Args;
 use crate::link::IpcLink;
@@ -20,7 +20,7 @@ fn request(
 ) -> Result<serde_json::Value, i32> {
 output_response(link.request(req), args,out,err)
 }
-fn output_response(response:Result<putty_ipc::Response,putty_ipc::IpcError>,args:&Args,out:&mut dyn Write,err:&mut dyn Write)->Result<serde_json::Value,i32>{
+fn output_response(response:Result<turtle_tty_ipc::Response,turtle_tty_ipc::IpcError>,args:&Args,out:&mut dyn Write,err:&mut dyn Write)->Result<serde_json::Value,i32>{
 match response {
         Ok(resp) => {
             if args.has("json") {
@@ -46,20 +46,20 @@ match response {
 fn exit_code_of_response(resp: &Response, err: &mut dyn Write) -> i32 {
     match &resp.error {
         Some(api) => {
-            let code = putty_ipc::ErrorCode::parse(&api.code);
+            let code = turtle_tty_ipc::ErrorCode::parse(&api.code);
             fail(err, code, &api.message)
         }
         None => {
-            let _ = writeln!(err, "putty-rs: the GUI returned an error without details");
+            let _ = writeln!(err, "turtle-tty: the GUI returned an error without details");
             exit::ERROR
         }
     }
 }
 
-/// `putty-rs ping`
+/// `turtle-tty ping`
 pub fn ping(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     if args.positional_from(1).len() > 1 {
-        let _ = writeln!(err, "putty-rs: ping takes no arguments (see `putty-rs help ping`)");
+        let _ = writeln!(err, "turtle-tty: ping takes no arguments (see `turtle-tty help ping`)");
         return exit::USAGE;
     }
     match request(link, &Request::Ping, args, out, err) {
@@ -67,7 +67,7 @@ pub fn ping(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut 
             if !args.has("json") {
                 let _ = writeln!(
                     out,
-                    "putty-rs {} (pid {})",
+                    "turtle-tty {} (pid {})",
                     value["version"].as_str().unwrap_or("?"),
                     value["pid"]
                 );
@@ -78,7 +78,7 @@ pub fn ping(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut 
     }
 }
 
-/// `putty-rs sessions [--json]`
+/// `turtle-tty sessions [--json]`
 pub fn sessions(
     link: &mut dyn IpcLink,
     args: &Args,
@@ -125,34 +125,34 @@ fn session_line(session: &serde_json::Value) -> String {
     )
 }
 
-/// `putty-rs open <profile> [--cols C --rows R]`
+/// `turtle-tty open <profile> [--cols C --rows R]`
 pub fn open(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     let rest = args.positional_from(1);
     if rest.len() != 1 {
-        let _ = writeln!(err, "usage: putty-rs open <profile> [--cols C --rows R]");
+        let _ = writeln!(err, "usage: turtle-tty open <profile> [--cols C --rows R]");
         return exit::USAGE;
     }
     let cols = match args.int_value("cols") {
         Ok(Some(v)) if (1..=1000).contains(&v) => Some(v as u16),
         Ok(Some(v)) => {
-            let _ = writeln!(err, "putty-rs: --cols must be 1..=1000, got {v}");
+            let _ = writeln!(err, "turtle-tty: --cols must be 1..=1000, got {v}");
             return exit::USAGE;
         }
         Ok(None) => None,
         Err(message) => {
-            let _ = writeln!(err, "putty-rs: {message}");
+            let _ = writeln!(err, "turtle-tty: {message}");
             return exit::USAGE;
         }
     };
     let rows = match args.int_value("rows") {
         Ok(Some(v)) if (1..=500).contains(&v) => Some(v as u16),
         Ok(Some(v)) => {
-            let _ = writeln!(err, "putty-rs: --rows must be 1..=500, got {v}");
+            let _ = writeln!(err, "turtle-tty: --rows must be 1..=500, got {v}");
             return exit::USAGE;
         }
         Ok(None) => None,
         Err(message) => {
-            let _ = writeln!(err, "putty-rs: {message}");
+            let _ = writeln!(err, "turtle-tty: {message}");
             return exit::USAGE;
         }
     };
@@ -184,7 +184,7 @@ fn capture_options(args: &Args, format: CaptureFormat) -> Result<CaptureOptions,
     })
 }
 
-/// `putty-rs capture <session> [...]`
+/// `turtle-tty capture <session> [...]`
 pub fn capture(
     link: &mut dyn IpcLink,
     args: &Args,
@@ -195,7 +195,7 @@ pub fn capture(
     if rest.len() != 1 {
         let _ = writeln!(
             err,
-            "usage: putty-rs capture <session> [--scrollback N] [--last-command] [--json] [--no-trim]"
+            "usage: turtle-tty capture <session> [--scrollback N] [--last-command] [--json] [--no-trim]"
         );
         return exit::USAGE;
     }
@@ -207,7 +207,7 @@ pub fn capture(
     let opts = match capture_options(args, format) {
         Ok(opts) => opts,
         Err(message) => {
-            let _ = writeln!(err, "putty-rs: {message}");
+            let _ = writeln!(err, "turtle-tty: {message}");
             return exit::USAGE;
         }
     };
@@ -226,7 +226,7 @@ pub fn capture(
                         let _ = writeln!(out, "{text}");
                     }
                     None => {
-                        let _ = writeln!(err, "putty-rs: the GUI sent no capture text");
+                        let _ = writeln!(err, "turtle-tty: the GUI sent no capture text");
                         return exit::ERROR;
                     }
                 }
@@ -237,13 +237,13 @@ pub fn capture(
     }
 }
 
-/// `putty-rs send <session> (--text ... | --file ...) [--keys ...] [--key K]... [--enter]`
+/// `turtle-tty send <session> (--text ... | --file ...) [--keys ...] [--key K]... [--enter]`
 pub fn send(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     let rest = args.positional_from(1);
     if rest.len() != 1 {
         let _ = writeln!(
             err,
-            "usage: putty-rs send <session> (--text \"...\" | --file PATH) [--keys \"a,b\"] [--key K]... [--enter]"
+            "usage: turtle-tty send <session> (--text \"...\" | --file PATH) [--keys \"a,b\"] [--key K]... [--enter]"
         );
         return exit::USAGE;
     }
@@ -255,14 +255,14 @@ pub fn send(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut 
     let mut text: Option<String> = None;
     match (args.value("text"), args.value("file")) {
         (Some(_), Some(_)) => {
-            let _ = writeln!(err, "putty-rs: --text and --file are mutually exclusive");
+            let _ = writeln!(err, "turtle-tty: --text and --file are mutually exclusive");
             return exit::USAGE;
         }
         (Some(value), None) => text = Some(value.to_string()),
         (None, Some(path)) => match std::fs::read_to_string(path) {
             Ok(content) => text = Some(content),
             Err(e) => {
-                let _ = writeln!(err, "putty-rs: cannot read {path}: {e}");
+                let _ = writeln!(err, "turtle-tty: cannot read {path}: {e}");
                 return exit::ERROR;
             }
         },
@@ -279,15 +279,15 @@ pub fn send(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut 
     // Validate the notation locally so bad strokes fail fast with a clear
     // message (the GUI would answer bad_request anyway).
     for key in &keys {
-        if let Err(message) = putty_ipc::parse_key_stroke(key) {
-            let _ = writeln!(err, "putty-rs: {message}");
+        if let Err(message) = turtle_tty_ipc::parse_key_stroke(key) {
+            let _ = writeln!(err, "turtle-tty: {message}");
             return exit::USAGE;
         }
     }
 
     let enter = args.has("enter");
     if text.is_none() && keys.is_empty() && !enter {
-        let _ = writeln!(err, "putty-rs: nothing to send (need --text, --file, --keys or --enter)");
+        let _ = writeln!(err, "turtle-tty: nothing to send (need --text, --file, --keys or --enter)");
         return exit::USAGE;
     }
 
@@ -298,13 +298,13 @@ pub fn send(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut 
     }
 }
 
-/// `putty-rs wait <session> <regex> [--absent] [--timeout <secs>] [--scrollback N]`
+/// `turtle-tty wait <session> <regex> [--absent] [--timeout <secs>] [--scrollback N]`
 pub fn wait(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     let rest = args.positional_from(1);
     if rest.len() != 2 {
         let _ = writeln!(
             err,
-            "usage: putty-rs wait <session> <regex> [--absent] [--timeout <secs>] [--scrollback N]"
+            "usage: turtle-tty wait <session> <regex> [--absent] [--timeout <secs>] [--scrollback N]"
         );
         return exit::USAGE;
     }
@@ -315,24 +315,24 @@ pub fn wait(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut 
     let timeout_secs = match args.int_value("timeout") {
         Ok(Some(v)) if v >= 0 => v as u64,
         Ok(Some(v)) => {
-            let _ = writeln!(err, "putty-rs: --timeout must be >= 0, got {v}");
+            let _ = writeln!(err, "turtle-tty: --timeout must be >= 0, got {v}");
             return exit::USAGE;
         }
         Ok(None) => 10,
         Err(message) => {
-            let _ = writeln!(err, "putty-rs: {message}");
+            let _ = writeln!(err, "turtle-tty: {message}");
             return exit::USAGE;
         }
     };
     let scrollback = match args.int_value("scrollback") {
         Ok(Some(v)) if v >= 0 => v as usize,
         Ok(Some(v)) => {
-            let _ = writeln!(err, "putty-rs: --scrollback must be >= 0, got {v}");
+            let _ = writeln!(err, "turtle-tty: --scrollback must be >= 0, got {v}");
             return exit::USAGE;
         }
         Ok(None) => 0,
         Err(message) => {
-            let _ = writeln!(err, "putty-rs: {message}");
+            let _ = writeln!(err, "turtle-tty: {message}");
             return exit::USAGE;
         }
     };
@@ -358,7 +358,7 @@ pub fn wait(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut 
                     }
                     exit::OK
                 }
-                Err(timeout) if timeout.code == putty_ipc::ErrorCode::Timeout => {
+                Err(timeout) if timeout.code == turtle_tty_ipc::ErrorCode::Timeout => {
                     // Print the last capture (the payload carries it) so the
                     // caller can see how far the session got.
                     if let Some(text) = timeout
@@ -378,7 +378,7 @@ pub fn wait(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut 
     }
 }
 
-/// `putty-rs resize <session> --cols C --rows R`
+/// `turtle-tty resize <session> --cols C --rows R`
 pub fn resize(
     link: &mut dyn IpcLink,
     args: &Args,
@@ -387,7 +387,7 @@ pub fn resize(
 ) -> i32 {
     let rest = args.positional_from(1);
     if rest.len() != 1 {
-        let _ = writeln!(err, "usage: putty-rs resize <session> --cols C --rows R");
+        let _ = writeln!(err, "usage: turtle-tty resize <session> --cols C --rows R");
         return exit::USAGE;
     }
     let (cols, rows) = match (args.int_value("cols"), args.int_value("rows")) {
@@ -395,19 +395,19 @@ pub fn resize(
             (c as u16, r as u16)
         }
         (Ok(Some(_)), Ok(Some(_))) => {
-            let _ = writeln!(err, "putty-rs: --cols must be 1..=1000 and --rows 1..=500");
+            let _ = writeln!(err, "turtle-tty: --cols must be 1..=1000 and --rows 1..=500");
             return exit::USAGE;
         }
         (Ok(None), Ok(None)) => {
-            let _ = writeln!(err, "putty-rs: resize needs --cols C and --rows R");
+            let _ = writeln!(err, "turtle-tty: resize needs --cols C and --rows R");
             return exit::USAGE;
         }
         (Err(m), _) | (_, Err(m)) => {
-            let _ = writeln!(err, "putty-rs: {m}");
+            let _ = writeln!(err, "turtle-tty: {m}");
             return exit::USAGE;
         }
         _ => {
-            let _ = writeln!(err, "putty-rs: resize needs both --cols C and --rows R");
+            let _ = writeln!(err, "turtle-tty: resize needs both --cols C and --rows R");
             return exit::USAGE;
         }
     };
@@ -422,11 +422,11 @@ pub fn resize(
     }
 }
 
-/// `putty-rs close <session>`
+/// `turtle-tty close <session>`
 pub fn close(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     let rest = args.positional_from(1);
     if rest.len() != 1 {
-        let _ = writeln!(err, "usage: putty-rs close <session>");
+        let _ = writeln!(err, "usage: turtle-tty close <session>");
         return exit::USAGE;
     }
     let session = match resolve_session(link, &rest[0], err) {
@@ -439,7 +439,7 @@ pub fn close(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut
     }
 }
 
-/// `putty-rs quit`
+/// `turtle-tty quit`
 pub fn quit(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     match request(link, &Request::Quit, args, out, err) {
         Ok(_) => exit::OK,
@@ -480,7 +480,7 @@ pub fn resolve_session(
     match matches.len() {
         1 => Ok(matches[0].clone()),
         0 => Err(CliError::not_found(format!(
-            "no session matches {arg:?} (by id, title or profile; see `putty-rs sessions`)"
+            "no session matches {arg:?} (by id, title or profile; see `turtle-tty sessions`)"
         ))),
         n => Err(CliError::usage(format!(
             "{arg:?} matches {n} sessions ({}); be more specific",

@@ -109,7 +109,7 @@ pub fn handle_request(backend: &mut dyn Backend, request: &Request) -> Response 
 /// whatever the caller typed last (the shell echoes input like any other
 /// output). A caller that just sent a command and waits for its *output*
 /// should either pick a pattern that cannot appear in the echoed command
-/// line, or skip past the echo — as `putty-rs run --wait` does (it starts
+/// line, or skip past the echo — as `turtle-tty run --wait` does (it starts
 /// the search after the echoed input, which it knows because it typed it).
 ///
 /// Capture errors that will not heal (unknown session, ...) abort

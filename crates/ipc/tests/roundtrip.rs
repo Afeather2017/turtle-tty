@@ -4,11 +4,11 @@
 mod common;
 
 use common::{start_fake, FakeBackend};
-use putty_ipc::{
+use turtle_tty_ipc::{
     capture_screen, Backend, CaptureData, CaptureOptions, IpcClient, IpcError, Request, Response,
     SessionKind, GUI_NOT_RUNNING_HINT,
 };
-use putty_vt::{Attrs, Color, Screen};
+use turtle_tty_vt::{Attrs, Color, Screen};
 
 fn ok_result(resp: Response) -> serde_json::Value {
     assert!(resp.ok, "expected ok response, got {resp:?}");
@@ -45,7 +45,7 @@ fn capture_send_resize_close_roundtrip() {
             session: "s1".into(),
             scrollback: 0,
             last_command: false,
-            format: putty_ipc::CaptureFormat::Text,
+            format: turtle_tty_ipc::CaptureFormat::Text,
             trailing_blank_rows: false,
         })
         .expect("capture");
@@ -68,7 +68,7 @@ fn capture_send_resize_close_roundtrip() {
             session: "s1".into(),
             scrollback: 0,
             last_command: false,
-            format: putty_ipc::CaptureFormat::Json,
+            format: turtle_tty_ipc::CaptureFormat::Json,
             trailing_blank_rows: false,
         })
         .expect("capture json");
@@ -143,7 +143,7 @@ fn wrong_and_missing_token_are_denied() {
     let client2 = IpcClient::connect_to(&pipe, &missing);
     assert!(client2.is_err(), "no token file must read as not running");
     let err = client2.err().expect("err");
-    assert_eq!(err.code, putty_ipc::ErrorCode::NotRunning);
+    assert_eq!(err.code, turtle_tty_ipc::ErrorCode::NotRunning);
     assert!(
         err.message.contains(GUI_NOT_RUNNING_HINT),
         "{}",
@@ -162,7 +162,7 @@ fn capture_of_unknown_session_is_not_found() {
             session: "zz".into(),
             scrollback: 0,
             last_command: false,
-            format: putty_ipc::CaptureFormat::Text,
+            format: turtle_tty_ipc::CaptureFormat::Text,
             trailing_blank_rows: false,
         })
         .expect("capture");
@@ -238,8 +238,8 @@ struct GrowingBackend {
 }
 
 impl Backend for GrowingBackend {
-    fn sessions(&mut self) -> Result<Vec<putty_ipc::SessionInfo>, IpcError> {
-        Ok(vec![putty_ipc::SessionInfo {
+    fn sessions(&mut self) -> Result<Vec<turtle_tty_ipc::SessionInfo>, IpcError> {
+        Ok(vec![turtle_tty_ipc::SessionInfo {
             id: "s1".into(),
             title: "growing".into(),
             profile: None,
@@ -269,7 +269,7 @@ impl Backend for GrowingBackend {
         Ok(capture_screen(&self.screen, opts))
     }
 
-    fn send(&mut self, _session: &str, _input: &putty_ipc::SendInput) -> Result<(), IpcError> {
+    fn send(&mut self, _session: &str, _input: &turtle_tty_ipc::SendInput) -> Result<(), IpcError> {
         Ok(())
     }
 
@@ -281,7 +281,7 @@ impl Backend for GrowingBackend {
         Ok(())
     }
 
-    fn set_theme(&mut self, _name: Option<&str>) -> Result<putty_ipc::ThemeInfo, IpcError> {
+    fn set_theme(&mut self, _name: Option<&str>) -> Result<turtle_tty_ipc::ThemeInfo, IpcError> {
         Err(IpcError::internal("unused"))
     }
 
@@ -302,7 +302,7 @@ fn wait_polls_until_the_screen_changes() {
     let dir = common::temp_dir("grow");
     let token_path = common::token_path_in(&dir);
     let server =
-        putty_ipc::IpcServer::start_on(&pipe, &token_path, Box::new(backend)).expect("start");
+        turtle_tty_ipc::IpcServer::start_on(&pipe, &token_path, Box::new(backend)).expect("start");
     let client = IpcClient::connect_to(&pipe, &token_path).expect("connect");
     let resp = client
         .request(&Request::Wait {
@@ -354,7 +354,7 @@ fn stop_removes_the_token_and_closes_the_pipe() {
     assert!(client.is_err(), "no client can connect after stop");
     // Recreating the server on the same name must work (old instances closed).
     let dir = token_path.parent().unwrap().to_path_buf();
-    let server2 = putty_ipc::IpcServer::start_on(&pipe, &token_path, Box::new(FakeBackend::new()))
+    let server2 = turtle_tty_ipc::IpcServer::start_on(&pipe, &token_path, Box::new(FakeBackend::new()))
         .expect("the name is free again");
     let client2 = IpcClient::connect_to(&pipe, &token_path).expect("reconnect");
     assert!(client2.request(&Request::Ping).expect("ping").ok);
@@ -370,21 +370,21 @@ fn stop_removes_the_token_and_closes_the_pipe() {
 fn default_start_and_connect_use_the_state_dir() {
     let _guard = common::ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let dir = common::temp_dir("defaults");
-    std::env::set_var("PUTTY_RS_STATE_DIR", &dir);
-    let server = putty_ipc::IpcServer::start(Box::new(FakeBackend::new())).expect("start");
+    std::env::set_var("TURTLE_TTY_STATE_DIR", &dir);
+    let server = turtle_tty_ipc::IpcServer::start(Box::new(FakeBackend::new())).expect("start");
     let client = IpcClient::connect().expect("connect with defaults");
     let ping = client.request(&Request::Ping).expect("ping");
     assert!(ping.ok);
     drop(client);
     server.stop();
     assert!(!common::token_path_in(&dir).exists(), "token file removed");
-    std::env::remove_var("PUTTY_RS_STATE_DIR");
+    std::env::remove_var("TURTLE_TTY_STATE_DIR");
     let _ = std::fs::remove_dir_all(dir);
 }
 #[test]
 fn windows_have_distinct_endpoints_and_reject_legacy_open() {
-    let first = putty_ipc::window_endpoint(41).unwrap();
-    let second = putty_ipc::window_endpoint(42).unwrap();
+    let first = turtle_tty_ipc::window_endpoint(41).unwrap();
+    let second = turtle_tty_ipc::window_endpoint(42).unwrap();
     assert_ne!(first.0, second.0);
     assert_ne!(first.1, second.1);
     assert!(serde_json::from_str::<Request>(r#"{"cmd":"open","profile":"local"}"#).is_err());

@@ -7,7 +7,7 @@
 
 use std::collections::VecDeque;
 
-use putty_model::{mark, Attrs, Cell, Line, LineFlags};
+use turtle_tty_model::{mark, Attrs, Cell, Line, LineFlags};
 
 use crate::screen::Slot;
 
@@ -269,7 +269,7 @@ fn spacer_like(head: Cell) -> Cell {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use putty_model::Color;
+    use turtle_tty_model::Color;
 
     use unicode_width::UnicodeWidthChar;
 

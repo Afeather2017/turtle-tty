@@ -8,15 +8,15 @@ edition = "2021"
 publish = false
 
 [workspace.dependencies]
-putty-image = { path = "crates/image" }
-putty-model = { path = "crates/model" }
-putty-vt = { path = "crates/vt" }
-putty-theme = { path = "crates/theme" }
-putty-config = { path = "crates/config" }
-putty-transport = { path = "crates/transport" }
-putty-render = { path = "crates/render" }
-putty-ipc = { path = "crates/ipc" }
-putty-cli = { path = "crates/cli" }
+turtle-tty-image = { path = "crates/image" }
+turtle-tty-model = { path = "crates/model" }
+turtle-tty-vt = { path = "crates/vt" }
+turtle-tty-theme = { path = "crates/theme" }
+turtle-tty-config = { path = "crates/config" }
+turtle-tty-transport = { path = "crates/transport" }
+turtle-tty-render = { path = "crates/render" }
+turtle-tty-ipc = { path = "crates/ipc" }
+turtle-tty-cli = { path = "crates/cli" }
 
 # Pinned once for the whole workspace. A crate adds its own `features` list on
 # top of these (Cargo unions them), e.g.
@@ -34,8 +34,8 @@ lto = "thin"
 codegen-units = 1
 strip = "debuginfo"
 
-[profile.release.package.putty-vt]
+[profile.release.package.turtle-tty-vt]
 opt-level = 3
 
-[profile.dev.package.putty-vt]
+[profile.dev.package.turtle-tty-vt]
 opt-level = 2

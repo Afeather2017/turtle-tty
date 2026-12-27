@@ -5,11 +5,11 @@
 use std::io;
 use std::sync::Arc;
 
-use putty_config::{Config, General, Profile, ProfileKind};
-use putty_ipc::SessionKind;
-use putty_theme::Palette;
-use putty_transport::Session;
-use putty_vt::Terminal;
+use turtle_tty_config::{Config, General, Profile, ProfileKind};
+use turtle_tty_ipc::SessionKind;
+use turtle_tty_theme::Palette;
+use turtle_tty_transport::Session;
+use turtle_tty_vt::Terminal;
 
 use crate::inbox::{Inbox, OutputPipe, SendHwnd, SessionEvent};
 
@@ -21,8 +21,8 @@ pub struct Pane {
     pub terminal: Terminal,
     pub palette: Palette,
     pub pipe: Arc<OutputPipe>,
-    pub writer: Option<Box<dyn putty_transport::Writer>>,
-    pub control: Option<Box<dyn putty_transport::Control>>,
+    pub writer: Option<Box<dyn turtle_tty_transport::Writer>>,
+    pub control: Option<Box<dyn turtle_tty_transport::Control>>,
     /// OSC 0/2 title (empty until the application sets one).
     pub title: String,
     pub profile: String,
@@ -52,7 +52,7 @@ impl Pane {
             // SAFETY: static nul-terminated string.
             unsafe {
                 windows::Win32::System::Diagnostics::Debug::OutputDebugStringW(
-                    windows::core::w!("putty-rs: images disabled, system ConPTY may rewrite OSC 1337\n")
+                    windows::core::w!("turtle-tty: images disabled, system ConPTY may rewrite OSC 1337\n")
                 );
             }
         }
@@ -65,9 +65,9 @@ impl Pane {
         let sender = self.decoder.get_or_insert_with(|| {
             let (tx,rx) = std::sync::mpsc::sync_channel::<(u64,Vec<u8>)>(2);
             let inbox = Arc::clone(inbox);
-            let _ = std::thread::Builder::new().name("putty-image".into()).spawn(move || {
+            let _ = std::thread::Builder::new().name("turtle-tty-image".into()).spawn(move || {
                 for (id, bytes) in rx {
-                    let data = putty_image::decode(&bytes).ok();
+                    let data = turtle_tty_image::decode(&bytes).ok();
                     inbox.push(SessionEvent::Image { pane, id, data });
                 }
             });
@@ -108,8 +108,8 @@ impl Pane {
     }
 
     /// The `SessionInfo` the IPC layer reports for this pane.
-    pub fn info(&self) -> putty_ipc::SessionInfo {
-        putty_ipc::SessionInfo {
+    pub fn info(&self) -> turtle_tty_ipc::SessionInfo {
+        turtle_tty_ipc::SessionInfo {
             id: self.ipc_id.clone(),
             title: self.display_title(),
             profile: Some(self.profile.clone()),
@@ -184,12 +184,12 @@ pub fn new_pane(
     general: &General,
     cols: u16,
     rows: u16,
-    theme: &putty_theme::Theme,
+    theme: &turtle_tty_theme::Theme,
     hwnd: SendHwnd,
 ) -> Pane {
     let mut terminal = Terminal::new(cols, rows, general.scrollback_lines.max(100));
     if let Some(name) = &profile.encoding {
-        if let Some(enc) = putty_vt::Encoding::from_name(name) {
+        if let Some(enc) = turtle_tty_vt::Encoding::from_name(name) {
             terminal.set_encoding(enc);
         }
     }
@@ -210,7 +210,7 @@ pub fn new_pane(
             ProfileKind::Local => SessionKind::Local,
             ProfileKind::Command => SessionKind::Command,
         },
-        ipc_id: putty_ipc::new_session_id(),
+        ipc_id: turtle_tty_ipc::new_session_id(),
         state: PaneState::Connecting {
             description: "正在启动本地终端 …".into(),
         },
@@ -221,8 +221,8 @@ pub fn new_pane(
 }
 
 fn seed_colors(terminal: &mut Terminal, palette: &Palette) {
-    fn color(rgb: u32) -> putty_model::Color {
-        putty_model::Color::rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+    fn color(rgb: u32) -> turtle_tty_model::Color {
+        turtle_tty_model::Color::rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
     }
     terminal.set_default_colors(color(palette.foreground), color(palette.background));
     terminal.set_palette(&palette.table.map(color));
@@ -245,7 +245,7 @@ pub fn attach_session(pane: &mut Pane, session: Session, inbox: &Arc<Inbox>) -> 
     let pipe = pane.pipe.clone();
     let inbox = inbox.clone();
     std::thread::Builder::new()
-        .name(format!("putty-reader-{pane_id}"))
+        .name(format!("turtle-tty-reader-{pane_id}"))
         .spawn(move || {
             let mut reader = reader;
             let mut buf = vec![0u8; 64 * 1024];
@@ -287,9 +287,9 @@ pub fn open_session(
                 inbox.clone(),
             );
             std::thread::Builder::new()
-                .name(format!("putty-local-start-{pane}"))
+                .name(format!("turtle-tty-local-start-{pane}"))
                 .spawn(move || {
-                    let session = putty_cli::spawn_local(&profile, &general, cols, rows);
+                    let session = turtle_tty_cli::spawn_local(&profile, &general, cols, rows);
                     inbox.push(SessionEvent::Connected { pane, session });
                 })
                 .map_err(|e| format!("cannot start terminal worker: {e}"))?;

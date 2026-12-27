@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use putty_vt::{Attrs, Color};
+use turtle_tty_vt::{Attrs, Color};
 
 /// (1) A tmux-like frame: alternate screen, a reverse-video status line with
 /// 24-bit colour, box-drawing pane borders.
@@ -24,7 +24,7 @@ fn tmux_like_frame() {
         format!("{s}{}", " ".repeat(38 - w))
     };
     let dashes = "q".repeat(38); // q is DEC graphics for the horizontal rule
-    let feed_row = |t: &mut putty_vt::Terminal, row: u16, content: &str| {
+    let feed_row = |t: &mut turtle_tty_vt::Terminal, row: u16, content: &str| {
         feed(
             t,
             format!("{esc}[{row};1H{esc}(0x{esc}(B{content}{esc}(0x{esc}(B", esc = ESC, row = row, content = pad(content)).as_bytes(),
@@ -79,7 +79,7 @@ fn tmux_like_frame() {
     assert!(t.modes().application_cursor_keys);
     assert_eq!(
         t.screen().cursor(),
-        putty_vt::Cursor { row: 6, col: 0, shape: putty_vt::CursorShape::Block, blinking: true, visible: true }
+        turtle_tty_vt::Cursor { row: 6, col: 0, shape: turtle_tty_vt::CursorShape::Block, blinking: true, visible: true }
     );
     // Leaving tmux restores the primary screen.
     feed(t, b"\x1b[?1049l\x1b[?1l\x1b>");

@@ -24,7 +24,7 @@ pub fn show_error(owner: Option<HWND>, message: &str) {
         win::MessageBoxW(
             owner,
             PCWSTR(wide(message).as_ptr()),
-            windows::core::w!("putty-rs"),
+            windows::core::w!("Turtle TTY"),
             win::MB_OK | win::MB_ICONERROR,
         );
     }

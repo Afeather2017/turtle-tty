@@ -8,9 +8,9 @@
 
 | 用途 | 默认位置 | 覆盖方式 |
 |---|---|---|
-| 用户配置 | `%APPDATA%\putty-rs\config.toml` | `PUTTY_RS_CONFIG_DIR` 指定目录 |
+| 用户配置 | `%APPDATA%\turtle-tty\config.toml` | `TURTLE_TTY_CONFIG_DIR` 指定目录 |
 | 用户主题 | 配置目录下的 `themes` | 随配置目录变化 |
-| 运行状态 | `%LOCALAPPDATA%\putty-rs` | 优先 `PUTTY_RS_STATE_DIR`。仅设配置目录时跟随配置目录 |
+| 运行状态 | `%LOCALAPPDATA%\turtle-tty` | 优先 `TURTLE_TTY_STATE_DIR`。仅设配置目录时跟随配置目录 |
 
 `ConfigStore` 用 `toml_edit` 修改目标字段，保留其他表、注释和顺序。`ProfilePatch` 区分保持、设置和移除字段。`write_atomic` 在目标目录写临时文件再重命名，降低中断时留下半份配置的风险。
 

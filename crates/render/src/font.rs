@@ -187,8 +187,7 @@ impl FontCache {
             && indices[..text.len()].iter().all(|&g| g != 0xFFFF)
     }
 
-    /// The cell width to use for this font, following PuTTY's
-    /// `get_font_width`: `tmAveCharWidth` for fixed-pitch fonts, otherwise
+    /// Cell width for this font: `tmAveCharWidth` for fixed-pitch fonts, otherwise
     /// the widest advance of '0'..='9' (falling back to `tmMaxCharWidth`).
     /// Selects the font on the probe DC.
     pub fn measure_cell_width(&mut self, id: u16) -> i32 {

@@ -1,7 +1,7 @@
 //! Composite a single clipped strip. Scale against the whole placement,
 //! including rows outside the viewport, so scrolling never changes the sample.
 use crate::Surface;
-use putty_vt::ImageData;
+use turtle_tty_vt::ImageData;
 use windows::Win32::Graphics::Gdi::*;
 
 impl Surface {

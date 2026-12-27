@@ -2,9 +2,9 @@
 //! the derived `RenderOptions`. Pure and unit-testable except for the
 //! font-installation probe (which needs GDI).
 
-use putty_config::{Config, General};
-use putty_render::{RenderOptions, TextQuality};
-use putty_theme::{Palette, Theme, ThemeLibrary};
+use turtle_tty_config::{Config, General};
+use turtle_tty_render::{RenderOptions, TextQuality};
+use turtle_tty_theme::{Palette, Theme, ThemeLibrary};
 
 use crate::paths::AppPaths;
 
@@ -35,7 +35,7 @@ pub struct Look {
 }
 
 /// Everything rendering needs from the configuration, with the app's own
-/// defaults applied (pwsh-first shell search is putty-config's job).
+/// defaults applied (pwsh-first shell search is turtle-tty-config's job).
 pub fn resolve_look(
     config: &Config,
     library: &ThemeLibrary,
@@ -89,9 +89,9 @@ pub fn render_options(general: &General, look: &Look) -> RenderOptions {
         bold_italic_font: general.bold_italic_font.clone(),
         font_size_pt: look.font_size_pt,
         quality: match general.font_quality {
-            putty_config::FontQuality::ClearType => TextQuality::ClearType,
-            putty_config::FontQuality::Grayscale => TextQuality::Grayscale,
-            putty_config::FontQuality::Aliased => TextQuality::Aliased,
+            turtle_tty_config::FontQuality::ClearType => TextQuality::ClearType,
+            turtle_tty_config::FontQuality::Grayscale => TextQuality::Grayscale,
+            turtle_tty_config::FontQuality::Aliased => TextQuality::Aliased,
         },
         fallback_fonts: fallbacks,
         line_spacing: if general.line_spacing > 0.0 {
@@ -121,14 +121,14 @@ pub fn load_or_create_config(paths: &AppPaths) -> Result<Config, String> {
     let path = paths.config_file();
     let mut config = Config::load_from(&path).map_err(|e| e.to_string())?.config;
     if config.profiles.is_empty() {
-        let local = putty_config::Profile {
-            kind: putty_config::ProfileKind::Local,
+        let local = turtle_tty_config::Profile {
+            kind: turtle_tty_config::ProfileKind::Local,
             ..Default::default()
         };
         // Preserve existing comments and settings, including unknown keys.
-        putty_config::ConfigStore::add_profile(&path, "local", &local)
+        turtle_tty_config::ConfigStore::add_profile(&path, "local", &local)
             .map_err(|e| e.to_string())?;
-        putty_config::ConfigStore::set_general_value(&path, "default_profile", "local")
+        turtle_tty_config::ConfigStore::set_general_value(&path, "default_profile", "local")
             .map_err(|e| e.to_string())?;
         config.profiles.insert("local".into(), local);
         config.general.default_profile = Some("local".into());
@@ -200,14 +200,14 @@ mod tests {
 
     #[test]
     fn fresh_config_gets_a_local_profile() {
-        let dir = std::env::temp_dir().join(format!("putty-app-cfg-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("turtle-tty-cfg-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("mkdir");
         let paths = AppPaths {
             config_dir: dir.clone(),
             state_dir: dir.clone(),
             themes_dir: dir.join("themes"),
-            pipe_name: "\\\\.\\pipe\\putty-app-test".into(),
+            pipe_name: "\\\\.\\pipe\\turtle-tty-test".into(),
             token_path: dir.join("token"),
         };
         let config = load_or_create_config(&paths).unwrap();

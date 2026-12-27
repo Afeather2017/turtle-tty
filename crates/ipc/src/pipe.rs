@@ -4,15 +4,15 @@
 use std::ffi::c_void;
 use std::path::PathBuf;
 
-use putty_config::state_dir;
+use turtle_tty_config::state_dir;
 
 use crate::schema::{ErrorCode, IpcError};
 
-/// The default pipe name: `\\.\pipe\putty-rs-<current user SID>`, so
+/// The default pipe name: `\\.\pipe\turtle-tty-<current user SID>`, so
 /// different users on one machine never share a control channel.
 pub fn pipe_name() -> String {
     match current_user_sid() {
-        Ok(sid) => format!("\\\\.\\pipe\\putty-rs-{sid}"),
+        Ok(sid) => format!("\\\\.\\pipe\\turtle-tty-{sid}"),
         // Without a SID (token failure) the pipe would be shared; refuse
         // the ambiguous name and let the caller fail with a clear error.
         Err(_) => String::new(),
@@ -20,8 +20,8 @@ pub fn pipe_name() -> String {
 }
 
 /// The default token file: `<state_dir>\ipc-token` (so
-/// `%LOCALAPPDATA%\putty-rs\ipc-token` in normal use; tests redirect the
-/// whole tree with `PUTTY_RS_STATE_DIR`).
+/// `%LOCALAPPDATA%\turtle-tty\ipc-token` in normal use; tests redirect the
+/// whole tree with `TURTLE_TTY_STATE_DIR`).
 pub fn default_token_path() -> PathBuf {
     state_dir().join("ipc-token")
 }

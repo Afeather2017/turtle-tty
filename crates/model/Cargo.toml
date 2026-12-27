@@ -1,9 +1,9 @@
 [package]
-name = "putty-model"
+name = "turtle-tty-model"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Terminal grid data model shared by the putty-rs emulator, renderer and tooling"
+description = "Terminal grid data model shared by the turtle-tty emulator, renderer and tooling"
 
 [dependencies]
 serde = { workspace = true }

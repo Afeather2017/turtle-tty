@@ -1,6 +1,6 @@
 //! The key-stroke notation table.
 
-use putty_ipc::{key_notation_help, parse_key_stroke, parse_key_strokes, KeyStroke};
+use turtle_tty_ipc::{key_notation_help, parse_key_stroke, parse_key_strokes, KeyStroke};
 
 fn stroke(key: &str, ctrl: bool, shift: bool, alt: bool) -> KeyStroke {
     KeyStroke { key: key.to_string(), ctrl, shift, alt }

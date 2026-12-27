@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use putty_vt::{Attrs, Color, Event, Key, Mods, dec_special_graphics, encode_key};
+use turtle_tty_vt::{Attrs, Color, Event, Key, Mods, dec_special_graphics, encode_key};
 
 #[test]
 fn plain_text_and_rows() {
@@ -303,13 +303,13 @@ fn decaln_fills_with_e() {
 fn dec_line_sizes_set_flags() {
     let mut t = sized(10, 3);
     feed(&mut t, b"\x1b#6abc");
-    assert!(t.screen().live_line(0).flags().intersects(putty_vt::LineFlags::DOUBLE_WIDTH));
+    assert!(t.screen().live_line(0).flags().intersects(turtle_tty_vt::LineFlags::DOUBLE_WIDTH));
     feed(&mut t, b"\x1b[2d\x1b#3x");
-    assert!(t.screen().live_line(1).flags().intersects(putty_vt::LineFlags::DOUBLE_HEIGHT_TOP));
+    assert!(t.screen().live_line(1).flags().intersects(turtle_tty_vt::LineFlags::DOUBLE_HEIGHT_TOP));
     feed(&mut t, b"\x1b[3d\x1b#4y");
-    assert!(t.screen().live_line(2).flags().intersects(putty_vt::LineFlags::DOUBLE_HEIGHT_BOTTOM));
+    assert!(t.screen().live_line(2).flags().intersects(turtle_tty_vt::LineFlags::DOUBLE_HEIGHT_BOTTOM));
     feed(&mut t, b"\x1b#5z");
-    assert_eq!(t.screen().live_line(2).flags(), putty_vt::LineFlags::EMPTY);
+    assert_eq!(t.screen().live_line(2).flags(), turtle_tty_vt::LineFlags::EMPTY);
 }
 
 #[test]
@@ -345,7 +345,7 @@ fn ctrl_codes_via_key_encoding() {
 
 #[test]
 fn line_length_is_bounded() {
-    let mut t = putty_vt::Terminal::new(3000, 2, 0);
+    let mut t = turtle_tty_vt::Terminal::new(3000, 2, 0);
     assert_eq!(t.screen().cols(), 1024, "MAX_COLS clamps the grid");
     feed(&mut t, b"\x1b[1;2000H");
     let c = t.screen().cursor();

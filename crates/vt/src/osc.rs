@@ -164,9 +164,9 @@ impl Terminal {
         let Some(rest) = rest else { return };
         let first = rest.split(';').next().unwrap_or("").trim();
         let mark = match first {
-            "A" => putty_model::mark::PROMPT,
-            "B" => putty_model::mark::INPUT,
-            "C" | "D" => putty_model::mark::OUTPUT,
+            "A" => turtle_tty_model::mark::PROMPT,
+            "B" => turtle_tty_model::mark::INPUT,
+            "C" | "D" => turtle_tty_model::mark::OUTPUT,
             _ => return,
         };
         let row = self.screen.cursor.row;

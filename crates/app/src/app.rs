@@ -8,14 +8,14 @@ use std::cell::{Cell, RefCell};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
-use putty_config::{BellMode, Config, ConfirmClose, Profile};
-use putty_ipc::{
+use turtle_tty_config::{BellMode, Config, ConfirmClose, Profile};
+use turtle_tty_ipc::{
     CaptureOptions, CaptureResult, IpcError, IpcServer, PingResult, Request, Response, ThemeInfo,
     UiDispatcher, VERSION, WAKE_MESSAGE,
 };
-use putty_render::{draw_text_simple, Renderer, ViewSettings};
-use putty_theme::{Palette, ThemeLibrary};
-use putty_vt::{Event, Mods, MouseEvent, MouseKind, MouseMode, Pos, Selection};
+use turtle_tty_render::{draw_text_simple, Renderer, ViewSettings};
+use turtle_tty_theme::{Palette, ThemeLibrary};
+use turtle_tty_vt::{Event, Mods, MouseEvent, MouseKind, MouseMode, Pos, Selection};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -52,7 +52,7 @@ use crate::paths::AppPaths;
 use crate::prompt;
 use crate::settings::{self, Look};
 use crate::AppOptions;
-use putty_config::Shortcut;
+use turtle_tty_config::Shortcut;
 
 const TIMER_BLINK: usize = 1;
 const TIMER_FRAME: usize = 2;
@@ -152,7 +152,7 @@ pub struct App {
     frame_pending: bool,
     sync_pending: bool,
     font_override: Option<String>,
-    ui_cache: putty_render::FontCache,
+    ui_cache: turtle_tty_render::FontCache,
     ui_font_id: Option<u16>,
     // mouse state
     reported: ReportedMouse,
@@ -217,7 +217,7 @@ impl App {
             frame_pending: false,
             sync_pending: false,
             font_override: options.font_override.clone(),
-            ui_cache: putty_render::FontCache::new()?,
+            ui_cache: turtle_tty_render::FontCache::new()?,
             ui_font_id: None,
             reported: ReportedMouse::default(),
             right_pressed: false,
@@ -274,7 +274,7 @@ impl App {
             unsafe { GetModuleHandleW(PCWSTR::null()) }
                 .unwrap_or_default()
                 .into();
-        let class_name: Vec<u16> = "putty-rs-main".encode_utf16().chain(Some(0)).collect();
+        let class_name: Vec<u16> = "turtle-tty-main".encode_utf16().chain(Some(0)).collect();
         let wc = WNDCLASSW {
             style: CS_DBLCLKS,
             lpfnWndProc: Some(wndproc),
@@ -378,8 +378,8 @@ impl App {
         // IPC server on the resolved pipe/token (tests pass explicit ones).
         let dispatcher: Arc<UiDispatcher<App>> = Arc::new(UiDispatcher::new(self.hwnd));
         self.dispatcher = Some(dispatcher.clone());
-        let backend = putty_ipc::UiBackend::with_dispatcher(dispatcher, Arc::new(ipc_handle));
-        self.server = match putty_ipc::IpcServer::start_on(
+        let backend = turtle_tty_ipc::UiBackend::with_dispatcher(dispatcher, Arc::new(ipc_handle));
+        self.server = match turtle_tty_ipc::IpcServer::start_on(
             &self.paths.pipe_name,
             &self.paths.token_path,
             Box::new(backend),
@@ -390,7 +390,7 @@ impl App {
                 if options.show_window {
                     self.schedule(Action::Error(message));
                 } else {
-                    eprintln!("putty-rs: {message}");
+                    eprintln!("turtle-tty: {message}");
                 }
                 None
             }
@@ -427,7 +427,7 @@ impl App {
             DWMWA_USE_IMMERSIVE_DARK_MODE,
         };
         let palette = self.active_palette();
-        let bg = putty_render::blend(palette.foreground, palette.background, 0.06);
+        let bg = turtle_tty_render::blend(palette.foreground, palette.background, 0.06);
         let dark =
             u32::from((bg >> 16) * 299 + ((bg >> 8) & 255) * 587 + (bg & 255) * 114 < 128000);
         for (attr, value) in [
@@ -466,7 +466,7 @@ impl App {
         }
     }
 
-    fn session_infos(&self) -> Vec<putty_ipc::SessionInfo> {
+    fn session_infos(&self) -> Vec<turtle_tty_ipc::SessionInfo> {
         self.pane.iter().map(Pane::info).collect()
     }
 
@@ -525,7 +525,7 @@ impl App {
         Ok(())
     }
 
-    fn profile_theme(&self, profile: &Profile) -> putty_theme::Theme {
+    fn profile_theme(&self, profile: &Profile) -> turtle_tty_theme::Theme {
         if let Some(theme) = self
             .theme_override
             .as_deref()
@@ -627,7 +627,7 @@ impl App {
         if let Some(keys) = keys {
             for notation in keys {
                 let stroke =
-                    putty_ipc::parse_key_stroke(&notation).map_err(IpcError::bad_request)?;
+                    turtle_tty_ipc::parse_key_stroke(&notation).map_err(IpcError::bad_request)?;
                 match stroke_to_bytes(
                     &stroke,
                     modes.application_cursor_keys,
@@ -676,7 +676,7 @@ impl App {
         opts: &CaptureOptions,
     ) -> Result<CaptureResult, IpcError> {
         let pane = self.session_mut(session)?;
-        let mut data = putty_ipc::capture_screen(&pane.terminal.screen(), opts);
+        let mut data = turtle_tty_ipc::capture_screen(&pane.terminal.screen(), opts);
         data.exit = match &pane.state {
             PaneState::Exited { reason } => Some(reason.clone()),
             _ => pane
@@ -777,7 +777,7 @@ impl App {
         }
     }
 
-    fn current_theme(&self) -> putty_theme::Theme {
+    fn current_theme(&self) -> turtle_tty_theme::Theme {
         self.pane
             .as_ref()
             .and_then(|p| self.config.profiles.get(&p.profile))
@@ -1005,8 +1005,8 @@ impl App {
 
     fn update_window_title(&mut self) {
         let title = match self.pane.as_ref() {
-            Some(pane) => format!("{} — putty-rs", pane.label()),
-            None => "putty-rs".to_string(),
+            Some(pane) => format!("{} — Turtle TTY", pane.label()),
+            None => "Turtle TTY".to_string(),
         };
         let wide: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
         // SAFETY: our own window; wide is NUL-terminated.
@@ -1019,7 +1019,7 @@ impl App {
 
     /// The text covered by a selection, joining wrapped lines and spanning
     /// history. Pure on a `Screen`.
-    pub fn selection_text(screen: &putty_vt::Screen, sel: &Selection) -> String {
+    pub fn selection_text(screen: &turtle_tty_vt::Screen, sel: &Selection) -> String {
         if sel.is_empty() {
             return String::new();
         }
@@ -1201,9 +1201,9 @@ impl App {
         let modes = pane.terminal.modes();
         view.reverse_video = modes.reverse_video;
         view.cursor_shape = self.config.general.cursor.map(|shape| match shape {
-            putty_config::CursorShapeSetting::Bar => putty_vt::CursorShape::Bar,
-            putty_config::CursorShapeSetting::Block => putty_vt::CursorShape::Block,
-            putty_config::CursorShapeSetting::Underline => putty_vt::CursorShape::Underline,
+            turtle_tty_config::CursorShapeSetting::Bar => turtle_tty_vt::CursorShape::Bar,
+            turtle_tty_config::CursorShapeSetting::Block => turtle_tty_vt::CursorShape::Block,
+            turtle_tty_config::CursorShapeSetting::Underline => turtle_tty_vt::CursorShape::Underline,
         });
         view.show_cursor = modes.cursor_visible && !pane.terminal.screen().is_scrolled_back();
         view.cursor_blink_on = !self.config.general.cursor_blink
@@ -1231,7 +1231,7 @@ impl App {
         let hdc = ps.hdc;
         let r = ps.rcPaint;
         let client_w = self.client_width();
-        let src = putty_render::Rect::new(r.left, r.top, r.right, r.bottom);
+        let src = turtle_tty_render::Rect::new(r.left, r.top, r.right, r.bottom);
         let _ = self
             .renderer
             .backbuffer()
@@ -1258,7 +1258,7 @@ impl App {
         let (bg, fg, text) = match &pane.state {
             PaneState::Running => return,
             PaneState::Connecting { description } => (
-                putty_render::blend(pane.palette.foreground, pane.palette.background, 0.12),
+                turtle_tty_render::blend(pane.palette.foreground, pane.palette.background, 0.12),
                 pane.palette.foreground,
                 format!(
                     "{description}   按 {} 取消",
@@ -1266,7 +1266,7 @@ impl App {
                 ),
             ),
             PaneState::Exited { reason } => (
-                putty_render::blend(pane.palette.foreground, pane.palette.background, 0.12),
+                turtle_tty_render::blend(pane.palette.foreground, pane.palette.background, 0.12),
                 pane.palette.foreground,
                 format!(
                     "会话已结束  ·  {} 关闭窗口  ·  {} 隐藏    {reason}",
@@ -1309,7 +1309,7 @@ impl App {
         }
     }
 
-    fn ui_font(&mut self) -> Option<putty_render::Font> {
+    fn ui_font(&mut self) -> Option<turtle_tty_render::Font> {
         let id = self.ui_font_id?;
         Some(self.ui_cache.font(id).clone())
     }
@@ -1616,7 +1616,7 @@ impl App {
 
     // ---- mouse -----------------------------------------------------------
 
-    fn terminal_modes(&self) -> putty_vt::Modes {
+    fn terminal_modes(&self) -> turtle_tty_vt::Modes {
         self.pane
             .as_ref()
             .filter(|pane| pane.is_running())
@@ -1875,7 +1875,7 @@ impl App {
             start -= 1;
         }
         let space = cells[start as usize].ch.is_whitespace();
-        let same = |c: putty_model::Cell| {
+        let same = |c: turtle_tty_model::Cell| {
             if c.is_spacer() {
                 !space
             } else {
@@ -1947,12 +1947,12 @@ impl App {
         self.request_paint();
     }
     fn new_window(&mut self, profile: Option<&str>) {
-        if let Err(e) = putty_cli::link::start_gui_detached(profile) {
+        if let Err(e) = turtle_tty_cli::link::start_gui_detached(profile) {
             self.schedule(Action::Error(e.to_string()));
         }
     }
     fn on_r_up(&mut self, x: i32, y: i32) {
-        if self.config.general.right_click == putty_config::RightClick::Menu {
+        if self.config.general.right_click == turtle_tty_config::RightClick::Menu {
             self.schedule(Action::Menu(x, y));
         } else {
             self.paste();
@@ -2000,11 +2000,11 @@ impl App {
             }
             WheelTarget::ArrowKeys => {
                 let key = if notches > 0 {
-                    putty_vt::Key::Up
+                    turtle_tty_vt::Key::Up
                 } else {
-                    putty_vt::Key::Down
+                    turtle_tty_vt::Key::Down
                 };
-                let bytes = putty_vt::encode_key(
+                let bytes = turtle_tty_vt::encode_key(
                     key,
                     Mods::NONE,
                     modes.application_cursor_keys,
@@ -2380,7 +2380,7 @@ impl Window {
             item(7, "缩小字号", Shortcut::ZoomOut);
             item(8, "恢复字号", Shortcut::ZoomReset);
             add(menu, 0, "", win::MF_SEPARATOR);
-            item(1, "新建窗口", Shortcut::NewWindow);
+            item(1, "新建 Turtle TTY 窗口", Shortcut::NewWindow);
             if let Some(m) = sub("使用配置新建窗口") {
                 for (i, name) in profiles.iter().take(10000).enumerate() {
                     add(m, 100 + i, name, win::MF_STRING);
@@ -2538,12 +2538,12 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
 
 /// Maps an IPC `KeyStroke` to terminal bytes with the live modes.
 fn stroke_to_bytes(
-    stroke: &putty_ipc::KeyStroke,
+    stroke: &turtle_tty_ipc::KeyStroke,
     app_cursor_keys: bool,
     app_keypad: bool,
     linefeed_newline: bool,
 ) -> Option<Vec<u8>> {
-    use putty_vt::Key;
+    use turtle_tty_vt::Key;
     let mods = Mods {
         shift: stroke.shift,
         ctrl: stroke.ctrl,
@@ -2575,7 +2575,7 @@ fn stroke_to_bytes(
         other if other.chars().count() == 1 => Key::Char(other.chars().next()?),
         _ => return None,
     };
-    Some(putty_vt::encode_key(
+    Some(turtle_tty_vt::encode_key(
         key,
         mods,
         app_cursor_keys,
@@ -2587,9 +2587,9 @@ fn stroke_to_bytes(
 /// Probe used by `settings::resolve_look` on the GUI thread (GDI is
 /// thread-affine; this runs before/inside the GUI thread only).
 pub(crate) fn probe_font_family(family: &str) -> bool {
-    match putty_render::FontCache::new() {
+    match turtle_tty_render::FontCache::new() {
         Ok(mut cache) => cache
-            .try_get_id(family, 16, 400, false, putty_render::TextQuality::ClearType)
+            .try_get_id(family, 16, 400, false, turtle_tty_render::TextQuality::ClearType)
             .is_some(),
         Err(_) => false,
     }
@@ -2603,7 +2603,7 @@ fn ipc_handle(app: &mut App, req: Request) -> Result<Response, IpcError> {
             version: VERSION.to_string(),
             pid: std::process::id(),
         })),
-        Request::Sessions => Ok(Response::ok(&putty_ipc::SessionsResult {
+        Request::Sessions => Ok(Response::ok(&turtle_tty_ipc::SessionsResult {
             sessions: app.session_infos(),
         })),
         Request::Capture {
@@ -2676,7 +2676,7 @@ pub fn run_app(options: AppOptions, ready: Option<mpsc::Sender<isize>>) -> i32 {
             if options.show_window {
                 prompt::show_error(None, &message);
             } else {
-                eprintln!("putty-rs: {message}");
+                eprintln!("turtle-tty: {message}");
             }
             return 1;
         }
@@ -2685,13 +2685,13 @@ pub fn run_app(options: AppOptions, ready: Option<mpsc::Sender<isize>>) -> i32 {
         app: RefCell::new(app),
         modal: Cell::new(false),
     };
-    let hwnd = match App::create_window(&window, "putty-rs") {
+    let hwnd = match App::create_window(&window, "Turtle TTY") {
         Ok(hwnd) => hwnd,
         Err(message) => {
             if options.show_window {
                 prompt::show_error(None, &message);
             } else {
-                eprintln!("putty-rs: {message}");
+                eprintln!("turtle-tty: {message}");
             }
             return 1;
         }
@@ -2710,7 +2710,7 @@ mod tests {
     #[test]
     fn emoji_selection_and_ime_preserve_whole_clusters() {
         for text in ["👨‍👩‍👧‍👦", "🇨🇳", "👍🏽", "❤️", "🫪"] {
-            let mut t = putty_vt::Terminal::new(12, 3, 10);
+            let mut t = turtle_tty_vt::Terminal::new(12, 3, 10);
             let units: Vec<_> = text.encode_utf16().collect();
             let bytes = input::encode_char_input(&units, Mods::NONE, false);
             assert_eq!(bytes, text.as_bytes());
@@ -2727,7 +2727,7 @@ mod tests {
 
     #[test]
     fn selection_in_history_joins_wrapped_lines_and_preserves_marks() {
-        let mut t = putty_vt::Terminal::new(6, 2, 20);
+        let mut t = turtle_tty_vt::Terminal::new(6, 2, 20);
         let a = t.screen().line_id(0);
         t.feed(
             "a中文bc\u{301}d\r\nnext\r\nlast".as_bytes(),

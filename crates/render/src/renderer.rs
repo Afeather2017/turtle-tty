@@ -4,9 +4,9 @@
 use std::collections::HashMap;
 use std::io;
 
-use putty_model::{Attrs, Cell, Line, Underline};
-use putty_theme::Palette;
-use putty_vt::{CursorShape, Screen};
+use turtle_tty_model::{Attrs, Cell, Line, Underline};
+use turtle_tty_theme::Palette;
+use turtle_tty_vt::{CursorShape, Screen};
 
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{POINT, RECT};
@@ -38,7 +38,7 @@ pub struct ViewSettings {
     /// Draw the cursor at all (DECTCEM plus the app's own focus policy).
     pub show_cursor: bool,
     /// Optional user override, independent of the application’s DECSCUSR.
-    pub cursor_shape: Option<putty_vt::CursorShape>,
+    pub cursor_shape: Option<turtle_tty_vt::CursorShape>,
     /// Current phase of the cursor blink (toggles at the app's blink rate).
     pub cursor_blink_on: bool,
     /// The window has keyboard focus; an unfocused cursor is drawn dimmed.
@@ -244,7 +244,7 @@ enum Job {
     Curly(i32),
 }
 
-/// Paints a [`putty_vt::Screen`] into an off-screen DIB section, one frame at
+/// Paints a [`turtle_tty_vt::Screen`] into an off-screen DIB section, one frame at
 /// a time, tracking a dirty rectangle. Create one per terminal pane.
 ///
 /// Not `Send`: GDI DCs are thread-affine, so create, render and drop the
@@ -573,7 +573,7 @@ impl Renderer {
         self.paint_frame(screen, view, frame.scroll_delta)
     }
 
-    pub fn highlight_search(&mut self, hits: &[putty_vt::SearchHit], current: usize) {
+    pub fn highlight_search(&mut self, hits: &[turtle_tty_vt::SearchHit], current: usize) {
         self.highlights.clear();
         for (index, hit) in hits.iter().enumerate() {
             for span in &hit.spans {
@@ -785,7 +785,7 @@ impl Renderer {
             self.batch.enabled = can_batch;
             self.draw_extras(grid_x, y);
             for (col, tail) in line.extras() {
-                if col < cols && putty_vt::emoji_cell(line, col) {
+                if col < cols && turtle_tty_vt::emoji_cell(line, col) {
                     let cp = self.row_paint[col as usize];
                     if cp.text {
                         self.draw_cluster(cp, tail, grid_x + i32::from(col) * self.cell_w, y, cp.fg, cp.bg);
@@ -842,7 +842,7 @@ impl Renderer {
                 continue;
             }
             let base = self.row_paint[col]; // Copy
-            if !base.text || putty_vt::emoji_cell(line, col as u16) {
+            if !base.text || turtle_tty_vt::emoji_cell(line, col as u16) {
                 continue; // invisible or blink-off base: skip the mark too
             }
             for ch in text.chars() {
@@ -1348,7 +1348,7 @@ impl Renderer {
                 if cursor.focused {
                     self.surface.fill_rect(Rect::new(x, y, x + w, y + ch), cursor_rgb);
                     if cp.text {
-                        if let Some(tail) = line.extra(col as u16).filter(|_| putty_vt::emoji_cell(line, col as u16)) {
+                        if let Some(tail) = line.extra(col as u16).filter(|_| turtle_tty_vt::emoji_cell(line, col as u16)) {
                             self.draw_cluster(cp, tail, x, y, self.palette.cursor_text, cursor_rgb);
                         } else {
                             self.draw_cursor_text(cp, x, y, w);
@@ -1824,12 +1824,12 @@ mod tests {
                     let text:String = (0..32).map(|i| (32+(n*17+i)%95) as u8 as char).collect();
                     let num = format!("{n:08x}0123456789");
                     for (x,s,attrs) in [(0,&text,Attrs::EMPTY),(34,&num,Attrs::EMPTY),(54,&text,Attrs::BOLD)] {
-                        screen.put(n,x,s,putty_model::Color::rgb(191,232,255),putty_model::Color::rgb(31,41,51),attrs);
+                        screen.put(n,x,s,turtle_tty_model::Color::rgb(191,232,255),turtle_tty_model::Color::rgb(31,41,51),attrs);
                     }
                 }
                 for n in 0..24 {
                     let attrs = if n%2==0 {Attrs::UNDERLINE} else {Attrs::ITALIC};
-                    screen.put(n,86,"中é文xy",putty_model::Color::indexed(2),putty_model::Color::DEFAULT,attrs);
+                    screen.put(n,86,"中é文xy",turtle_tty_model::Color::indexed(2),turtle_tty_model::Color::DEFAULT,attrs);
                 }
                 let view = ViewSettings {show_cursor:false,..Default::default()};
                 for r in [&mut cached,&mut native] { r.render(&mut screen,&view).unwrap(); }

@@ -62,10 +62,10 @@ BEGIN
  BEGIN
   BLOCK "040904B0"
   BEGIN
-   VALUE "FileDescription", "putty-rs Windows Terminal\0"
+   VALUE "FileDescription", "Turtle TTY Windows Terminal\0"
    VALUE "FileVersion", "{ver}\0"
-   VALUE "OriginalFilename", "putty-rs.exe\0"
-   VALUE "ProductName", "putty-rs\0"
+   VALUE "OriginalFilename", "turtle-tty.exe\0"
+   VALUE "ProductName", "Turtle TTY\0"
    VALUE "ProductVersion", "{ver}\0"
   END
  END
@@ -86,7 +86,7 @@ END
         .status();
     match status {
         Ok(s) if s.success() => {
-            println!("cargo:rustc-link-arg-bin=putty-rs={}", resource.display())
+            println!("cargo:rustc-link-arg-bin=turtle-tty={}", resource.display())
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             println!("cargo:warning=Windows SDK rc.exe unavailable, skipping the executable icon")

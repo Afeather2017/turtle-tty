@@ -1,6 +1,6 @@
 //! Win32 input method support for the terminal's custom-drawn grid.
 
-use putty_vt::Screen;
+use turtle_tty_vt::Screen;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{DEFAULT_CHARSET, LOGFONTW};
 use windows::Win32::UI::Input::Ime::{
@@ -109,7 +109,7 @@ mod tests {
 
     #[test]
     fn candidate_excludes_the_rendered_cursor_cell() {
-        let mut terminal = putty_vt::Terminal::new(10, 3, 10);
+        let mut terminal = turtle_tty_vt::Terminal::new(10, 3, 10);
         terminal.feed("a\r\n中文".as_bytes(), &mut Vec::new());
         let origin = POINT { x: 6, y: 41 };
         assert_eq!(
@@ -136,10 +136,10 @@ mod tests {
 
     #[test]
     fn composition_stays_in_the_viewport_when_reading_history() {
-        let mut terminal = putty_vt::Terminal::new(10, 3, 10);
+        let mut terminal = turtle_tty_vt::Terminal::new(10, 3, 10);
         terminal.feed(b"1\r\n2\r\n3\r\n4\r\n5\x1b[2;1H", &mut Vec::new());
         let origin = POINT { x: 6, y: 41 };
-        let top = |t: &putty_vt::Terminal| cursor_rect(t.screen(), origin, (9, 20)).top;
+        let top = |t: &turtle_tty_vt::Terminal| cursor_rect(t.screen(), origin, (9, 20)).top;
         assert_eq!(top(&terminal), 61);
         terminal.screen_mut().scroll_lines(-1);
         assert_eq!(top(&terminal), 81);

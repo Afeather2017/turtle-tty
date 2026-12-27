@@ -4,7 +4,7 @@
 use std::path::Path;
 use std::time::Instant;
 
-use putty_transport::{
+use turtle_tty_transport::{
     current_username, encode_win32_input, find_on_path, win32_input_mode_supported, KeyEvent,
     CTRL_CAPS_LOCK, CTRL_LEFT_CTRL, CTRL_RIGHT_ALT, CTRL_SHIFT,
 };
@@ -119,7 +119,7 @@ fn find_on_path_resolves_and_rejects() {
     );
     assert!(cmd.is_absolute());
 
-    assert_eq!(find_on_path("no-such-binary-putty-rs"), None);
+    assert_eq!(find_on_path("no-such-binary-turtle-tty"), None);
     assert_eq!(find_on_path(""), None);
 
     // pwsh (PowerShell 7) may or may not be installed here; whatever the

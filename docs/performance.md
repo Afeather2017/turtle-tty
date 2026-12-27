@@ -17,7 +17,7 @@
 
 前两行分别连续重绘 100 帧。测试每帧使行记录失效，保留可复用的文本像素和字形。数字变化场景用来检查缓存内容失效时的表现。10 行更新和滚动各运行 200 帧。首帧为单次观测。补齐宽字符边界处理后，密集样例中的文本段由 3,623 段变为 3,387 段。未测试项标为 —。
 
-热缓存下的两组典型全屏样例达到 8 ms 目标。首次密集绘制、部分不断生成新文本的场景仍会超过 8 ms。上述数字不含 SSH 网络等待、显示器刷新、远程桌面编码和输入延迟，也未与原版 PuTTY 做相同工作负载的对照。
+热缓存下的两组典型全屏样例达到 8 ms 目标。首次密集绘制、部分不断生成新文本的场景仍会超过 8 ms。上述数字不含 SSH 网络等待、显示器刷新、远程桌面编码和输入延迟，也未与其他终端 做相同工作负载的对照。
 
 **终端解析吞吐**
 
@@ -38,11 +38,11 @@
 **在源码目录复测**
 
 ```powershell
-$env:PUTTY_RS_BENCH_PT = '12'
-cargo test --release -p putty-render --test render_tests -- --ignored --nocapture --test-threads=1
-$env:PUTTY_RS_BENCH_PT = '11'
-cargo test --release -p putty-render --test render_tests -- --ignored --nocapture --test-threads=1
-cargo test --release -p putty-vt --test bench -- --ignored --nocapture --test-threads=1
+$env:TURTLE_TTY_BENCH_PT = '12'
+cargo test --release -p turtle-tty-render --test render_tests -- --ignored --nocapture --test-threads=1
+$env:TURTLE_TTY_BENCH_PT = '11'
+cargo test --release -p turtle-tty-render --test render_tests -- --ignored --nocapture --test-threads=1
+cargo test --release -p turtle-tty-vt --test bench -- --ignored --nocapture --test-threads=1
 ```
 
 构建与计时分开运行，避免并行编译干扰。结果受字体、系统抗锯齿、后台进程和 CPU 频率影响。

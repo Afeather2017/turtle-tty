@@ -5,7 +5,7 @@
 //! to the general state machine in `parser.rs` for escapes, controls and
 //! non-ASCII text.
 
-use putty_model::{mark, Attrs, Cell, Color, Line, LineFlags, MAX_COLS};
+use turtle_tty_model::{mark, Attrs, Cell, Color, Line, LineFlags, MAX_COLS};
 use unicode_width::UnicodeWidthChar;
 
 use crate::charset::Charsets;
@@ -137,7 +137,7 @@ pub(crate) const OSC_MAX: usize = 64 * 1024;
 /// A synchronized-output frame ends by itself after this long.
 pub(crate) const SYNC_TIMEOUT_MS: u64 = 150;
 /// What `XTVERSION` reports.
-pub const VERSION_TEXT: &str = "putty-rs 0.1";
+pub const VERSION_TEXT: &str = "turtle-tty 0.1";
 
 /// The parameters of the sequence being parsed.
 ///
@@ -967,8 +967,7 @@ impl Terminal {
     /// Prints a run of ASCII characters (0x20..=0x7E).
     ///
     /// The bulk path: whole runs are filled with one slice write, and a wide
-    /// character straddling either end of the run is repaired afterwards —
-    /// the same two boundary repairs PuTTY's `check_boundary` makes. Nothing
+    /// character straddling either end of the run is repaired afterwards. Nothing
     /// inside the run can be left half-overwritten, because every cell in it
     /// becomes a pen cell.
     #[inline]

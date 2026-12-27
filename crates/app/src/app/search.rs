@@ -1,5 +1,5 @@
 use super::*;
-use putty_vt::SearchHit;
+use turtle_tty_vt::SearchHit;
 use windows::core::w;
 
 const EDIT: usize = 401;

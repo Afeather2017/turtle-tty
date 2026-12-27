@@ -31,7 +31,7 @@ pub const REQUEST_TIMEOUT: Duration = Duration::from_secs(10);
 /// round-trip and the server's 25 ms poll interval.
 const WAIT_SLACK: Duration = Duration::from_secs(3);
 
-/// A connection to a running putty-rs GUI. Methods never block longer than
+/// A connection to a running Turtle TTY GUI. Methods never block longer than
 /// their timeout (2 s to connect, at least 10 s per request).
 pub struct IpcClient {
     handle: HANDLE,
@@ -109,14 +109,14 @@ impl IpcClient {
                         || e.code() == HRESULT::from_win32(ERROR_PATH_NOT_FOUND.0) =>
                 {
                     return Err(IpcError::not_running(format!(
-                        "no putty-rs GUI is listening on {pipe_name}"
+                        "no Turtle TTY GUI is listening on {pipe_name}"
                     )));
                 }
                 Err(_) => {}
             }
             if Instant::now() >= deadline {
                 return Err(IpcError::not_running(format!(
-                    "the putty-rs GUI on {pipe_name} did not accept a connection within {} s",
+                    "the Turtle TTY GUI on {pipe_name} did not accept a connection within {} s",
                     CONNECT_TIMEOUT.as_secs()
                 )));
             }
@@ -228,7 +228,7 @@ impl IpcClient {
                     // Drain the now-completed I/O so the kernel state is clean.
                     let _ = self.overlap_result(&overlapped);
                     return Err(IpcError::timeout(format!(
-                        "{what} timed out; the putty-rs GUI is not answering"
+                        "{what} timed out; the Turtle TTY GUI is not answering"
                     )));
                 }
                 if wait != WAIT_OBJECT_0 {

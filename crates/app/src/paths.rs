@@ -1,5 +1,5 @@
 //! Where the app keeps its files. Production resolves through
-//! `putty_config` (which honours `PUTTY_RS_CONFIG_DIR`/`PUTTY_RS_STATE_DIR`);
+//! `turtle_tty_config` (which honours `TURTLE_TTY_CONFIG_DIR`/`TURTLE_TTY_STATE_DIR`);
 //! tests pass explicit paths so they never touch the user's real data.
 
 use std::path::PathBuf;
@@ -19,13 +19,13 @@ pub struct AppPaths {
 }
 
 impl AppPaths {
-    /// Production paths: whatever `putty_config` resolves, the default
+    /// Production paths: whatever `turtle_tty_config` resolves, the default
     /// per-window pipe and token file.
     pub fn production() -> AppPaths {
-        let config_dir = putty_config::config_dir();
-        let state_dir = putty_config::state_dir();
-        let themes_dir = putty_config::themes_dir();
-        let (pipe_name, token_path) = putty_ipc::window_endpoint(std::process::id()).unwrap_or_default();
+        let config_dir = turtle_tty_config::config_dir();
+        let state_dir = turtle_tty_config::state_dir();
+        let themes_dir = turtle_tty_config::themes_dir();
+        let (pipe_name, token_path) = turtle_tty_ipc::window_endpoint(std::process::id()).unwrap_or_default();
         AppPaths {
             config_dir,
             state_dir,

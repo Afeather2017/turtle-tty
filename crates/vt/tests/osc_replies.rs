@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use putty_vt::{Color, Event, Terminal};
+use turtle_tty_vt::{Color, Event, Terminal};
 
 #[test]
 fn titles_and_terminators() {
@@ -83,7 +83,7 @@ fn osc_palette_set_query_reset() {
     // Indexed slots report the palette's RGB.
     let t = &mut sized(10, 3);
     let reply = feed(t, b"\x1b]4;3;?\x1b\\");
-    let want = putty_vt::DEFAULT_PALETTE[3];
+    let want = turtle_tty_vt::DEFAULT_PALETTE[3];
     let (r, g, b) = want.as_rgb().unwrap();
     let hex = format!("\x1b]4;3;rgb:{r:02x}{r:02x}/{g:02x}{g:02x}/{b:02x}{b:02x}\x1b\\");
     assert_eq!(reply, hex.into_bytes());
@@ -94,7 +94,7 @@ fn osc_palette_set_query_reset() {
     assert_eq!(t.palette_color(6), Color::rgb(0, 0, 0xff));
     // 104 resets to the default palette (slot or all).
     feed(t, b"\x1b]104;5\x1b\\");
-    assert_eq!(t.palette_color(5), putty_vt::DEFAULT_PALETTE[5]);
+    assert_eq!(t.palette_color(5), turtle_tty_vt::DEFAULT_PALETTE[5]);
 }
 
 #[test]
@@ -144,7 +144,7 @@ fn osc_notifications_and_cwd() {
 
 #[test]
 fn osc_shell_marks() {
-    use putty_vt::{mark, LineFlags};
+    use turtle_tty_vt::{mark, LineFlags};
     let t = &mut sized(10, 3);
     feed(t, b"\x1b]133;A;k=c\x07prompt> ");
     assert_eq!(t.screen().live_line(0).mark(), mark::PROMPT);
@@ -241,8 +241,8 @@ fn decrqm_startup_queries_return_two_complete_csi_reports() {
 #[test]
 fn xtversion_reply() {
     let t = &mut sized(10, 3);
-    assert_eq!(feed(t, b"\x1b[>q"), b"\x1bP>|putty-rs 0.1\x1b\\".to_vec());
-    assert_eq!(feed(t, b"\x1b[>0q"), b"\x1bP>|putty-rs 0.1\x1b\\".to_vec());
+    assert_eq!(feed(t, b"\x1b[>q"), b"\x1bP>|turtle-tty 0.1\x1b\\".to_vec());
+    assert_eq!(feed(t, b"\x1b[>0q"), b"\x1bP>|turtle-tty 0.1\x1b\\".to_vec());
 }
 
 #[test]
@@ -272,7 +272,7 @@ fn window_ops() {
     assert_eq!(t.title(), "inner");
     feed(t, b"\x1b[23t");
     assert_eq!(t.title(), "outer");
-    use putty_vt::Event::Title;
+    use turtle_tty_vt::Event::Title;
     assert_events(
         t,
         &[
@@ -291,7 +291,7 @@ fn replies_split_across_feeds_are_ordered() {
     t.feed(b"\x1b[c", &mut out);
     t.feed(b"\x1b[6n", &mut out);
     t.feed(b"\x1b[>q", &mut out);
-    assert_eq!(out, b"\x1b[?62;22c\x1b[1;1R\x1bP>|putty-rs 0.1\x1b\\".to_vec());
+    assert_eq!(out, b"\x1b[?62;22c\x1b[1;1R\x1bP>|turtle-tty 0.1\x1b\\".to_vec());
 }
 
 #[test]

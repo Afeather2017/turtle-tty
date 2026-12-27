@@ -1,6 +1,6 @@
 //! Real Win32 message loop + IPC + ConPTY. Every wait is bounded.
-use putty_app::{run_app, AppOptions};
-use putty_ipc::{
+use turtle_tty::{run_app, AppOptions};
+use turtle_tty_ipc::{
     CaptureFormat, CaptureResult, IpcClient, Request, Response, SessionInfo, SessionsResult,
 };
 use std::{
@@ -22,10 +22,10 @@ impl Gui {
         Self::profile("local")
     }
     fn profile(name: &str) -> Self {
-        let id = putty_ipc::new_session_id();
-        let dir = std::env::temp_dir().join(format!("putty-gui-{id}"));
+        let id = turtle_tty_ipc::new_session_id();
+        let dir = std::env::temp_dir().join(format!("turtle-tty-gui-{id}"));
         fs::create_dir(&dir).unwrap();
-        let pipe = format!(r"\\.\pipe\putty-gui-test-{id}");
+        let pipe = format!(r"\\.\pipe\turtle-tty-gui-test-{id}");
         let config =
             r#"[general]
 window_cols = 88
@@ -45,7 +45,7 @@ command = "cmd.exe /d"
             config_dir: Some(dir.clone()),
             state_dir: Some(dir.clone()),
             pipe_name: Some(pipe.clone()),
-            show_window: std::env::var_os("PUTTY_RS_SHOTS").is_some(),
+            show_window: std::env::var_os("TURTLE_TTY_SHOTS").is_some(),
             ..AppOptions::default()
         };
         let (ready_tx, ready) = mpsc::channel();
@@ -98,11 +98,11 @@ command = "cmd.exe /d"
     }
 
     fn screenshot(&self, name: &str) {
-        if let Some(dir) = std::env::var_os("PUTTY_RS_SHOTS") {
+        if let Some(dir) = std::env::var_os("TURTLE_TTY_SHOTS") {
             let dir = PathBuf::from(dir);
             fs::create_dir_all(&dir).unwrap();
             std::thread::sleep(Duration::from_millis(200));
-            putty_app::png::capture_window_png(self.hwnd, &dir.join(name)).unwrap();
+            turtle_tty::png::capture_window_png(self.hwnd, &dir.join(name)).unwrap();
         }
     }
 
@@ -150,9 +150,9 @@ fn local_window_round_trip() {
     let gui = Gui::start();
     let ping = gui
         .request(Request::Ping)
-        .into_typed::<putty_ipc::PingResult>()
+        .into_typed::<turtle_tty_ipc::PingResult>()
         .unwrap();
-    assert_eq!(ping.version, putty_ipc::VERSION);
+    assert_eq!(ping.version, turtle_tty_ipc::VERSION);
     let bad = IpcClient::connect_to(&gui.pipe, &gui.dir.join("ipc-token"))
         .unwrap()
         .request(&Request::Close {
@@ -197,7 +197,7 @@ fn local_window_round_trip() {
         .into_typed()
         .unwrap();
     assert!(cap.text.unwrap().contains("smoke-你好"));
-    if std::env::var_os("PUTTY_RS_SHOTS").is_some() {
+    if std::env::var_os("TURTLE_TTY_SHOTS").is_some() {
         gui.send(first, "prompt $E[36m$P$E[0m$G ");
         gui.send(first, "echo 中文输入和颜色测试");
         gui.wait(first, "(?m)^中文输入和颜色测试\\s*$");
