@@ -765,6 +765,9 @@ impl App {
         match Config::load_from(&self.paths.config_file()) {
             Ok(loaded) => {
                 self.config = loaded.config;
+                if let Some(pane) = &mut self.pane {
+                    pane.configure_images(self.config.general.images);
+                }
                 self.theme_override = None;
                 self.library = ThemeLibrary::load(&self.paths.themes_dir);
                 self.reapply_look();
@@ -847,6 +850,7 @@ impl App {
                 return;
             };
             match event {
+                Event::Image { id, bytes } => pane.decode_image(id, bytes, &self.inbox),
                 Event::Title(value) => title = Some(value),
                 Event::IconTitle(_) => {}
                 Event::Bell => match self.config.general.bell {
@@ -936,6 +940,12 @@ impl App {
     fn handle_events(&mut self) {
         for event in self.inbox.drain() {
             match event {
+                SessionEvent::Image { pane: id, id: image, data } => {
+                    if let Some(pane) = self.pane.as_mut().filter(|p| p.id == id) {
+                        pane.terminal.screen_mut().complete_image(image, data);
+                        self.request_paint();
+                    }
+                }
                 SessionEvent::Connected { pane: id, session } => {
                     let Some(pane) = self.pane.as_mut().filter(|p| p.id == id) else {
                         if let Ok(mut session) = session {
@@ -948,6 +958,7 @@ impl App {
                             if let Err(reason) = pane::attach_session(pane, session, &self.inbox) {
                                 pane.state = PaneState::Exited { reason };
                             }
+                            pane.configure_images(self.config.general.images);
                             if let Some(control) = &mut pane.control {
                                 let _ = control.resize(
                                     pane.terminal.screen().cols(),

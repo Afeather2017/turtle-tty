@@ -14,6 +14,7 @@ name = "putty-rs"
 path = "src/main.rs"
 
 [dependencies]
+putty-image.workspace = true
 putty-model = { workspace = true }
 putty-vt = { workspace = true }
 putty-theme = { workspace = true }

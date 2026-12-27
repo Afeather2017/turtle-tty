@@ -139,6 +139,7 @@ impl OutputPipe {
 
 /// Session-level events from the per-pane threads.
 pub enum SessionEvent {
+    Image { pane:u32, id:u64, data:Option<putty_image::ImageData> },
     /// The local startup worker finished.
     Connected {
         pane: u32,

@@ -34,6 +34,7 @@ mod atlas;
 mod contrast;
 mod font;
 mod renderer;
+mod images;
 mod surface;
 
 pub use font::{draw_text_simple, Font, FontCache, TextQuality};

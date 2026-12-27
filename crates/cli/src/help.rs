@@ -35,6 +35,7 @@ Headless (no GUI needed):
       [--json] [--cells] [--settle MS]
       [--no-enter]
                              open, drive, capture and close a session
+  img PATH [--width N]        Emit inline PNG/JPEG (width in cells)
   bench parse                 VT parser throughput
 
   help [command]              this text, or help for one command
@@ -83,6 +84,7 @@ pub fn print_topic(out: &mut dyn Write, topic: &str) {
         "run" => {
             "usage: putty-rs run <profile> [--command CMD] [--send TEXT] [--keys K]\n        [--wait REGEX] [--timeout SECS] [--cols C --rows R] [--scrollback N]\n        [--last-command] [--json] [--cells] [--settle MS]\n        [--no-enter]\n\nOpens a local or command profile without a GUI, sends input,\nwaits for a regex (or --settle milliseconds), prints the capture and\ncloses.\n\n  --command CMD    types CMD and presses Enter\n  --send TEXT      types TEXT and presses Enter (the same; use either)\n  --no-enter       do not press Enter after --command/--send (e.g. to\n                   answer a password prompt in a separate run step)\n  --keys K         comma-separated key strokes (no automatic Enter)\n  --wait REGEX     poll until REGEX matches the OUTPUT — the echoed input\n                   line(s) are excluded, so `--send \"echo hello\" --wait hello`\n                   waits for the printed hello, not the typed command\n  --json           print a compact {session, cols, rows, cursor, exit, text}\n                   document instead of the raw capture text\n  --cells          print the full per-cell grid JSON (overrides --json)"
         }
+        "img" => "usage: putty-rs img PATH [--width N]",
         "bench" => "usage: putty-rs bench parse\n\nFeeds generated streams through the VT emulator and prints MB/s.",
         _ => USAGE,
     };

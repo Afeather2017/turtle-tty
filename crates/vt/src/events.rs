@@ -127,6 +127,8 @@ impl Modes {
 #[derive(Clone, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum Event {
+    /// Decode off-thread, then call Screen::complete_image with the same id.
+    Image { id: u64, bytes: Vec<u8> },
     /// OSC 0/2: the window title.
     Title(String),
     /// OSC 0/1: the icon (task bar) title.

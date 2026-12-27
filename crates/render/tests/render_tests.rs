@@ -1142,3 +1142,24 @@ fn changing_coloured_digits_and_punctuation_match_native_pixels() {
         }
     }
 }
+
+#[test]
+fn async_image_invalidates_a_blank_row_and_erase_restores_it() {
+    let mut r = make_renderer(&[], 11.0, (0, 0));
+    let (cw,ch) = r.cell_size();
+    r.resize_pixels(cw*10,ch*5);
+    let mut t = putty_vt::Terminal::new(10,5,0);
+    t.set_cell_pixel_size(cw as u16,ch as u16);
+    t.set_images_enabled(true);
+    t.feed(b"\x1b]1337;File=inline=1;width=4:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC\x07", &mut vec![]);
+    let putty_vt::Event::Image { id, bytes } = t.drain_events().pop().unwrap() else { panic!() };
+    r.render(t.screen_mut(), &view()).unwrap();
+    assert_eq!(px(r.backbuffer(),0,0),0x101020);
+    t.screen_mut().complete_image(id,Some(putty_image::decode(&bytes).unwrap()));
+    assert!(r.render(t.screen_mut(), &view()).unwrap().is_some());
+    assert_eq!(px(r.backbuffer(),0,0),0xff0000);
+    assert!(r.render(t.screen_mut(), &view()).unwrap().is_none());
+    t.feed(b"\x1b[2J", &mut vec![]);
+    assert!(r.render(t.screen_mut(), &view()).unwrap().is_some());
+    assert_eq!(px(r.backbuffer(),0,0),0x101020);
+}

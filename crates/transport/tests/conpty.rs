@@ -590,3 +590,22 @@ fn legacy_resize_probe() {
         s.control.terminate();
     });
 }
+
+#[test]
+fn bundled_passthrough_sixel_and_osc1337() {
+    bounded("bundled image passthrough", || {
+        let sample = concat!(
+            "ZSX\x1bP0;1;0q\"1;1;3;6#0;2;100;0;0#0!3~\x1b\\ZsX",
+            "ZBX\x1b]1337;File=inline=1:YWJj\x07ZbX",
+            "ZTX\x1b]1337;File=inline=1;width=8:YQ==\x1b\\ZtXEND"
+        );
+        let script = format!("import sys; sys.stdout.buffer.write(bytes.fromhex('{}'))",
+            sample.bytes().map(|b| format!("{b:02x}")).collect::<String>());
+        let mut session = ConPty::spawn(&spec("python.exe", &["-c", &script])).unwrap();
+        assert!(session.control.bundled_conpty(), "bundled runtime required");
+        let output = read_until(&mut session.reader, "ZtXEND", Instant::now() + READ_DEADLINE);
+        let start = output.find("ZSX").expect("missing start marker");
+        let end = output.find("ZtXEND").unwrap() + "ZtXEND".len();
+        assert_eq!(&output.as_bytes()[start..end], sample.as_bytes());
+    });
+}

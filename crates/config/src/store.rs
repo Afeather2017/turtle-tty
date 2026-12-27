@@ -380,7 +380,7 @@ enum ValueKind {
 
 fn value_kind(key: &str) -> Result<ValueKind, ConfigError> {
     let kind = match key {
-        "copy_on_select" | "allow_clipboard_read" | "cursor_blink" | "scroll_on_keystroke" | "scroll_on_output"
+        "copy_on_select" | "images" | "allow_clipboard_read" | "cursor_blink" | "scroll_on_keystroke" | "scroll_on_output"
         | "alt_screen_scroll" | "win32_input_mode" => ValueKind::Bool,
         "pad_x" | "pad_y" | "scrollback_lines" | "mouse_wheel_lines" | "window_cols"
         | "window_rows" => ValueKind::Int,

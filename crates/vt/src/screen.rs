@@ -19,17 +19,19 @@ static EMPTY: Line = Line::new(0);
 pub(crate) struct Slot {
     pub line: Line,
     pub id: u64,
+    /// Placement id and vertical offset in cells. Pixel ownership stays on Screen.
+    pub strips: Vec<(u64,u16)>,
 }
 
 impl Slot {
     /// A blank, sparse line of `len` cells.
     pub fn blank(len: u16, id: u64) -> Slot {
-        Slot { line: Line::new(len), id }
+        Slot { line: Line::new(len), id, strips: Vec::new() }
     }
 
     /// A value to leave behind while a row is being moved.
     pub(crate) fn vacant() -> Slot {
-        Slot { line: Line::new(0), id: 0 }
+        Slot { line: Line::new(0), id: 0, strips: Vec::new() }
     }
 
     /// Makes the row a blank line of `len` cells with id `id`, reusing the cell
@@ -109,6 +111,7 @@ pub struct Screen {
     pub(crate) history: VecDeque<Slot>,
     pub(crate) history_cap: usize,
     pub(crate) next_id: u64,
+    pub(crate) images: std::collections::BTreeMap<u64,crate::ImagePlacement>,
     /// The cursor of the active buffer.
     pub(crate) cursor: Cursor,
     /// The cursor of the inactive buffer.
@@ -138,6 +141,7 @@ impl Screen {
             history: VecDeque::new(),
             history_cap: history_lines,
             next_id: rows as u64,
+            images: Default::default(),
             cursor: Cursor::default(),
             inactive_cursor: Cursor::default(),
             selection: None,
@@ -197,13 +201,16 @@ impl Screen {
     pub fn set_history_lines(&mut self, history_lines: usize) {
         self.history_cap = history_lines;
         while self.history.len() > history_lines {
-            self.history.pop_front();
+            self.history.pop_front().unwrap().drop_images(&mut self.images);
         }
         self.clamp_scroll_offset();
     }
 
     /// Empties the scrollback (`CSI 3 J`).
     pub fn clear_history(&mut self) {
+        if !self.images.is_empty() {
+            for slot in &mut self.history { slot.drop_images(&mut self.images); }
+        }
         self.history.clear();
         self.scroll_offset = 0;
     }
@@ -400,9 +407,19 @@ impl Screen {
         // The flag belongs to the active buffer's cursor. The primary screen
         // is re-wrapped with its own cursor, so it only applies when the
         // primary screen is the active one.
+        for slot in self.lines.iter_mut().chain(&mut self.history).chain(&mut self.inactive) {
+            slot.strips.retain(|(id,_)|self.images.contains_key(id));
+        }
         let mut primary_pending = !self.alternate && *pending;
         self.resize_primary(cols, rows, &mut primary_pending);
         self.resize_alternate(cols, rows);
+        if !self.images.is_empty() {
+            let mut surviving = std::collections::HashMap::new();
+            for slot in self.history.iter().chain(&self.lines).chain(&self.inactive) {
+                for &(id,_) in &slot.strips { *surviving.entry(id).or_insert(0u16) += 1; }
+            }
+            self.images.retain(|id,img| surviving.get(id) == Some(&img.rows));
+        }
         self.cols = cols;
         self.rows = rows;
         self.clamp_scroll_offset();
@@ -498,7 +515,9 @@ impl Screen {
 
     /// Erases every row of both buffers and the scrollback, keeping line ids.
     pub(crate) fn clear_everything(&mut self) {
+        self.images.clear();
         for slot in self.lines.iter_mut().chain(self.inactive.iter_mut()) {
+            slot.strips.clear();
             slot.line.set_flags(LineFlags::EMPTY);
             slot.line.set_mark(mark::NONE);
             slot.line.erase_all(Cell::BLANK);
@@ -531,11 +550,13 @@ impl Screen {
             }
             c += width;
         }
+        self.touch_images(row,col..c);
         c - col
     }
 
     /// Clears `row` and writes `text` at its first column.
     pub fn put_line(&mut self, row: u16, text: &str, fg: Color, bg: Color, attrs: Attrs) -> u16 {
+        self.touch_images(row,0..u16::MAX);
         if let Some(line) = self.live_line_mut(row) {
             line.erase_all(Cell::BLANK);
         }

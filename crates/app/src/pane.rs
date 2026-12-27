@@ -32,6 +32,7 @@ pub struct Pane {
     pub banner_hidden: bool,
     /// Buffer keystrokes until the child is ready.
     pending_input: Vec<u8>,
+    decoder: Option<std::sync::mpsc::SyncSender<(u64, Vec<u8>)>>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +46,38 @@ pub enum PaneState {
 }
 
 impl Pane {
+    pub fn configure_images(&mut self, requested: bool) {
+        let bundled = self.control.as_ref().is_some_and(|c| c.bundled_conpty());
+        if requested && !bundled && self.control.is_some() {
+            // SAFETY: static nul-terminated string.
+            unsafe {
+                windows::Win32::System::Diagnostics::Debug::OutputDebugStringW(
+                    windows::core::w!("putty-rs: images disabled, system ConPTY may rewrite OSC 1337\n")
+                );
+            }
+        }
+        self.terminal.set_images_enabled(requested && bundled);
+    }
+
+    /// One lazy worker per pane. Never wait for codec work on the window thread.
+    pub fn decode_image(&mut self, id: u64, bytes: Vec<u8>, inbox: &Arc<Inbox>) {
+        let pane = self.id;
+        let sender = self.decoder.get_or_insert_with(|| {
+            let (tx,rx) = std::sync::mpsc::sync_channel::<(u64,Vec<u8>)>(2);
+            let inbox = Arc::clone(inbox);
+            let _ = std::thread::Builder::new().name("putty-image".into()).spawn(move || {
+                for (id, bytes) in rx {
+                    let data = putty_image::decode(&bytes).ok();
+                    inbox.push(SessionEvent::Image { pane, id, data });
+                }
+            });
+            tx
+        });
+        if sender.try_send((id,bytes)).is_err() {
+            self.terminal.screen_mut().complete_image(id,None);
+        }
+    }
+
     /// Display title: the OSC title, else the profile name.
     pub fn display_title(&self) -> String {
         let own = self.title.trim();
@@ -182,6 +215,7 @@ pub fn new_pane(
             description: "正在启动本地终端 …".into(),
         },
         pending_input: Vec::new(),
+        decoder: None,
         banner_hidden: false,
     }
 }

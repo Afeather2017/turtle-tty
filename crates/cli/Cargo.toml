@@ -6,6 +6,7 @@ publish.workspace = true
 description = "Command-line interface of putty-rs (also usable by AI agents)"
 
 [dependencies]
+putty-image.workspace = true
 putty-model = { workspace = true }
 putty-vt = { workspace = true }
 putty-theme = { workspace = true }

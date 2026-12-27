@@ -44,7 +44,7 @@ pub(crate) fn reflow(
             j += 1;
         }
         let cur = cursor.filter(|(r, _, _)| *r >= i && *r <= j);
-        let sized = src[i..=j].iter().any(|s| s.line.flags().intersects(SIZED));
+        let sized = src[i..=j].iter().any(|s| !s.strips.is_empty() || s.line.flags().intersects(SIZED));
         if new_cols == old_cols || sized || (j == i && new_cols > old_cols) {
             ctx.keep(&mut src[i..=j], i, cur, &mut result);
         } else {
@@ -87,6 +87,8 @@ impl Ctx<'_> {
                     // pending wrap at the old last column either becomes a
                     // plain position past the text (wider line) or stays
                     // pending at the new last column (narrower or equal).
+                    // Earlier logical lines may have gained or lost rows.
+                    let r = self.out.len();
                     *result = Some(if pending {
                         if oc < nc {
                             (r, oc, false)
@@ -247,7 +249,7 @@ impl Ctx<'_> {
             line.set_flags(flags);
             line.set_mark(if t < count { src[t].line.mark() } else { mark::NONE });
             let id = if t < count { src[t].id } else { self.fresh() };
-            self.out.push(Slot { line, id });
+            self.out.push(Slot { line, id, strips: Vec::new() });
         }
         if let Some((r, col, pending)) = cur_result {
             *result = Some((first_out + r, col, pending));
@@ -290,7 +292,7 @@ mod tests {
             }
         }
         line.set_wrapped(wrapped);
-        Slot { line, id }
+        Slot { line, id, strips: Vec::new() }
     }
 
     fn texts(rows: &[Slot]) -> Vec<String> {
@@ -384,7 +386,7 @@ mod tests {
         line.push_extra(2, "\u{301}");
         line.write(9, Cell::plain('z'));
         line.push_extra(9, "\u{300}");
-        let mut rows = vec![Slot { line, id: 1 }];
+        let mut rows = vec![Slot { line, id: 1, strips: Vec::new() }];
         reflow(&mut rows, 10, 4, None, &mut 5);
         assert_eq!(texts(&rows), ["  e\u{301}", "", " z\u{300}"]);
     }

@@ -1,0 +1,9 @@
+[package]
+name = "putty-image"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+rust-version = "1.88"
+
+[dependencies]
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }

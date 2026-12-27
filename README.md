@@ -35,6 +35,33 @@
 
 右键选择“搜索”或按 Ctrl+Shift+F 可在当前窗口的历史和屏幕中查找。默认按文本搜索并忽略大小写，可切换为区分大小写或正则表达式。软换行视作同一行。搜索栏内 Enter 和 Shift+Enter 循环跳到下一个和上一个命中，Esc 关闭并清除高亮。正则忽略零长度命中。
 
+**静态图片预览**
+
+在配置文件的 `[general]` 段添加 `images = true` 并重新加载。默认关闭。仅当本次会话实际使用随包 ConPTY 时才会接收图片。系统 ConPTY 可能改写控制序列，回退时程序会忽略图片请求，并通过 `OutputDebugStringW` 记录原因。
+
+```powershell
+.\putty-rs.exe img .\photo.jpg --width 64 2>&1 | Out-Host
+.\putty-rs.exe img .\logo.png 2>&1 | Out-Host
+```
+
+`img` 向标准输出写一条 OSC 1337 序列。PowerShell 中使用上面的管道可等待 GUI 子系统程序退出并显示错误。脚本转发原始字节时请单独保留标准错误。`--width` 以单元格为单位，可设 1 到 1024。不指定时按原始像素宽度折算为整列，最多使用光标右侧的可用宽度。图片按比例占用若干行，之后缩窄窗口只裁剪。光标停在最后一行的图后，在右边界时下个可打印字符换行。
+
+远端只需向终端写 `OSC 1337;File=inline=1;width=64:BASE64`，以 BEL 或 ST 结束。下面的 Bash 函数用 ImageMagick 和 GNU base64 生成缩略图，在远端执行 `imgthumb $HOME/wallpaper.jpg` 即可。
+
+```bash
+imgthumb() {
+    printf '\033]1337;File=inline=1:'
+    magick "$1" -thumbnail 640x400 jpeg:- | base64 -w0
+    printf '\007\n'
+}
+```
+
+仅支持静态 PNG 和 JPEG。单文件最多 8 MiB，Base64 载荷最多 12 MiB，单边最多 4096 像素，总计最多 800 万像素，解码像素缓冲区最多 32 MiB。`img` 拒绝超限文件并返回非零状态。接收端忽略超限数据，异步解码失败可能留下空行。每个窗口最多保留 256 张、合计 128 MiB 的图片像素预算，达到上限时先移除最早的图片。集中发送过快时，解码队列满会丢弃新图。
+
+图片跟随所在行滚入历史，覆盖或擦除任一相交单元格会移除整张图片。ED2 清除与当前屏幕相交的图片，ED3 还清除历史。复制、搜索和文本捕获只处理文字。备用屏有自己的图片位置。
+
+在 Windows 上实测 Codex CLI 0.180.0，`view_image` 的工具记录只显示文件名或路径。将 `TERM_PROGRAM` 设为 `iTerm.app` 也未让这条记录出图。可在 putty-rs 的 PowerShell 中直接对该路径执行上面的 `img` 命令。程序不会代替用户设置 `TERM_PROGRAM`。
+
 **在 Vim 中使用鼠标**
 
 - 在 Vim 中执行 `:set mouse=a`，即可点击定位、拖动选择。要长期启用，在 `~/.vimrc` 加入 `set mouse=a`。
@@ -84,7 +111,7 @@ $session = $opened.result.session.id
 
 [实测记录](docs/performance.md) 给出了兆芯 KX-U6780A 的冷启动绘制、缓存后重绘和中文解析数据。需要排查解析速度时可运行 `bench parse`。这个命令不测窗口绘制。
 
-从源码构建需要 Rust 的 `x86_64-pc-windows-msvc` 工具链、MSVC 和 Windows SDK。请从包含 Cargo.toml 的源码根目录执行。
+图片解码依赖 image 0.25.10，最低需要 Rust 1.88。请使用 Rust 的 `x86_64-pc-windows-msvc` 工具链、MSVC 和 Windows SDK。请从包含 Cargo.toml 的源码根目录执行。
 
 ```powershell
 cargo build --release --locked -p putty-app

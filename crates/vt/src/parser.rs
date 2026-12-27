@@ -17,6 +17,28 @@ impl Terminal {
 
     /// Feeds one decoded scalar value to the parser.
     pub(crate) fn process_char(&mut self, c: u32) {
+        if self.state == State::ImageEscape {
+            if c == u32::from(b'\\') {
+                self.finish_image();
+                return;
+            }
+            // ESC was not ST. Cancel the image and parse this as a new escape.
+            self.image = None;
+            self.clear_seq();
+            self.state = State::Escape;
+        } else if self.state == State::Image {
+            match c {
+                0x07 | 0x9c => { self.finish_image(); return; }
+                0x1b => { self.state = State::ImageEscape; return; }
+                0x18 | 0x1a | 0x90 | 0x98 | 0x9b | 0x9d..=0x9f => self.image = None,
+                _ => {
+                    if self.image.as_mut().is_some_and(|image| !image.push(c)) {
+                        self.image = None; // discard through the terminator
+                    }
+                    return;
+                }
+            }
+        }
         // Transitions that apply in every state.
         match c {
             0x1B => {
@@ -167,6 +189,7 @@ impl Terminal {
                 _ if control => self.control(c as u8),
                 _ => {}
             },
+            State::Image | State::ImageEscape => unreachable!(),
             State::OscString => match c {
                 // BEL ends an OSC string too (xterm).
                 0x07 => {
@@ -212,6 +235,10 @@ impl Terminal {
     }
 
     pub(crate) fn osc_put(&mut self, c: u32) {
+        if c == u32::from(b':') && self.osc.starts_with(b"1337;File=") {
+            self.start_image();
+            return;
+        }
         if self.osc.len() + 4 > OSC_MAX {
             self.osc_truncated = true;
             return;

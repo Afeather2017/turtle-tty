@@ -4,7 +4,7 @@
 const PAD: u8 = 0xFF;
 
 #[inline]
-fn value(b: u8) -> u8 {
+pub(crate) fn value(b: u8) -> u8 {
     match b {
         b'A'..=b'Z' => b - b'A',
         b'a'..=b'z' => b - b'a' + 26,

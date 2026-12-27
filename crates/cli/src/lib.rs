@@ -31,6 +31,7 @@
 
 pub mod args;
 pub mod bench_cmd;
+mod img;
 pub mod config_cmd;
 pub mod control;
 pub mod help;
@@ -92,6 +93,7 @@ pub const SUBCOMMANDS: &[&str] = &[
     "config",
     "run",
     "bench",
+    "img",
     "help",
     "--help",
     "-h",
@@ -136,6 +138,7 @@ pub fn run_with(link: &mut dyn IpcLink, args: &[OsString], out: &mut dyn Write, 
         "profile" => profile_cmd::run_with_link(link, &parsed, out, err),
         "config" => config_cmd::run_with_link(link, &parsed, out, err),
         "run" => run_cmd::run(&parsed, out, err),
+        "img" => img::emit(&parsed, out).map_or_else(|e| e.report(err), |_| exit::OK),
         "bench" => bench_cmd::run(&parsed, out, err),
         other => {
             let _ = writeln!(err, "unknown command {other:?} — see `putty-rs help`");

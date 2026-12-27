@@ -8,6 +8,7 @@ edition = "2021"
 publish = false
 
 [workspace.dependencies]
+putty-image = { path = "crates/image" }
 putty-model = { path = "crates/model" }
 putty-vt = { path = "crates/vt" }
 putty-theme = { path = "crates/theme" }

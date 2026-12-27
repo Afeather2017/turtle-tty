@@ -637,6 +637,10 @@ struct ConPtyControl {
 }
 
 impl Control for ConPtyControl {
+    fn bundled_conpty(&self) -> bool {
+        lock_ok(self.child.pc.lock()).as_ref().is_some_and(|pc| matches!(pc.provider, Provider::Bundled(_)))
+    }
+
     fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()> {
         if cols == 0 || rows == 0 {
             return Err(io::Error::new(

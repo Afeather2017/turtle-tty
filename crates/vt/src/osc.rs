@@ -64,7 +64,7 @@ impl Terminal {
             // 112: reset cursor colour — consumed.
             112 => {}
             133 => self.osc_shell_mark(rest),
-            // iTerm2 proprietary protocol: consumed silently.
+            // File payloads switch states at the colon. Ignore other extensions.
             1337 => {}
             // VS Code shell integration: consumed silently.
             633 => {}

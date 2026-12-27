@@ -117,6 +117,7 @@ impl Default for RenderOptions {
 struct RowStamp {
     /// Hash of the row's cells (`Cell::to_bits`) and line flags.
     content: u64,
+    images: u64,
     /// Selected column range on this row (end clamped to the grid width).
     sel: Option<(u16, u16)>,
     /// Cursor mix (0 = no cursor painted on this row).
@@ -725,7 +726,11 @@ impl Renderer {
     ) -> io::Result<Option<Rect>> {
         let line = screen.visible_line(row);
         let (hash, has_blink) = row_signature(line, cols);
+        let images = screen.image_strips(row).fold(0, |h, (p, offset)| {
+            hash_word(hash_word(h, p.id), (u64::from(offset) << 1) | u64::from(p.data.is_some()))
+        });
         let stamp = RowStamp {
+            images,
             content: hash,
             sel: sel_range,
             cursor: cursor_stamp,
@@ -742,7 +747,7 @@ impl Renderer {
         let row_rect = Rect::new(grid_x, y, grid_x + cols as i32 * self.cell_w, y + self.cell_h);
 
         let id = screen.line_id(row);
-        let blank = !self.highlights.contains_key(&id) && sel_range.is_none() && !line.has_extras() && line.is_blank();
+        let blank = images == 0 && !self.highlights.contains_key(&id) && sel_range.is_none() && !line.has_extras() && line.is_blank();
         if !blank || cursor_here.is_some() {
             self.analyze_row(line, cols, sel_range, view, id);
         }
@@ -754,7 +759,29 @@ impl Renderer {
         } else {
             let can_batch = self.batch.enabled;
             self.batch.enabled &= cursor_here.is_none() && self.row_extras.is_empty() && !line.has_extras();
-            self.paint_row_content(grid_x, y, cols);
+            if images != 0 {
+                for i in 0..cols as usize {
+                    let x = grid_x + i as i32 * self.cell_w;
+                    self.surface.fill_rect(Rect::new(x, y, x+self.cell_w, y+self.cell_h), self.row_paint[i].bg);
+                }
+                for (p, offset) in screen.image_strips(row) {
+                    if let Some(data) = &p.data {
+                        self.surface.image_strip(data, grid_x + i32::from(p.col)*self.cell_w, y,
+                            i32::from(p.cols)*self.cell_w, i32::from(offset)*self.cell_h,
+                            self.cell_h, grid_x + i32::from(cols)*self.cell_w);
+                    }
+                }
+                // Selected and highlighted cells use their resolved opaque
+                // colours, with the same text contrast as ordinary rows.
+                for i in 0..cols {
+                    if sel_range.is_some_and(|(a,b)| (a..b).contains(&i))
+                        || self.highlights.get(&id).is_some_and(|h| h.iter().any(|(r,_)| r.contains(&i))) {
+                        let x = grid_x + i32::from(i)*self.cell_w;
+                        self.surface.fill_rect(Rect::new(x,y,x+self.cell_w,y+self.cell_h), self.row_paint[i as usize].bg);
+                    }
+                }
+            }
+            self.paint_row_content(grid_x, y, cols, images != 0);
             self.batch.enabled = can_batch;
             self.draw_extras(grid_x, y);
             for (col, tail) in line.extras() {
@@ -885,7 +912,7 @@ impl Renderer {
     }
 
     /// Builds and draws the `ExtTextOutW` runs for the prepared row.
-    fn paint_row_content(&mut self, grid_x: i32, y: i32, cols: u16) {
+    fn paint_row_content(&mut self, grid_x: i32, y: i32, cols: u16, transparent: bool) {
         let cw = self.cell_w;
         self.text_buf.clear();
         self.dx_buf.clear();
@@ -919,7 +946,7 @@ impl Renderer {
                 Some(r) if r.key == key => r.x1 += advance,
                 _ => {
                     if let Some(done) = run.take() {
-                        self.flush_run(&done, y);
+                        self.flush_run(&done, y, transparent);
                     }
                     run = Some(Run {
                         key,
@@ -941,7 +968,7 @@ impl Renderer {
             }
         }
         if let Some(done) = run.take() {
-            self.flush_run(&done, y);
+            self.flush_run(&done, y, transparent);
         }
     }
 
@@ -970,7 +997,7 @@ impl Renderer {
 
     /// Draws one run: opaque background rectangle, glyphs with per-cell
     /// advances, then the decoration lines.
-    fn flush_run(&mut self, run: &Run, y: i32) {
+    fn flush_run(&mut self, run: &Run, y: i32, transparent: bool) {
         let rect = RECT {
             left: run.x0,
             top: y,
@@ -985,7 +1012,7 @@ impl Renderer {
         // A common glyph sequence must also occupy the same cell width.
         // Keep long runs on the native path. Thick pens and curls can
         // overhang the rectangle and are rendered directly.
-        let cacheable = self.use_cache && units > 0 && units <= 40 && w * h <= 8192
+        let cacheable = !transparent && self.use_cache && units > 0 && units <= 40 && w * h <= 8192
             && run.x1 <= self.surface.width() && y + self.cell_h <= self.surface.height()
             && (run.key.underline.is_none() || (h < 24 && h >= 12 && run.key.underline == Some(Underline::Single)))
             && !run.key.strike && !run.key.overline;
@@ -1026,6 +1053,10 @@ impl Renderer {
                 return;
             }
         }
+        if units == 0 && transparent {
+            self.draw_decorations(run, y);
+            return;
+        }
         if units == 0 {
             self.surface.fill_rect(
                 Rect::new(run.x0, y, run.x1, y + self.cell_h),
@@ -1051,7 +1082,7 @@ impl Renderer {
                     self.surface.hdc(),
                     run.x0,
                     y + self.y_off,
-                    ETO_OPTIONS(ETO_OPAQUE.0 | ETO_CLIPPED.0),
+                    if transparent { ETO_CLIPPED } else { ETO_OPTIONS(ETO_OPAQUE.0 | ETO_CLIPPED.0) },
                     Some(&rect),
                     PCWSTR(self.text_buf[run.unit_start..].as_ptr()),
                     units as u32,

@@ -158,6 +158,8 @@ pub struct General {
     pub copy_on_select: bool,
     /// Permit terminal applications to retrieve clipboard text via OSC 52.
     pub allow_clipboard_read: bool,
+    /// Accept OSC 1337 inline PNG/JPEG on bundled ConPTY only.
+    pub images: bool,
     pub right_click: RightClick,
     pub confirm_close: ConfirmClose,
     /// Blink the cursor (when the application asks for a blinking cursor). Default true.
@@ -201,6 +203,7 @@ impl Default for General {
             scrollback_lines: 10_000,
             copy_on_select: true,
             allow_clipboard_read: false,
+            images: false,
             right_click: RightClick::Menu,
             confirm_close: ConfirmClose::Never,
             cursor_blink: true,
@@ -427,7 +430,7 @@ pub(crate) const KNOWN_TOP: &[&str] = &["general", "keys", "profiles"];
 pub(crate) const KNOWN_GENERAL: &[&str] = &[
     "default_profile", "theme", "font_family", "bold_font", "italic_font", "bold_italic_font",
     "font_size", "font_quality", "fallback_fonts", "line_spacing", "pad_x", "pad_y",
-    "scrollback_lines", "copy_on_select", "allow_clipboard_read", "right_click", "confirm_close", "cursor_blink",
+    "scrollback_lines", "copy_on_select", "allow_clipboard_read", "images", "right_click", "confirm_close", "cursor_blink",
     "cursor", "bell", "scroll_on_keystroke", "scroll_on_output", "mouse_wheel_lines",
     "alt_screen_scroll", "win32_input_mode", "default_shell", "window_cols", "window_rows",
 ];

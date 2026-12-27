@@ -118,6 +118,8 @@ pub(crate) enum State {
     CsiIgnore,
     /// Collecting an OSC string.
     OscString,
+    Image,
+    ImageEscape,
     /// Inside a DCS: discarded up to ST.
     Dcs,
     /// Inside SOS, PM or APC: discarded up to ST.
@@ -314,6 +316,8 @@ pub struct Terminal {
     pub(crate) screen: Screen,
     /// Parser state.
     pub(crate) state: State,
+    pub(crate) images_enabled: bool,
+    pub(crate) image: Option<crate::images::Payload>,
     pub(crate) params: Params,
     /// Private marker byte (`?`, `>`, `=`, `<`) or 0.
     pub(crate) private: u8,
@@ -471,6 +475,8 @@ impl Terminal {
         Terminal {
             screen: Screen::with_history(cols, rows, history_lines),
             state: State::Ground,
+            images_enabled: false,
+            image: None,
             params: Params::default(),
             private: 0,
             inter: [0; 2],
@@ -669,6 +675,7 @@ impl Terminal {
         self.params.clear();
         self.private = 0;
         self.n_inter = 0;
+        self.image = None;
         self.osc.clear();
         self.osc_truncated = false;
         self.decoder = Decoder::default();
@@ -897,6 +904,12 @@ impl Terminal {
                     continue;
                 }
             }
+            // Inside an ASCII image payload accept the 8-bit ST spelling too.
+            if !dec.pending() && b == 0x9c && self.state == State::Image {
+                self.finish_image();
+                i += 1;
+                continue;
+            }
             if !dec.pending() && b < 0x80 {
                 i += 1;
                 self.process_char(b as u32);
@@ -945,6 +958,7 @@ impl Terminal {
         if start != 0 && cells[start-1].is_wide() { cells[start-1].clear_char(); }
         if end < cols && cells[end].is_spacer() { cells[end].clear_char(); }
         self.last_char = Some(cells[end-2].ch);
+        self.screen.touch_images(self.screen.cursor.row, start as u16..end as u16);
         self.pending_wrap = end == cols;
         self.screen.cursor.col = end.min(cols-1) as u16;
         (end-start) / 2 * 3
@@ -998,6 +1012,7 @@ impl Terminal {
             // How much fits on this row. The run may include the last
             // column; reaching it sets the wrap-pending flag.
             let n = (cols - col).min(s.len());
+            self.screen.touch_images(row as u16, col as u16..(col+n) as u16);
             let line = &mut self.screen.lines[row].line;
             if col > 0 && line.has_extras() && line.get(col as u16).is_spacer() {
                 line.set_extra(col as u16 - 1, None);
@@ -1058,6 +1073,7 @@ impl Terminal {
             let id = screen.fresh_id();
             std::mem::swap(&mut screen.lines[k],&mut screen.history[k]);
             let slot = &mut screen.lines[k];
+            slot.drop_images(&mut screen.images);
             slot.reuse_for_write(screen.cols, id, part.len() as u16);
             if k+1 < n { slot.line.set_flags(LineFlags::WRAPPED); }
             write_ascii(&mut slot.line.cells_mut()[..part.len()],part,cell);
@@ -1111,6 +1127,7 @@ impl Terminal {
         }
         self.pending_wrap = false;
         self.last_char = Some(ch);
+        self.screen.touch_images(row, col..if self.modes.insert_mode { cols } else { col+w });
         let pen = self.pen;
         let fill = self.erase_cell();
         if let Some(line) = self.screen.live_line_mut(row) {
@@ -1207,6 +1224,7 @@ impl Terminal {
         let mut buf = [0u8; 4];
         let text = ch.encode_utf8(&mut buf);
         if let Some((r, c)) = target {
+            self.screen.touch_images(r,c..c+1);
             if let Some(line) = self.screen.live_line_mut(r) {
                 // After a wide character the base is its first half.
                 let c = if c > 0 && line.get(c).is_spacer() { c - 1 } else { c };
@@ -1449,6 +1467,7 @@ impl Terminal {
                     std::mem::swap(&mut screen.lines[0], &mut screen.history[0]);
                     screen.history.rotate_left(1);
                 }
+                screen.lines[0].drop_images(&mut screen.images);
                 screen.lines[0].reuse_for_write(cols, id, overwrite);
                 screen.lines.rotate_left(1);
             } else {
@@ -1463,6 +1482,7 @@ impl Terminal {
                     slot = screen.push_history(slot).unwrap_or_else(|| Slot::blank(cols, 0));
                 }
                 let id = screen.fresh_id();
+                slot.drop_images(&mut screen.images);
                 slot.reuse(cols, id);
                 screen.lines.push_back(slot);
             }
@@ -1474,6 +1494,7 @@ impl Terminal {
             for k in window.len() - n..window.len() {
                 let mut slot = window[k].take();
                 let id = screen.fresh_id();
+                slot.drop_images(&mut screen.images);
                 slot.reuse(cols, id);
                 window[k] = slot;
             }
@@ -1509,6 +1530,7 @@ impl Terminal {
                     None => break,
                 };
                 let id = screen.fresh_id();
+                slot.drop_images(&mut screen.images);
                 slot.reuse(cols, id);
                 screen.lines.push_front(slot);
             }
@@ -1518,6 +1540,7 @@ impl Terminal {
             for k in 0..n {
                 let mut slot = window[k].take();
                 let id = screen.fresh_id();
+                slot.drop_images(&mut screen.images);
                 slot.reuse(cols, id);
                 window[k] = slot;
             }
@@ -1558,6 +1581,7 @@ impl Terminal {
     /// Erases `range` of rows completely (also their wrap flag and marks).
     pub(crate) fn erase_rows(&mut self, rows: std::ops::Range<u16>) {
         let fill = self.erase_cell();
+        for r in rows.clone() { self.screen.touch_images(r, 0..u16::MAX); }
         for slot in self.screen.lines.range_mut(rows.start as usize..rows.end as usize) {
             slot.line.erase_all(fill);
             slot.line.set_wrapped(false);
@@ -1567,6 +1591,7 @@ impl Terminal {
 
     /// Erases columns `range` of `row`.
     pub(crate) fn erase_in_row(&mut self, row: u16, range: std::ops::Range<u16>, whole: bool) {
+        self.screen.touch_images(row, range.clone());
         let fill = self.erase_cell();
         if let Some(line) = self.screen.live_line_mut(row) {
             line.erase(range.clone(), fill);
@@ -1616,7 +1641,10 @@ impl Terminal {
                 self.erase_in_row(row, 0..col + 1, false);
             }
             2 => self.erase_rows(0..rows),
-            3 => self.screen.clear_history(),
+            3 => {
+                self.screen.clear_history();
+                for r in 0..rows { self.screen.touch_images(r, 0..u16::MAX); }
+            }
             _ => {}
         }
         self.pending_wrap = false;
@@ -1624,6 +1652,7 @@ impl Terminal {
 
     /// DCH: removes `n` cells at the cursor; the rest of the line moves left.
     pub(crate) fn delete_chars(&mut self, n: u32) {
+        self.screen.touch_images(self.screen.cursor.row, self.screen.cursor.col..u16::MAX);
         let (row, col) = (self.screen.cursor.row, self.screen.cursor.col);
         let fill = self.erase_cell();
         if let Some(line) = self.screen.live_line_mut(row) {
@@ -1639,6 +1668,7 @@ impl Terminal {
 
     /// ICH: inserts `n` blanks at the cursor; the line moves right.
     pub(crate) fn insert_chars(&mut self, n: u32) {
+        self.screen.touch_images(self.screen.cursor.row, self.screen.cursor.col..u16::MAX);
         let (row, col) = (self.screen.cursor.row, self.screen.cursor.col);
         let fill = self.erase_cell();
         if let Some(line) = self.screen.live_line_mut(row) {
@@ -1697,6 +1727,7 @@ impl Terminal {
     pub(crate) fn decaln(&mut self) {
         let rows = self.screen.rows;
         let fill = Cell::plain('E');
+        for r in 0..rows { self.screen.touch_images(r,0..u16::MAX); }
         for slot in self.screen.lines.range_mut(..rows as usize) {
             slot.line.erase_all(fill);
             slot.line.set_wrapped(false);

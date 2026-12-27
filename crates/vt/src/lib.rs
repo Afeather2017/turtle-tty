@@ -22,6 +22,9 @@
 pub use putty_model::{Attrs, Cell, Color, Line, LineFlags, MAX_COLS, Underline, mark};
 
 mod base64;
+mod images;
+pub use images::{ImagePlacement, encode_image};
+pub use putty_image::ImageData;
 mod charset;
 mod decode;
 mod events;

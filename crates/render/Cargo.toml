@@ -5,6 +5,9 @@ edition.workspace = true
 publish.workspace = true
 description = "CPU-only GDI terminal renderer for putty-rs"
 
+[dev-dependencies]
+putty-image.workspace = true
+
 [dependencies]
 putty-model = { workspace = true }
 putty-vt = { workspace = true }
