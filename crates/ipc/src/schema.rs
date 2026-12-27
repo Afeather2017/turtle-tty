@@ -295,8 +295,6 @@ pub struct PingResult {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionKind {
-    /// An SSH connection.
-    Ssh,
     /// A local shell in a ConPTY.
     Local,
     /// An arbitrary local command in a ConPTY.
@@ -314,8 +312,6 @@ pub struct SessionInfo {
     /// The profile the session was opened with, if known.
     pub profile: Option<String>,
     pub kind: SessionKind,
-    /// The remote host (ssh sessions only).
-    pub host: Option<String>,
     pub cols: u16,
     pub rows: u16,
     /// True while the connection / process is alive.

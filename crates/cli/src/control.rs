@@ -113,13 +113,11 @@ fn session_line(session: &serde_json::Value) -> String {
         "connecting".to_string()
     };
     let profile = session["profile"].as_str().unwrap_or("-");
-    let host = session["host"].as_str().unwrap_or("-");
     format!(
-        "{}  {}  {}  host={}  {}x{}  {}  profile={}",
+        "{}  {}  {}  {}x{}  {}  profile={}",
         session["id"].as_str().unwrap_or("?"),
         session["title"].as_str().unwrap_or("?"),
         session["kind"].as_str().unwrap_or("?"),
-        host,
         session["cols"],
         session["rows"],
         state,

@@ -4,26 +4,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use crate::{AuthKind, General, HostKeyPolicy, Profile};
-
-/// Everything an SSH connection needs, with defaults applied.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct SshConnectInfo {
-    pub host: String,
-    pub port: u16,
-    /// Defaults to the current Windows user name.
-    pub user: String,
-    pub identity: Option<PathBuf>,
-    pub auth: AuthKind,
-    pub jump: Option<String>,
-    pub host_key_policy: HostKeyPolicy,
-    /// `TERM` to request from the server; default `xterm-256color`.
-    pub term: String,
-    /// Environment variables to request (`SendEnv`).
-    pub env: BTreeMap<String, String>,
-    /// Character encoding; default `utf-8`.
-    pub encoding: String,
-}
+use crate::{General, Profile};
 
 /// A process to start in a ConPTY.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -35,44 +16,9 @@ pub struct CommandSpec {
     pub env: BTreeMap<String, String>,
 }
 
-/// Default port for SSH profiles.
-pub const DEFAULT_SSH_PORT: u16 = 22;
-/// `TERM` requested by default, remotely and for POSIX-ish local shells.
 pub const DEFAULT_TERM: &str = "xterm-256color";
-/// Default remote encoding.
-pub const DEFAULT_ENCODING: &str = "utf-8";
 
 impl Profile {
-    /// Resolves the effective SSH connection parameters. Requires
-    /// `kind = "ssh"` to be meaningful; a missing host yields an empty
-    /// string (and a `validate()` issue).
-    pub fn ssh_target(&self) -> SshConnectInfo {
-        SshConnectInfo {
-            host: self.host.clone().unwrap_or_default(),
-            port: self.port.unwrap_or(DEFAULT_SSH_PORT),
-            user: self
-                .user
-                .clone()
-                .filter(|u| !u.trim().is_empty())
-                .unwrap_or_else(current_username),
-            identity: self.identity.clone(),
-            auth: self.auth.unwrap_or(AuthKind::Auto),
-            jump: self.jump.clone().filter(|j| !j.trim().is_empty()),
-            host_key_policy: self.host_key_policy.unwrap_or(HostKeyPolicy::Tofu),
-            term: self
-                .term
-                .clone()
-                .filter(|t| !t.trim().is_empty())
-                .unwrap_or_else(|| DEFAULT_TERM.to_string()),
-            env: self.env.clone(),
-            encoding: self
-                .encoding
-                .clone()
-                .filter(|e| !e.trim().is_empty())
-                .unwrap_or_else(|| DEFAULT_ENCODING.to_string()),
-        }
-    }
-
     /// Resolves the process to start for `kind = "local"` / `"command"`
     /// profiles.
     ///
@@ -142,14 +88,6 @@ impl Profile {
 
 /// The shells tried on `PATH`, in order, when no shell is configured.
 pub const SHELL_SEARCH_ORDER: &[&str] = &["pwsh.exe", "powershell.exe", "cmd.exe"];
-
-/// The current Windows user name (`USERNAME`), with a plain fallback.
-fn current_username() -> String {
-    std::env::var("USERNAME")
-        .ok()
-        .filter(|u| !u.trim().is_empty())
-        .unwrap_or_else(|| "user".to_string())
-}
 
 /// File stems (lower-case, without `.exe`) that mean a POSIX-flavoured
 /// shell and want `TERM` set.
@@ -281,52 +219,6 @@ mod tests {
 
     fn general() -> General {
         General::default()
-    }
-
-    #[test]
-    fn ssh_target_defaults() {
-        let profile = Profile { kind: crate::ProfileKind::Ssh, host: Some("h".into()), ..Default::default() };
-        let info = profile.ssh_target();
-        assert_eq!(info.host, "h");
-        assert_eq!(info.port, 22);
-        assert_eq!(info.auth, AuthKind::Auto);
-        assert_eq!(info.host_key_policy, HostKeyPolicy::Tofu);
-        assert_eq!(info.term, "xterm-256color");
-        assert_eq!(info.encoding, "utf-8");
-        assert!(info.env.is_empty());
-        assert_eq!(info.identity, None);
-        // Current username from the environment.
-        assert!(!info.user.is_empty());
-    }
-
-    #[test]
-    fn ssh_target_explicit_fields_win() {
-        let mut env = BTreeMap::new();
-        env.insert("LANG".to_string(), "de".to_string());
-        let profile = Profile {
-            kind: crate::ProfileKind::Ssh,
-            host: Some("example.com".into()),
-            port: Some(2022),
-            user: Some("root".into()),
-            identity: Some(PathBuf::from("k.ppk")),
-            auth: Some(AuthKind::Password),
-            jump: Some("bastion".into()),
-            host_key_policy: Some(HostKeyPolicy::Strict),
-            term: Some("vt100".into()),
-            env,
-            encoding: Some("gbk".into()),
-            ..Default::default()
-        };
-        let info = profile.ssh_target();
-        assert_eq!(info.port, 2022);
-        assert_eq!(info.user, "root");
-        assert_eq!(info.identity, Some(PathBuf::from("k.ppk")));
-        assert_eq!(info.auth, AuthKind::Password);
-        assert_eq!(info.jump, Some("bastion".into()));
-        assert_eq!(info.host_key_policy, HostKeyPolicy::Strict);
-        assert_eq!(info.term, "vt100");
-        assert_eq!(info.encoding, "gbk");
-        assert_eq!(info.env.get("LANG"), Some(&"de".to_string()));
     }
 
     #[test]

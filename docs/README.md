@@ -6,7 +6,6 @@
 |---|---|---|
 | [窗口和多标签](features/window.md) | 首次启动、第二个进程、后台开页、切换、退出和取消 | app |
 | [本地终端](features/local.md) | 命令行拆分、ConPTY 探测、进程和管道寿命 | config、cli、transport |
-| [SSH 会话](features/ssh.md) | 主机密钥、认证提示、跳板、shell 与 exec | ssh、transport、app、cli |
 | [终端解析与历史](features/terminal.md) | 分块解码、控制序列、宽字符、换行和重排 | model、vt |
 | [键盘、鼠标与剪贴板](features/input.md) | 快捷键、中文输入、程序接管鼠标、选择和粘贴 | app、vt、ipc |
 | [GDI 绘制](features/rendering.md) | 帧调度、滚动、脏行、字形缓存、对比度和 DPI | render、vt、app |
@@ -23,7 +22,7 @@ flowchart LR
     C["CLI 控制命令"] --> P["命名管道与 UI 调度"]
     P --> A
     A -->|输入| W["Session.writer"]
-    W --> T["本地进程或 SSH 通道"]
+    W --> T["本地进程"]
     T --> R["Session.reader"]
     R --> Q["每页 OutputPipe"]
     Q -->|唤醒窗口| A
@@ -43,7 +42,7 @@ flowchart LR
 | 现象 | 第一步 | 下一步 |
 |---|---|---|
 | 中文显示成方框 | 对照 `capture` 得到的字符 | 文本正确就查字体覆盖，文本有误就查会话编码和分块解码 |
-| 新开页后第一行命令丢了 | 查 `Tab::write_input` 时的会话状态 | 本地看待发送队列，SSH 看认证是否完成 |
+| 新开页后第一行命令丢了 | 查 `Tab::write_input` 时的会话状态 | 看本地启动时的待发送队列 |
 | 只有滚动后出现残影 | 对比相同网格的增量绘制和强制全绘 | 查 `scroll_delta`、行记录、光标和选区 |
 | 脚本一直等不回来 | 区分等待进程输出结束和 `wait` 正则超时 | 前者查继承的管道句柄，后者查捕获文本、回显与并发请求 |
 | 改了配置看不到效果 | 查看实际配置目录、当前标签的 profile 和主题覆盖 | 连接参数要重新开页，窗口外观可重载 |

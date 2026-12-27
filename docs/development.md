@@ -29,17 +29,16 @@ cargo build --release --locked -p putty-app
 | 窗口、多页和启动 | `cargo test --locked -p putty-app --test gui` | 关页、调整尺寸、中文上屏顺序和并发等待 |
 | 键盘和选择 | `cargo test --locked -p putty-app --lib` | 虚拟键、输入法定位、选区、事件队列和布局 |
 | 本地进程 | `cargo test --locked -p putty-transport --test conpty` | 读写、尺寸、进程结束和句柄释放 |
-| SSH | `cargo test --locked -p putty-ssh --test inproc --test known_hosts` | 进程内服务器、逐跳策略和主机记录 |
 | 网格和控制序列 | `cargo test --locked -p putty-model -p putty-vt` | 单元格、分块输入、历史、重排和应答 |
 | 绘制 | `cargo test --locked -p putty-render` | 增量与全量像素比较、缓存和宽字符 |
 | 配置与主题 | `cargo test --locked -p putty-config -p putty-theme` | 默认值、导入、局部保存和颜色映射 |
 | 脚本控制 | `cargo test --locked -p putty-cli -p putty-ipc` | 参数、退出码、捕获、超时及并发 |
 
-默认套件保留了手动测试。真实 SSH 设备需单独授权，避免对整个工作区统一执行 `--ignored`。性能复测只运行[指定的渲染或 VT 基准](performance.md)。构建和计时分开进行，记录字体、DPI、窗口行列数、冷帧和预热后平均值。
+默认套件保留了手动测试。性能复测只运行[指定的渲染或 VT 基准](performance.md)。构建和计时分开进行，记录字体、DPI、窗口行列数、冷帧和预热后平均值。
 
 ## v0.1.0 首版记录
 
-首次发布前工作区测试通过 436 项，失败 0 项，默认跳过 21 项。另外单独通过 10 项本机 OpenSSH 测试。Windows 10 上的窗口回归覆盖多页和中文输出。前台输入法候选框、跨 DPI 显示器拖动和标准 ConPTY 路径仍缺单独的实机证据。
+首次发布前工作区测试通过 436 项，失败 0 项，默认跳过 21 项。Windows 10 上的窗口回归覆盖多页和中文输出。前台输入法候选框、跨 DPI 显示器拖动和标准 ConPTY 路径仍缺单独的实机证据。
 
 发布文件位于开发机的 `dist` 目录，Git 标签保留源码、测试、图标、17 个内置主题和文档。下表用于核对 2026-12-26 交付的原始文件。重新编译或压缩后文件哈希可能变化。
 

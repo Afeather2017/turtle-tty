@@ -1,6 +1,6 @@
 //! putty-app — the putty-rs GUI, exposed as a library so the smoke tests
 //! can run the real window (message loop included) on a thread with test
-//! paths and an injected prompter. The `putty-rs` binary is a thin wrapper.
+//! paths. The `putty-rs` binary is a thin wrapper.
 
 pub mod app;
 pub mod clipboard;
@@ -14,9 +14,7 @@ pub mod settings;
 pub mod pane;
 
 use std::path::PathBuf;
-use std::sync::Arc;
 
-use putty_ssh::Prompter;
 
 /// Everything a test (or an embedding program) may override. `None`
 /// fields mean production behaviour.
@@ -32,8 +30,6 @@ pub struct AppOptions {
     /// A profile to open at start (else `general.default_profile`, else a
     /// fresh `local` profile).
     pub profile: Option<String>,
-    /// Injected prompter for tests (None = real dialogs on the UI thread).
-    pub prompter: Option<Arc<dyn Prompter>>,
     /// Show the window (SW_SHOW) or keep it hidden.
     pub show_window: bool,
     /// Font family override (screenshot determinism).
@@ -48,7 +44,6 @@ impl Default for AppOptions {
             pipe_name: None,
             token_path: None,
             profile: None,
-            prompter: None,
             show_window: true,
             font_override: None,
         }

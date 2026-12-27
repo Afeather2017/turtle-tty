@@ -6,7 +6,7 @@ use putty_ipc::{
 use std::{
     fs,
     path::PathBuf,
-    sync::{mpsc, Arc},
+    sync::mpsc,
     time::Duration,
 };
 
@@ -17,66 +17,34 @@ struct Gui {
     hwnd: isize,
 }
 
-struct Prompt;
-
-impl putty_ssh::Prompter for Prompt {
-    fn prompt(&self, p: putty_ssh::PromptRequest) -> Option<String> {
-        if p.secret {
-            std::env::var("PUTTY_RS_TEST_PASSWORD").ok()
-        } else {
-            None
-        }
-    }
-}
-
 impl Gui {
     fn start() -> Self {
-        Self::profile("local", None)
+        Self::profile("local")
     }
-    fn profile(name: &str, known: Option<&std::path::Path>) -> Self {
+    fn profile(name: &str) -> Self {
         let id = putty_ipc::new_session_id();
         let dir = std::env::temp_dir().join(format!("putty-gui-{id}"));
         fs::create_dir(&dir).unwrap();
         let pipe = format!(r"\\.\pipe\putty-gui-test-{id}");
-        let config = format!(
+        let config =
             r#"[general]
 window_cols = 88
 window_rows = 20
 default_profile = "local"
 confirm_close = "never"
-[general.ssh]
-known_hosts_file = '{}'
-use_agent = false
 [profiles.local]
 kind = "local"
 shell = "cmd.exe /d"
 [profiles.second]
 kind = "command"
 command = "cmd.exe /d"
-[profiles.oneshot]
-host = "localhost"
-user = "Administrator"
-host_key_policy = "strict"
-auth = "password"
-remote_command = "whoami"
-[profiles.loopback]
-host = "localhost"
-user = "Administrator"
-host_key_policy = "accept_new"
-auth = "password"
-"#,
-            known
-                .map(|p| p.to_path_buf())
-                .unwrap_or_else(|| dir.join("known_hosts"))
-                .display()
-        );
+"#;
         fs::write(dir.join("config.toml"), config).unwrap();
         let options = AppOptions {
             profile: Some(name.into()),
             config_dir: Some(dir.clone()),
             state_dir: Some(dir.clone()),
             pipe_name: Some(pipe.clone()),
-            prompter: Some(Arc::new(Prompt)),
             show_window: std::env::var_os("PUTTY_RS_SHOTS").is_some(),
             ..AppOptions::default()
         };
@@ -235,7 +203,7 @@ fn local_window_round_trip() {
         gui.wait(first, "(?m)^中文输入和颜色测试\\s*$");
     }
     gui.screenshot("local.png");
-    let other = Gui::profile("second", None);
+    let other = Gui::profile("second");
     let second = other.sessions()[0].id.clone();
     other.wait(&second, "Microsoft");
     assert_ne!(&second, first);
@@ -304,7 +272,7 @@ fn send_immediately_after_open_and_cancel_startup() {
     let id = gui.sessions()[0].id.clone();
     gui.send(&id, "echo first-keystrokes");
     gui.wait(&id, "(?m)^first-keystrokes\\s*$");
-    let other = Gui::profile("second", None);
+    let other = Gui::profile("second");
     let id = other.sessions()[0].id.clone();
     other.request(Request::Close { session: id });
     other.stop(true);
@@ -323,20 +291,4 @@ fn closing_the_last_chatty_window_exits() {
     gui.wait(&id, "(?m)^noisy-[0-9]+ abcdef");
     gui.request(Request::Close { session: id });
     gui.stop(true);
-}
-
-#[test]
-#[ignore = "requires local OpenSSH server and PUTTY_RS_TEST_PASSWORD"]
-fn ssh_loopback() {
-    let gui = Gui::profile("loopback", None);
-    let id = gui.sessions()[0].id.clone();
-    gui.wait(&id, "Microsoft");
-    gui.send(&id, "whoami");
-    gui.wait(&id, r"(?im)^.*\\administrator\s*$");
-    assert!(gui.dir.join("known_hosts").is_file());
-    let other = Gui::profile("oneshot", Some(&gui.dir.join("known_hosts")));
-    let once = other.sessions()[0].id.clone();
-    other.wait(&once, r"(?im)^.*\\administrator\s*$");
-    other.stop(false);
-    gui.stop(false);
 }

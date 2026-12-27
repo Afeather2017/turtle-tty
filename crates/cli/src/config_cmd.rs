@@ -70,17 +70,13 @@ fn get(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
     let key = args
         .positional
         .get(2)
-        .ok_or_else(|| CliError::usage("config get needs a KEY (dotted, e.g. theme or ssh.keepalive_secs)"))?;
+        .ok_or_else(|| CliError::usage("config get needs a KEY (dotted, e.g. theme)"))?;
     let loaded = Config::load_from(&config_file()).map_err(|e| CliError::error(format!("{e}")))?;
     let value = serde_json::to_value(&loaded.config)
         .map_err(|e| CliError::error(format!("{e}")))?;
-    // The path tries, in order: as given (`profiles.dev.host`),
-    // under `[general]` (`theme` -> `general.theme`) and under
-    // `general.ssh` (`keepalive_secs` -> `general.ssh.keepalive_secs`).
     let candidates = [
         key.to_string(),
         format!("general.{key}"),
-        format!("general.ssh.{key}"),
     ];
     let mut found: Option<&serde_json::Value> = None;
     for candidate in &candidates {

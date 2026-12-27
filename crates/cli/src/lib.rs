@@ -16,7 +16,6 @@
 //! putty-rs quit
 //! putty-rs theme [list | show NAME | current | set NAME | import FILE | install FILE]
 //! putty-rs profile [list | add ... | show N | set N KEY=VALUE | remove N | rename OLD NEW | default N]
-//! putty-rs import putty [--dry-run] [--root KEY] | import ssh-config [--file PATH] [--dry-run]
 //! putty-rs config [path | show | get KEY | set KEY VALUE | validate]
 //! putty-rs run <profile> [--command CMD] [--send TEXT] ... (headless, no GUI)
 //! putty-rs bench parse                VT parsing throughput
@@ -35,7 +34,6 @@ pub mod bench_cmd;
 pub mod config_cmd;
 pub mod control;
 pub mod help;
-pub mod import_cmd;
 pub mod link;
 pub mod profile_cmd;
 pub mod run_cmd;
@@ -63,7 +61,7 @@ pub mod exit {
     pub const NOT_RUNNING: i32 = 3;
     /// A `wait` (or any bounded operation) timed out.
     pub const TIMEOUT: i32 = 4;
-    /// Remote or other error (denied, internal, I/O, ssh failure, ...).
+    /// Remote or other error (denied, internal, I/O, ...).
     pub const ERROR: i32 = 5;
 }
 
@@ -91,7 +89,6 @@ pub const SUBCOMMANDS: &[&str] = &[
     "quit",
     "theme",
     "profile",
-    "import",
     "config",
     "run",
     "bench",
@@ -137,7 +134,6 @@ pub fn run_with(link: &mut dyn IpcLink, args: &[OsString], out: &mut dyn Write, 
         "quit" => control::quit(link, &parsed, out, err),
         "theme" => theme_cmd::run_with_link(link, &parsed, out, err),
         "profile" => profile_cmd::run_with_link(link, &parsed, out, err),
-        "import" => import_cmd::run_with_link(link, &parsed, out, err),
         "config" => config_cmd::run_with_link(link, &parsed, out, err),
         "run" => run_cmd::run(&parsed, out, err),
         "bench" => bench_cmd::run(&parsed, out, err),
@@ -214,65 +210,4 @@ pub fn spawn_local(
         win32_input_mode: false,
     };
     putty_transport::ConPty::spawn(&spec).map_err(|e| format!("cannot start {}: {e}", spec_cmd.program))
-}
-
-
-/// Resolve the same SSH settings for GUI and headless sessions. Build the
-/// jump chain iteratively so malformed config cannot recurse indefinitely.
-pub fn ssh_target(
-    profile: &putty_config::Profile, config: &putty_config::Config, cols: u16, rows: u16,
-) -> Result<putty_ssh::SshTarget, String> {
-    use putty_config::{AuthKind, HostKeyPolicy, ProfileKind};
-    use putty_ssh::{AuthMode, SshTarget};
-    use std::time::Duration;
-    let general = &config.general.ssh;
-    let mut chain = Vec::new();
-    let mut next = profile;
-    loop {
-        if next.kind != ProfileKind::Ssh {
-            return Err("the jump profile must be SSH".into());
-        }
-        if chain.len() > 8 {
-            return Err("cyclic or excessively long SSH jump chain".into());
-        }
-        let info = next.ssh_target();
-        if info.host.trim().is_empty() {
-            return Err("the SSH profile has no host".into());
-        }
-        let mut target = SshTarget::new(info.host, info.user).with_port(info.port).with_size(cols, rows);
-        target.term = info.term;
-        if chain.is_empty() {
-            target.command = next.remote_command.clone().filter(|s| !s.trim().is_empty());
-        }
-        target.env = info.env.into_iter().collect();
-        target.known_hosts_path = general.known_hosts_file.clone();
-        target.keepalive = Duration::from_secs(next.keepalive_secs.unwrap_or(general.keepalive_secs).into());
-        target.connect_timeout = Duration::from_secs(general.connect_timeout_secs.max(1).into());
-        target.use_agent = next.use_agent.unwrap_or(general.use_agent);
-        target.agent_pipes = general.agent_pipes.clone();
-        target.auth = match info.auth {
-            AuthKind::Agent => AuthMode::Agent,
-            AuthKind::Key => AuthMode::key(info.identity.ok_or("key authentication requires an identity file")?),
-            AuthKind::Password => AuthMode::PromptPassword,
-            AuthKind::KeyboardInteractive => AuthMode::KeyboardInteractive,
-            AuthKind::Auto => {
-                target.identity_files.extend(info.identity);
-                AuthMode::Auto
-            }
-        };
-        target.host_key_policy = match info.host_key_policy {
-            HostKeyPolicy::Tofu => putty_ssh::HostKeyPolicy::Tofu,
-            HostKeyPolicy::Strict => putty_ssh::HostKeyPolicy::Strict,
-            HostKeyPolicy::AcceptNew => putty_ssh::HostKeyPolicy::AcceptNew,
-        };
-        chain.push(target);
-        let Some(name) = info.jump else { break };
-        next = config.profiles.get(&name).ok_or_else(|| format!("unknown jump profile {name:?}"))?;
-    }
-    let mut jump = None;
-    for mut target in chain.into_iter().rev() {
-        target.jump = jump.map(Box::new);
-        jump = Some(target);
-    }
-    jump.ok_or_else(|| "missing SSH target".into())
 }

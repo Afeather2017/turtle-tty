@@ -53,10 +53,9 @@ pub fn fake_link() -> FakeLink {
     Rc::new(RefCell::new(FakeState {
         sessions: vec![SessionInfo {
             id: "s1".into(),
-            title: "ssh: dev".into(),
+            title: "local: dev".into(),
             profile: Some("dev".into()),
-            kind: SessionKind::Ssh,
-            host: Some("dev.example.com".into()),
+            kind: SessionKind::Local,
             cols: 80,
             rows: 24,
             connected: true,

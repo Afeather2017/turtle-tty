@@ -1,10 +1,6 @@
 //! putty-transport — the byte stream between the terminal emulator and the
 //! program at the other end.
 //!
-//! The traits are the contract: the GUI and the headless runner drive any
-//! session through them, whether it is a local ConPTY (implemented in this
-//! crate) or an SSH connection (`putty-ssh`).
-//!
 //! Threading: `reader` is owned by a reader thread, `writer` and `control` by
 //! the UI thread. Writes never block for long; a large paste is queued.
 //!

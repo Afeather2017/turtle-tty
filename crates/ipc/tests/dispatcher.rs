@@ -88,7 +88,6 @@ fn ui_handler(state: &mut UiState, request: Request) -> Result<Response, putty_i
                 title: "UI session".into(),
                 profile: None,
                 kind: putty_ipc::SessionKind::Local,
-                host: None,
                 cols: 40,
                 rows: 10,
                 connected: true,

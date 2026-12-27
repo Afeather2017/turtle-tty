@@ -13,7 +13,6 @@ putty-vt = { path = "crates/vt" }
 putty-theme = { path = "crates/theme" }
 putty-config = { path = "crates/config" }
 putty-transport = { path = "crates/transport" }
-putty-ssh = { path = "crates/ssh" }
 putty-render = { path = "crates/render" }
 putty-ipc = { path = "crates/ipc" }
 putty-cli = { path = "crates/cli" }
@@ -27,7 +26,6 @@ serde_json = "1"
 toml = "1"
 toml_edit = "0.25"
 unicode-width = "0.2"
-russh = { version = "0.66", default-features = false }
 
 [profile.release]
 opt-level = 3

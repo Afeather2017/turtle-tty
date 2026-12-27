@@ -2,9 +2,7 @@
 //!
 //! Threading: everything that touches a `Terminal` or the `Renderer`
 //! happens on the GUI thread. Per-pane reader threads push bytes into
-//! [`OutputPipe`]s (wake-ups are posted, coalesced); SSH connectors report
-//! through the [`Inbox`]; prompts are marshalled to the UI thread and
-//! answered by a modal dialog.
+//! [`OutputPipe`]s. Startup and exit events arrive via the inbox.
 
 use std::cell::{Cell, RefCell};
 use std::sync::{mpsc, Arc};
@@ -16,7 +14,6 @@ use putty_ipc::{
     UiDispatcher, VERSION, WAKE_MESSAGE,
 };
 use putty_render::{draw_text_simple, Renderer, ViewSettings};
-use putty_ssh::Prompter;
 use putty_theme::{Palette, ThemeLibrary};
 use putty_vt::{Event, Mods, MouseEvent, MouseKind, MouseMode, Pos, Selection};
 use windows::core::PCWSTR;
@@ -47,7 +44,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::clipboard;
 use crate::ime;
 use crate::inbox::{
-    Inbox, PromptQueue, SendHwnd, SessionEvent, WM_APP_EVENT, WM_APP_OUTPUT, WM_APP_PROMPT,
+    Inbox, SendHwnd, SessionEvent, WM_APP_EVENT, WM_APP_OUTPUT,
 };
 use crate::input;
 use crate::pane::{self, Pane, PaneState};
@@ -146,13 +143,10 @@ pub struct App {
     blink_on: bool,
     pane: Option<Pane>,
     inbox: Arc<Inbox>,
-    prompts: Arc<PromptQueue>,
-    prompter_factory: Arc<dyn Fn(u32) -> Arc<dyn Prompter> + Send + Sync>,
     dispatcher: Option<Arc<UiDispatcher<App>>>,
     server: Option<IpcServer>,
     quit_requested: bool,
     actions: std::collections::VecDeque<Action>,
-    asking: Option<u32>,
     next_frame: Instant,
     frame_pending: bool,
     sync_pending: bool,
@@ -199,23 +193,6 @@ impl App {
             ..Default::default()
         };
         let inbox = Arc::new(Inbox::new());
-        let prompts = Arc::new(PromptQueue::new());
-        let prompter_factory: Arc<dyn Fn(u32) -> Arc<dyn Prompter> + Send + Sync> =
-            match &options.prompter {
-                Some(test_prompter) => {
-                    let shared = test_prompter.clone();
-                    Arc::new(move |_pane| shared.clone())
-                }
-                None => {
-                    let prompts = prompts.clone();
-                    Arc::new(move |pane| {
-                        Arc::new(prompt::GuiPrompter {
-                            queue: prompts.clone(),
-                            pane,
-                        })
-                    })
-                }
-            };
         Ok(Box::new(App {
             hwnd: HWND::default(),
             send_hwnd: SendHwnd(0),
@@ -230,13 +207,10 @@ impl App {
             blink_on: true,
             pane: None,
             inbox,
-            prompts,
-            prompter_factory,
             dispatcher: None,
             server: None,
             quit_requested: false,
             actions: Default::default(),
-            asking: None,
             next_frame: Instant::now(),
             frame_pending: false,
             sync_pending: false,
@@ -265,7 +239,6 @@ impl App {
         self.hwnd = hwnd;
         self.send_hwnd = SendHwnd(hwnd.0 as isize);
         self.inbox.attach(self.send_hwnd);
-        self.prompts.attach(self.send_hwnd);
         if let Some(pane) = self.pane.as_ref() {
             pane.pipe.attach(self.send_hwnd);
         }
@@ -423,7 +396,6 @@ impl App {
     }
 
     fn shutdown(&mut self) {
-        self.prompts.shutdown();
         self.inbox.attach(SendHwnd(0));
         if let Some(pane) = self.pane.as_mut() {
             pane.terminate();
@@ -433,9 +405,6 @@ impl App {
         }
     }
 
-    fn owns_session(&self, id: u32) -> bool {
-        self.pane.as_ref().is_some_and(|p| p.id == id)
-    }
     fn session_mut(&mut self, id: &str) -> Result<&mut Pane, IpcError> {
         self.pane
             .as_mut()
@@ -543,7 +512,6 @@ impl App {
             &profile,
             &self.config,
             &self.inbox,
-            (self.prompter_factory)(id),
         );
         if let Err(message) = result {
             pane.state = PaneState::Exited { reason: message };
@@ -977,11 +945,6 @@ impl App {
                                     pane.terminal.screen().cols(),
                                     pane.terminal.screen().rows(),
                                 );
-                            }
-                            if pane.title.is_empty() {
-                                if let Some(host) = pane.host.clone() {
-                                    pane.title = host;
-                                }
                             }
                             self.update_window_title();
                         }
@@ -2050,22 +2013,8 @@ impl App {
         self.relayout();
     }
 
-    fn dismiss_prompt(&self) {
-        // SAFETY: only close the owned modal popup for our current SSH question.
-        unsafe {
-            let popup = win::GetLastActivePopup(self.hwnd);
-            if popup != self.hwnd && win::GetWindow(popup, win::GW_OWNER).ok() == Some(self.hwnd) {
-                let _ = win::PostMessageW(Some(popup), WM_CLOSE, WPARAM(0), LPARAM(0));
-            }
-        }
-    }
-
     fn request_quit(&mut self) {
         self.quit_requested = true;
-        self.prompts.shutdown();
-        if self.asking.is_some() {
-            self.dismiss_prompt();
-        }
         // SAFETY: our own window.
         unsafe {
             let _ = DestroyWindow(self.hwnd);
@@ -2472,32 +2421,11 @@ impl Window {
                 self.show_menu(hwnd, x, y);
             }
             Some(Action::Error(message)) => prompt::show_error(Some(hwnd), &message),
-            None => {
-                let job = {
-                    let mut app = self.app.borrow_mut();
-                    let mut next = None;
-                    while let Some(job) = app.prompts.pop() {
-                        if app.owns_session(job.pane) {
-                            app.asking = Some(job.pane);
-                            next = Some(job);
-                            break;
-                        }
-                    }
-                    next
-                };
-                if let Some(job) = job {
-                    let answer = prompt::run_prompt_dialog(hwnd, &job.request);
-                    let mut app = self.app.borrow_mut();
-                    app.asking = None;
-                    if app.owns_session(job.pane) && !app.quit_requested {
-                        let _ = job.reply.send(answer);
-                    }
-                }
-            }
+            None => {}
         }
         self.modal.set(false);
         let app = self.app.borrow();
-        if !app.quit_requested && (!app.actions.is_empty() || app.prompts.has_jobs()) {
+        if !app.quit_requested && !app.actions.is_empty() {
             app.send_hwnd.post(WM_APP_ACTION, 0);
         }
     }
@@ -2537,8 +2465,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             // Win32 buffers such as WM_GETMINMAXINFO or WM_DPICHANGED.
             if matches!(
                 msg,
-                WM_APP_PROMPT
-                    | WM_APP_ACTION
+                WM_APP_ACTION
                     | WM_APP_OUTPUT
                     | WM_APP_EVENT
                     | WAKE_MESSAGE
@@ -2552,7 +2479,7 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             }
             return DefWindowProcW(hwnd, msg, wparam, lparam);
         };
-        if msg == WM_APP_PROMPT || msg == WM_APP_ACTION {
+        if msg == WM_APP_ACTION {
             drop(app);
             window.handle_modal(hwnd);
             return LRESULT(0);

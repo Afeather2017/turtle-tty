@@ -51,7 +51,6 @@ fn sessions_lists_and_marks_exit() {
             title: "local".into(),
             profile: Some("shell".into()),
             kind: putty_ipc::SessionKind::Local,
-            host: None,
             cols: 100,
             rows: 30,
             connected: false,
@@ -61,7 +60,7 @@ fn sessions_lists_and_marks_exit() {
     let (code, out, err) = run_cli(&link, &["sessions"]);
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("s1"), "{out}");
-    assert!(out.contains("ssh: dev"), "{out}");
+    assert!(out.contains("local: dev"), "{out}");
     assert!(out.contains("connected"), "{out}");
     assert!(out.contains("exit code 0"), "{out}");
     assert!(out.contains("profile=dev"), "{out}");
@@ -89,7 +88,7 @@ fn capture_prints_text_and_supports_flags() {
     assert!(out.starts_with("hello world"), "{out:?}");
 
     // By title.
-    let (code, out, _) = run_cli(&link, &["capture", "ssh: dev"]);
+    let (code, out, _) = run_cli(&link, &["capture", "local: dev"]);
     assert_eq!(code, 0);
     assert!(out.contains("hello world"), "{out:?}");
 
@@ -123,7 +122,7 @@ fn capture_prints_text_and_supports_flags() {
         twin.id = "s9".to_string();
         state.sessions.push(twin);
     }
-    let (code, _, err) = run_cli(&link, &["capture", "ssh: dev"]);
+    let (code, _, err) = run_cli(&link, &["capture", "local: dev"]);
     assert_eq!(code, 1, "ambiguous must be usage: {err}");
     assert!(err.contains("matches 2"), "{err}");
 }
@@ -240,7 +239,7 @@ fn resize_close_quit_forward_the_ids() {
     assert_eq!(resized, ("s1".to_string(), 132, 43));
 
     // resize resolves titles, too.
-    let (code, _, _) = run_cli(&link, &["resize", "ssh: dev", "--cols", "10", "--rows", "5"]);
+    let (code, _, _) = run_cli(&link, &["resize", "local: dev", "--cols", "10", "--rows", "5"]);
     assert_eq!(code, 0);
 
     // Missing --rows -> usage.

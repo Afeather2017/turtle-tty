@@ -1,12 +1,10 @@
 //! putty-config — user configuration: profiles, general settings, where the
-//! files live, and importers from other terminals.
+//! files live.
 //!
 //! * The structs below are the on-disk schema (`%APPDATA%\putty-rs\config.toml`)
-//!   and the contract between the GUI, the CLI and the importers.
+//!   and the contract between the GUI and the CLI.
 //! * [`store::ConfigStore`] edits profiles in place without destroying the
 //!   user's comments and formatting (it works on `toml_edit` documents).
-//! * [`import_putty_sessions`] and [`import_ssh_config`] fill an in-memory
-//!   [`Config`]; the caller saves it.
 //!
 //! All path helpers honour the `PUTTY_RS_CONFIG_DIR` environment variable
 //! (so tests can redirect everything, state included); `PUTTY_RS_STATE_DIR`
@@ -15,13 +13,9 @@
 mod keys;
 pub use keys::{Keys, Shortcut};
 pub mod effective;
-pub mod putty_import;
-pub mod ssh_config;
 pub mod store;
 
-pub use effective::{CommandSpec, SshConnectInfo};
-pub use putty_import::{import_putty_sessions, ImportReport, PuttyImport};
-pub use ssh_config::{import_ssh_config, SshConfigImport};
+pub use effective::CommandSpec;
 pub use store::{ConfigStore, ProfileEntry, ProfilePatch, SetOpt};
 
 pub use putty_theme::Theme;
@@ -135,34 +129,6 @@ pub enum CursorShapeSetting {
     Bar,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct SshSettings {
-    /// OpenSSH-format known-hosts file; `None` = `~/.ssh/known_hosts`.
-    pub known_hosts_file: Option<PathBuf>,
-    /// Try keys from an SSH agent (Windows OpenSSH agent, Pageant).
-    pub use_agent: bool,
-    /// Named pipes to try for an agent, in order.
-    pub agent_pipes: Vec<String>,
-    pub keepalive_secs: u32,
-    pub connect_timeout_secs: u32,
-}
-
-impl Default for SshSettings {
-    fn default() -> SshSettings {
-        SshSettings {
-            known_hosts_file: None,
-            use_agent: true,
-            agent_pipes: vec![
-                r"\\.\pipe\openssh-ssh-agent".into(),
-                r"\\.\pipe\pageant".into(),
-            ],
-            keepalive_secs: 30,
-            connect_timeout_secs: 10,
-        }
-    }
-}
-
 /// `[general]`. Every field has a default; an empty `[general]` is valid.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -215,7 +181,6 @@ pub struct General {
     /// Initial window size in cells. Defaults 120 x 36.
     pub window_cols: u16,
     pub window_rows: u16,
-    pub ssh: SshSettings,
 }
 
 impl Default for General {
@@ -249,7 +214,6 @@ impl Default for General {
             default_shell: None,
             window_cols: 120,
             window_rows: 36,
-            ssh: SshSettings::default(),
         }
     }
 }
@@ -258,44 +222,15 @@ impl Default for General {
 #[serde(rename_all = "snake_case")]
 pub enum ProfileKind {
     #[default]
-    Ssh,
     /// A local shell in a ConPTY.
     Local,
-    /// An arbitrary local command in a ConPTY (e.g. `wsl.exe`, `ssh.exe`).
+    /// An arbitrary local command in a ConPTY (e.g. `wsl.exe`).
     Command,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum AuthKind {
-    /// Try agent, then key, then password / keyboard-interactive.
-    #[default]
-    Auto,
-    Agent,
-    Key,
-    Password,
-    KeyboardInteractive,
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HostKeyPolicy {
-    /// Ask on first contact, remember the answer, refuse on change.
-    #[default]
-    Tofu,
-    /// Refuse unknown hosts.
-    Strict,
-    /// Silently trust and remember unknown hosts, refuse on change.
-    AcceptNew,
 }
 
 /// `[profiles.<name>]`. Fields that do not apply to `kind` are ignored.
 ///
 /// ```toml
-/// [profiles.dev]
-/// host = "192.168.2.97"
-/// user = "root"
-///
 /// [profiles.wsl]
 /// kind = "command"
 /// command = "wsl.exe ~"
@@ -304,23 +239,7 @@ pub enum HostKeyPolicy {
 #[serde(default)]
 pub struct Profile {
     pub kind: ProfileKind,
-    // ---- ssh ----
-    pub host: Option<String>,
-    pub port: Option<u16>,
-    pub user: Option<String>,
-    /// Private key file (OpenSSH, PEM or PuTTY `.ppk`).
-    pub identity: Option<PathBuf>,
-    pub auth: Option<AuthKind>,
-    /// Connect through another profile (`ProxyJump`).
-    pub jump: Option<String>,
-    /// SSH exec request with a PTY, in place of the login shell.
-    pub remote_command: Option<String>,
-    pub host_key_policy: Option<HostKeyPolicy>,
-    pub keepalive_secs: Option<u32>,
-    pub use_agent: Option<bool>,
-    /// `TERM` requested for the remote pty. Default `xterm-256color`.
-    pub term: Option<String>,
-    /// Environment variables to request from the server (`SendEnv`).
+    /// Additional environment variables for the child process.
     pub env: BTreeMap<String, String>,
     // ---- local ----
     /// Shell to start; `None` = `general.default_shell`, else auto-detect.
@@ -333,7 +252,7 @@ pub struct Profile {
     pub theme: Option<String>,
     pub font_family: Option<String>,
     pub font_size: Option<f32>,
-    /// Character encoding of the remote. `utf-8` (default), `gbk`, `gb18030`,
+    /// Character encoding of the session. `utf-8` (default), `gbk`, `gb18030`,
     /// `big5`, `shift_jis`, `latin1`, `windows-1252`, ...
     pub encoding: Option<String>,
 }
@@ -425,6 +344,21 @@ impl Config {
         let raw: toml::Table = text
             .parse()
             .map_err(|e| ConfigError::Parse(format!("{}: {e}", path.display())))?;
+        // Older files defaulted to a remote session when kind was omitted.
+        if let Some(profiles) = raw.get("profiles").and_then(toml::Value::as_table) {
+            for (name, value) in profiles {
+                let Some(table) = value.as_table() else { continue };
+                if table.get("kind").and_then(toml::Value::as_str) == Some("ssh")
+                    || ["host", "port", "user", "identity", "auth", "jump", "host_key_policy",
+                        "keepalive_secs", "use_agent", "term", "remote_command"]
+                        .iter().any(|k| table.contains_key(*k))
+                {
+                    return Err(ConfigError::Invalid(format!(
+                        "{}: [profiles.{name}] 是旧版 SSH 配置。本程序只支持本地终端，请移除此配置并检查 general.default_profile。", path.display()
+                    )));
+                }
+            }
+        }
         let config: Config = toml::from_str(&text)
             .map_err(|e| ConfigError::Parse(format!("{}: {e}", path.display())))?;
         let warnings = collect_unknown_keys(&raw);
@@ -495,15 +429,11 @@ pub(crate) const KNOWN_GENERAL: &[&str] = &[
     "font_size", "font_quality", "fallback_fonts", "line_spacing", "pad_x", "pad_y",
     "scrollback_lines", "copy_on_select", "allow_clipboard_read", "right_click", "confirm_close", "cursor_blink",
     "cursor", "bell", "scroll_on_keystroke", "scroll_on_output", "mouse_wheel_lines",
-    "alt_screen_scroll", "win32_input_mode", "default_shell", "window_cols", "window_rows", "ssh",
+    "alt_screen_scroll", "win32_input_mode", "default_shell", "window_cols", "window_rows",
 ];
-/// Known keys of `[general.ssh]`.
-pub(crate) const KNOWN_SSH: &[&str] =
-    &["known_hosts_file", "use_agent", "agent_pipes", "keepalive_secs", "connect_timeout_secs"];
 /// Known keys of `[profiles.<name>]`.
 pub(crate) const KNOWN_PROFILE: &[&str] = &[
-    "kind", "host", "port", "user", "identity", "auth", "jump", "host_key_policy",
-    "keepalive_secs", "use_agent", "term", "env", "remote_command", "shell", "cwd", "command",
+    "kind", "env", "shell", "cwd", "command",
     "theme", "font_family", "font_size", "encoding",
 ];
 
@@ -521,9 +451,6 @@ fn collect_unknown_keys(raw: &toml::Table) -> Vec<String> {
     unknown_in(raw, KNOWN_TOP, "", &mut warnings);
     if let Some(toml::Value::Table(general)) = raw.get("general") {
         unknown_in(general, KNOWN_GENERAL, "general.", &mut warnings);
-        if let Some(toml::Value::Table(ssh)) = general.get("ssh") {
-            unknown_in(ssh, KNOWN_SSH, "general.ssh.", &mut warnings);
-        }
     }
     if let Some(toml::Value::Table(profiles)) = raw.get("profiles") {
         for (name, value) in profiles {
@@ -554,10 +481,7 @@ impl fmt::Display for ConfigIssue {
 }
 
 impl Config {
-    /// Checks the structural invariants the GUI and CLI rely on: the default
-    /// profile exists, jump targets exist and form no cycle, SSH profiles
-    /// have a host, ports are in 1..=65535, font sizes are positive and
-    /// theme names are non-empty.
+    /// Check the default profile and appearance settings.
     pub fn validate(&self) -> Vec<ConfigIssue> {
         let mut issues = Vec::new();
 
@@ -596,36 +520,6 @@ impl Config {
             if name.trim().is_empty() {
                 issues.push(ConfigIssue { path: path.clone(), message: "profile name is empty".into() });
             }
-            if profile.kind == ProfileKind::Ssh {
-                let host = profile.host.as_deref().map(str::trim).unwrap_or("");
-                if host.is_empty() {
-                    issues.push(ConfigIssue {
-                        path: format!("{path}.host"),
-                        message: "ssh profile has no host".into(),
-                    });
-                }
-            }
-            if let Some(port) = profile.port {
-                if port == 0 {
-                    issues.push(ConfigIssue {
-                        path: format!("{path}.port"),
-                        message: "port must be 1..=65535".into(),
-                    });
-                }
-            }
-            if let Some(jump) = &profile.jump {
-                if jump.trim().is_empty() {
-                    issues.push(ConfigIssue {
-                        path: format!("{path}.jump"),
-                        message: "jump profile name is empty".into(),
-                    });
-                } else if !self.profiles.contains_key(jump) {
-                    issues.push(ConfigIssue {
-                        path: format!("{path}.jump"),
-                        message: format!("jump profile \"{jump}\" does not exist"),
-                    });
-                }
-            }
             if let Some(size) = profile.font_size {
                 if !(size > 0.0) {
                     issues.push(ConfigIssue {
@@ -641,48 +535,6 @@ impl Config {
                         message: "theme name is empty".into(),
                     });
                 }
-            }
-        }
-
-        // Jump cycles: iterative DFS over the jump graph. A node found on
-        // the current stack means a cycle; it is reported once, from the
-        // node where the loop closes.
-        const WHITE: u8 = 0;
-        const GREY: u8 = 1;
-        let mut colour: BTreeMap<&str, u8> =
-            self.profiles.keys().map(|k| (k.as_str(), WHITE)).collect();
-        let mut stack: Vec<&str> = Vec::new();
-        for name in self.profiles.keys() {
-            if colour.get(name.as_str()).copied() != Some(WHITE) {
-                continue;
-            }
-            let mut current = Some(name.as_str());
-            while let Some(node) = current {
-                match colour.get(node).copied() {
-                    Some(GREY) => {
-                        let start = stack.iter().position(|n| *n == node).unwrap_or(0);
-                        let cycle: Vec<&str> = stack[start..].to_vec();
-                        let chain = cycle.join(" -> ");
-                        issues.push(ConfigIssue {
-                            path: format!("profiles.{node}.jump"),
-                            message: format!("jump chain forms a cycle: {chain} -> {node}"),
-                        });
-                        current = None;
-                    }
-                    Some(WHITE) => {
-                        colour.insert(node, GREY);
-                        stack.push(node);
-                        current = self
-                            .profiles
-                            .get(node)
-                            .and_then(|p| p.jump.as_deref())
-                            .filter(|j| self.profiles.contains_key(*j));
-                    }
-                    _ => current = None, // already explored
-                }
-            }
-            while let Some(top) = stack.pop() {
-                colour.insert(top, 2); // BLACK
             }
         }
 
@@ -770,30 +622,14 @@ mod tests {
         config.general.default_shell = Some(r"C:\Windows\System32\cmd.exe".into());
         config.general.window_cols = 80;
         config.general.window_rows = 25;
-        config.general.ssh.known_hosts_file = Some(PathBuf::from("kh"));
-        config.general.ssh.use_agent = false;
-        config.general.ssh.agent_pipes = vec!["pipe1".into()];
-        config.general.ssh.keepalive_secs = 11;
-        config.general.ssh.connect_timeout_secs = 12;
 
         let mut env = BTreeMap::new();
         env.insert("LANG".to_string(), "de_DE.UTF-8".to_string());
         config.profiles.insert(
             "web".into(),
             Profile {
-                kind: ProfileKind::Ssh,
-                host: Some("example.com".into()),
-                port: Some(2222),
-                user: Some("adm".into()),
-                identity: Some(PathBuf::from(r"C:\keys\id_ed25519.ppk")),
-                auth: Some(AuthKind::Key),
-                jump: Some("bastion".into()),
-                host_key_policy: Some(HostKeyPolicy::AcceptNew),
-                keepalive_secs: Some(15),
-                use_agent: Some(false),
-                term: Some("xterm".into()),
+                kind: ProfileKind::Local,
                 env,
-                remote_command: Some("uname -a".into()),
                 shell: None,
                 cwd: None,
                 command: None,
@@ -802,10 +638,6 @@ mod tests {
                 font_size: Some(10.0),
                 encoding: Some("gbk".into()),
             },
-        );
-        config.profiles.insert(
-            "bastion".into(),
-            Profile { kind: ProfileKind::Ssh, host: Some("bastion.example.com".into()), port: Some(22), ..Profile::default() },
         );
         config.profiles.insert(
             "local".into(),
@@ -845,21 +677,15 @@ mod tests {
 theme = \"Dracula\"
 bogus_setting = 1
 
-[general.ssh]
-use_agent = true
-wat = false
-
 [profiles.dev]
-host = \"h\"
 colur = \"red\"
 ",
         )
         .expect("write");
         let loaded = Config::load_from(&path).expect("load");
         assert_eq!(loaded.config.general.theme, Some("Dracula".into()));
-        assert_eq!(loaded.warnings.len(), 3, "{:?}", loaded.warnings);
+        assert_eq!(loaded.warnings.len(), 2, "{:?}", loaded.warnings);
         assert!(loaded.warnings.iter().any(|w| w.contains("general.bogus_setting")));
-        assert!(loaded.warnings.iter().any(|w| w.contains("general.ssh.wat")));
         assert!(loaded.warnings.iter().any(|w| w.contains("profiles.dev.colur")));
         std::fs::remove_dir_all(&dir).ok();
     }
@@ -902,13 +728,6 @@ colur = \"red\"
         config.general.font_size = Some(0.0);
         config.general.theme = Some("  ".into());
         config.profiles.insert(
-            "nossh".into(),
-            Profile { kind: ProfileKind::Ssh, host: None, port: Some(0), ..Profile::default() },
-        );
-        config.profiles.insert("a".into(), Profile { jump: Some("b".into()), ..Profile::default() });
-        config.profiles.insert("b".into(), Profile { jump: Some("a".into()), ..Profile::default() });
-        config.profiles.insert("self".into(), Profile { jump: Some("self".into()), ..Profile::default() });
-        config.profiles.insert(
             "emptytheme".into(),
             Profile { theme: Some("".into()), font_size: Some(-2.0), ..Profile::default() },
         );
@@ -918,17 +737,6 @@ colur = \"red\"
         assert!(issues.iter().any(|i| i.path == "general.default_profile"), "{text:?}");
         assert!(issues.iter().any(|i| i.path == "general.font_size"), "{text:?}");
         assert!(issues.iter().any(|i| i.path == "general.theme"), "{text:?}");
-        assert!(issues.iter().any(|i| i.path == "profiles.nossh.host"), "{text:?}");
-        assert!(issues.iter().any(|i| i.path == "profiles.nossh.port"), "{text:?}");
-        // a -> b -> a and self -> self: two cycles.
-        let cycles = issues.iter().filter(|i| i.message.contains("cycle")).count();
-        assert_eq!(cycles, 2, "cycles: {text:?}");
-        // Jump targets exist here, so no jump issue says "does not exist"
-        // (the default_profile issue legitimately does).
-        assert!(
-            !issues.iter().any(|i| i.path.ends_with(".jump") && i.message.contains("does not exist")),
-            "{text:?}"
-        );
         assert!(issues.iter().any(|i| i.path == "profiles.emptytheme.font_size"), "{text:?}");
         assert!(issues.iter().any(|i| i.path == "profiles.emptytheme.theme"), "{text:?}");
 

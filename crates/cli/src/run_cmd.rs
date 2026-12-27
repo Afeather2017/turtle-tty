@@ -1,17 +1,15 @@
-//! Headless SSH, local shell and command sessions. They share the same
+//! Headless local shell and command sessions. They share the same
 //! emulator, reply handling, wait logic and capture format.
 
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use putty_config::{Config, Profile, ProfileKind};
+use putty_config::{Config, Profile};
 use putty_ipc::{
     capture_screen, normalize_send_text, parse_key_stroke, CaptureData, CaptureFormat,
     CaptureOptions, KeyStroke,
 };
-use putty_ssh::{connect, KnownHosts, PromptRequest, Prompter};
 use putty_transport::{Control, Reader, Session, Writer};
 use crate::spawn_local;
 use putty_vt::Terminal;
@@ -49,12 +47,6 @@ fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i
         .ok_or_else(|| CliError::not_found(format!("no profile named {profile_name:?}")))?
         .clone();
 
-    if profile.kind == ProfileKind::Ssh
-        && profile.remote_command.as_deref().is_some_and(|cmd| !cmd.trim().is_empty())
-        && args.has("command")
-    {
-        return Err(CliError::usage("this SSH profile already has remote_command set; use --send to provide stdin"));
-    }
     let (cols, rows) = size_from_args(&general, args)?;
     let timeout_ms = match args.int_value("timeout") {
         Ok(Some(v)) if v >= 0 => (v as u64).saturating_mul(1000),
@@ -126,7 +118,8 @@ fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i
     };
 
     // ---- open ----------------------------------------------------------
-    let session = spawn_transport(&profile, profile_name, &loaded.config, cols, rows, args)?;
+    let transport = spawn_local(&profile, &general, cols, rows).map_err(CliError::error)?;
+    let session = wire_up(transport, cols, rows, &profile, &general)?;
     let cells = args.has("cells");
     let capture_opts = CaptureOptions {
         scrollback,
@@ -227,127 +220,6 @@ struct HeadlessSession {
     writer: Arc<Mutex<Box<dyn Writer>>>,
     control: Box<dyn Control>,
     done: std::sync::mpsc::Receiver<()>,
-}
-
-/// Opens the configured transport and feeds its bytes into the emulator.
-fn spawn_transport(
-    profile: &Profile,
-    profile_name: &str,
-    config: &Config,
-    cols: u16,
-    rows: u16,
-    args: &Args,
-) -> Result<HeadlessSession, CliError> {
-    let general = &config.general;
-    match profile.kind {
-        ProfileKind::Ssh => spawn_ssh(profile, profile_name, config, cols, rows, args),
-        ProfileKind::Local | ProfileKind::Command => {
-            let session = spawn_local(profile, general, cols, rows).map_err(CliError::error)?;
-            wire_up(session, cols, rows, profile, general)
-        }
-    }
-}
-
-/// The non-interactive prompter of the CLI: answers password prompts from
-/// `--password-file` / `$PUTTY_RS_PASSWORD`, refuses everything else fast,
-/// and records whether a password was requested (to give a clear error).
-struct CliPrompter {
-    password: Option<String>,
-    wanted_password: AtomicBool,
-}
-
-impl Prompter for CliPrompter {
-    fn prompt(&self, request: PromptRequest) -> Option<String> {
-        if std::env::var_os("PUTTY_RUN_DEBUG_PROMPTS").is_some() {
-            eprintln!(
-                "[prompt] title={:?} secret={} msg={:?}",
-                request.title, request.secret, request.message
-            );
-        }
-        if request.secret {
-            if let Some(password) = &self.password {
-                return Some(password.clone());
-            }
-            self.wanted_password.store(true, Ordering::SeqCst);
-        }
-        None
-    }
-}
-
-fn spawn_ssh(
-    profile: &Profile,
-    profile_name: &str,
-    config: &Config,
-    cols: u16,
-    rows: u16,
-    args: &Args,
-) -> Result<HeadlessSession, CliError> {
-    let general = &config.general;
-    let info = profile.ssh_target();
-    if info.host.trim().is_empty() {
-        return Err(CliError::error(format!(
-            "profile {profile_name:?} has no host (putty-rs profile set {profile_name} host=…)"
-        )));
-    }
-
-    let mut target = crate::ssh_target(profile, config, cols, rows).map_err(CliError::error)?;
-
-    // The password: --password-file wins over the environment variable.
-    let password = match args.value("password-file") {
-        Some(path) => {
-            let text = std::fs::read_to_string(path)
-                .map_err(|e| CliError::error(format!("cannot read --password-file {path}: {e}")))?;
-            Some(text.trim_end_matches(['\r', '\n']).to_string())
-        }
-        None => std::env::var("PUTTY_RS_PASSWORD").ok().filter(|p| !p.is_empty()),
-    };
-
-    // Remember the first key across runs. Do not modify the OpenSSH store
-    // implicitly in non-interactive mode.
-    let known_hosts_path = args.value("known-hosts").map(std::path::PathBuf::from)
-        .or_else(|| general.ssh.known_hosts_file.clone())
-        .unwrap_or_else(|| putty_config::config_dir().join("known_hosts"));
-    let prompter = Arc::new(CliPrompter {
-        password,
-        wanted_password: AtomicBool::new(false),
-    });
-    let known_hosts = Arc::new(
-        KnownHosts::load(&known_hosts_path)
-            .map_err(|e| {
-                CliError::error(format!("cannot load {}: {e}", known_hosts_path.display()))
-            })?
-            .with_policy(target.host_key_policy)
-            .with_prompter(prompter.clone()),
-    );
-
-    let mut profile_hop = profile;
-    let mut hop = &mut target;
-    loop {
-        hop.known_hosts_path = Some(known_hosts_path.clone());
-        if profile_hop.host_key_policy.is_none() {
-            hop.host_key_policy = putty_ssh::HostKeyPolicy::AcceptNew;
-        }
-        let Some(next) = hop.jump.as_deref_mut() else { break };
-        let name = profile_hop.jump.as_deref().ok_or_else(|| CliError::error("missing jump name"))?;
-        profile_hop = config.profiles.get(name).ok_or_else(|| CliError::not_found("missing jump profile"))?;
-        hop = next;
-    }
-    match connect(&target, prompter.clone(), known_hosts) {
-        Ok(session) => wire_up(session, cols, rows, profile, general),
-        Err(error) => {
-            // The prompter refuses password prompts when no password is
-            // configured; that surfaces as a cancelled prompt (or an auth
-            // failure, depending on how far the handshake got).
-            let password_wanted = prompter.wanted_password.load(Ordering::SeqCst);
-            if password_wanted && (error.is_auth_failure() || error.is_cancelled()) {
-                return Err(CliError::error(
-                    "the server asked for a password but none is available — \
-                     pass --password-file PATH or set $PUTTY_RS_PASSWORD",
-                ));
-            }
-            Err(CliError::error(format!("cannot connect: {error}")))
-        }
-    }
 }
 
 /// Feeds the emulator from the session's reader on a background thread and

@@ -29,8 +29,8 @@ fn ping_and_sessions_over_the_pipe() {
     let sessions = client.request(&Request::Sessions).expect("sessions");
     let value = ok_result(sessions);
     assert_eq!(value["sessions"][0]["id"], "s1");
-    assert_eq!(value["sessions"][0]["kind"], "ssh");
-    assert_eq!(value["sessions"][0]["title"], "ssh: dev");
+    assert_eq!(value["sessions"][0]["kind"], "local");
+    assert_eq!(value["sessions"][0]["title"], "local: dev");
     server.stop();
 }
 
@@ -244,7 +244,6 @@ impl Backend for GrowingBackend {
             title: "growing".into(),
             profile: None,
             kind: SessionKind::Local,
-            host: None,
             cols: 40,
             rows: 10,
             connected: true,

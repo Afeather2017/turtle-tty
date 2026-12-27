@@ -1,5 +1,5 @@
 //! Shared queues between the GUI thread and the per-pane threads (readers,
-//! SSH connectors, prompters). All wake-ups are `PostMessageW` calls into
+//! process startup). All wake-ups are `PostMessageW` calls into
 //! the main window, coalesced with per-pipe "pending" flags so a `cat` of a
 //! huge file cannot flood the message queue.
 
@@ -19,8 +19,6 @@ pub const WM_APP_WAKE: u32 = putty_ipc::WAKE_MESSAGE;
 pub const WM_APP_OUTPUT: u32 = WM_APP + 2;
 /// A session-level event is queued (connected / failed / exited).
 pub const WM_APP_EVENT: u32 = WM_APP + 3;
-/// A prompt needs the UI thread to show its dialog.
-pub const WM_APP_PROMPT: u32 = WM_APP + 4;
 
 /// HWND is a thread-affine resource but *posting* to one is safe from any
 /// thread; this wrapper only ever posts.
@@ -141,7 +139,7 @@ impl OutputPipe {
 
 /// Session-level events from the per-pane threads.
 pub enum SessionEvent {
-    /// The SSH connector finished (success or error).
+    /// The local startup worker finished.
     Connected {
         pane: u32,
         session: Result<Session, String>,
@@ -185,64 +183,6 @@ impl Inbox {
     pub fn drain(&self) -> Vec<SessionEvent> {
         let mut q = lock(&self.events);
         q.drain(..).collect()
-    }
-}
-
-/// One prompt waiting for the user (marshalled from the SSH thread).
-pub struct PromptJob {
-    pub pane: u32,
-    pub request: putty_ssh::PromptRequest,
-    pub reply: std::sync::mpsc::Sender<Option<String>>,
-}
-
-pub struct PromptQueue {
-    jobs: Mutex<Option<VecDeque<PromptJob>>>,
-    hwnd: AtomicIsize,
-}
-
-impl PromptQueue {
-    pub fn new() -> PromptQueue {
-        PromptQueue {
-            jobs: Mutex::new(Some(VecDeque::new())),
-            hwnd: AtomicIsize::new(0),
-        }
-    }
-
-    pub fn attach(&self, hwnd: SendHwnd) {
-        self.hwnd.store(hwnd.0, Ordering::SeqCst);
-    }
-
-    pub fn push(&self, job: PromptJob) {
-        let mut guard = lock(&self.jobs);
-        let Some(q) = guard.as_mut() else { return };
-        q.push_back(job);
-        let hwnd = self.hwnd.load(Ordering::SeqCst);
-        if hwnd != 0 {
-            SendHwnd(hwnd).post(WM_APP_PROMPT, 0);
-        }
-    }
-
-    // Dropping the replies wakes blocked connectors, including a push
-    // racing with shutdown. No more messages go to a recycled HWND.
-    pub fn shutdown(&self) {
-        let mut jobs = lock(&self.jobs);
-        self.hwnd.store(0, Ordering::SeqCst);
-        *jobs = None;
-    }
-
-    pub fn cancel(&self, pane: u32) {
-        if let Some(q) = lock(&self.jobs).as_mut() {
-            q.retain(|job| job.pane != pane);
-        }
-    }
-
-    pub fn has_jobs(&self) -> bool {
-        lock(&self.jobs).as_ref().is_some_and(|q| !q.is_empty())
-    }
-
-    /// Pops the next job to show (UI thread).
-    pub fn pop(&self) -> Option<PromptJob> {
-        lock(&self.jobs).as_mut()?.pop_front()
     }
 }
 
@@ -297,42 +237,4 @@ mod tests {
         assert!(inbox.drain().is_empty());
     }
 
-    #[test]
-    fn closing_the_window_releases_prompt_waiters_and_rejects_late_prompts() {
-        let q = PromptQueue::new();
-        for pane in [1, 2] {
-            let (tx, rx) = std::sync::mpsc::channel();
-            q.push(PromptJob {
-                pane,
-                request: putty_ssh::PromptRequest::new("t", "m"),
-                reply: tx,
-            });
-            if pane == 1 {
-                q.shutdown();
-            }
-            assert!(matches!(
-                rx.try_recv(),
-                Err(std::sync::mpsc::TryRecvError::Disconnected)
-            ));
-        }
-    }
-
-    #[test]
-    fn prompt_queue_is_fifo() {
-        let q = PromptQueue::new();
-        let (tx, _rx) = std::sync::mpsc::channel();
-        q.push(PromptJob {
-            pane: 3,
-            request: putty_ssh::PromptRequest::new("t", "m"),
-            reply: tx.clone(),
-        });
-        q.push(PromptJob {
-            pane: 4,
-            request: putty_ssh::PromptRequest::new("t", "m"),
-            reply: tx,
-        });
-        assert_eq!(q.pop().expect("job").pane, 3);
-        assert_eq!(q.pop().expect("job").pane, 4);
-        assert!(q.pop().is_none());
-    }
 }

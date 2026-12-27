@@ -1,6 +1,4 @@
-//! The config-side commands (theme/profile/config/import) against a temp
-//! config dir (`PUTTY_RS_CONFIG_DIR`), including a PuTTY import from a
-//! temporary registry key that is always deleted.
+//! The config-side commands (theme/profile/config) against a temp config directory.
 
 mod common;
 
@@ -41,8 +39,8 @@ theme = \"Breeze\"   # favourite
 
 [profiles.dev]
 # the main dev box
-host = \"10.0.0.5\"
-user = \"root\"
+shell = \"cmd.exe\"
+theme = \"root\"
 ";
 
 #[test]
@@ -77,12 +75,9 @@ fn config_path_show_get_set_validate() {
     let (code, out, err) = run_cli(&link, &["config", "get", "theme"]);
     assert_eq!(code, 0, "{err}");
     assert_eq!(out.trim(), "Breeze");
-    let (code, out, _) = run_cli(&link, &["config", "get", "profiles.dev.host"]);
+    let (code, out, _) = run_cli(&link, &["config", "get", "profiles.dev.shell"]);
     assert_eq!(code, 0);
-    assert_eq!(out.trim(), "10.0.0.5");
-    let (code, out, _) = run_cli(&link, &["config", "get", "ssh.keepalive_secs"]);
-    assert_eq!(code, 0);
-    assert_eq!(out.trim(), "30");
+    assert_eq!(out.trim(), "cmd.exe");
     let (code, _, err) = run_cli(&link, &["config", "get", "no.such.key"]);
     assert_eq!(code, 2, "{err}");
 
@@ -107,15 +102,12 @@ fn config_path_show_get_set_validate() {
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("is valid"), "{out}");
 
-    // validate: broken config (ssh profile without host)
-    std::fs::write(
-        guard.config_file(),
-        "[profiles.bad]\nkind = \"ssh\"\n",
-    )
-    .expect("write");
-    let (code, out, _) = run_cli(&link, &["config", "validate"]);
-    assert_eq!(code, 5);
-    assert!(out.contains("profiles.bad.host"), "{out}");
+    for body in ["kind = 'ssh'", "host = 'example.org'", "remote_command = 'date'"] {
+        std::fs::write(guard.config_file(), format!("[profiles.bad]\n{body}\n")).unwrap();
+        let (code, out, err) = run_cli(&link, &["config", "validate"]);
+        assert_eq!(code, 5);
+        assert!(format!("{out}{err}").contains("profiles.bad"), "{out}{err}");
+    }
 }
 
 #[test]
@@ -128,19 +120,17 @@ fn profile_add_show_set_rename_default_remove() {
     assert_eq!(code, 0);
     assert!(out.contains("no profiles"), "{out}");
 
-    // add an ssh profile
     let (code, _, err) = run_cli(
         &link,
         &[
             "profile", "add", "--name", "web",
-            "--host", "example.com", "--user", "root", "--port", "2222",
-            "--auth", "key", "--identity", "C:\\keys\\id.ppk", "--term", "xterm",
+            "--shell", "cmd.exe",
         ],
     );
     assert_eq!(code, 0, "{err}");
     let text = std::fs::read_to_string(guard.config_file()).expect("read");
     assert!(text.contains("[profiles.web]"), "{text}");
-    assert!(text.contains("2222"), "{text}");
+    assert!(text.contains("cmd.exe"));
     assert!(matches!(link.borrow().seen.last(), Some(putty_ipc::Request::ReloadConfig)));
     assert_eq!(run_cli(&link, &["profile", "set", "web", "port=0"]).0, 1);
     // A fresh file starts the profiles section directly at the first
@@ -168,18 +158,18 @@ fn profile_add_show_set_rename_default_remove() {
     let (code, out, err) = run_cli(&link, &["profile", "show", "dev"]);
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("[profiles.dev]"), "{out}");
-    assert!(out.contains("10.0.0.5"), "{out}");
+    assert!(out.contains("cmd.exe"), "{out}");
     let (code, _, _) = run_cli(&link, &["profile", "show", "ghost"]);
     assert_eq!(code, 2);
 
     // set keeps comments; empty value removes
-    let (code, _, err) = run_cli(&link, &["profile", "set", "dev", "port=2223"]);
+    let (code, _, err) = run_cli(&link, &["profile", "set", "dev", "font_size=12"]);
     assert_eq!(code, 0, "{err}");
-    let (code, out, _) = run_cli(&link, &["profile", "set", "dev", "user="]);
+    let (code, out, _) = run_cli(&link, &["profile", "set", "dev", "theme="]);
     assert_eq!(code, 0, "{out}");
     let loaded = putty_config::Config::load_from(&guard.config_file()).expect("load");
-    assert_eq!(loaded.config.profiles["dev"].port, Some(2223));
-    assert_eq!(loaded.config.profiles["dev"].user, None);
+    assert_eq!(loaded.config.profiles["dev"].font_size, Some(12.0));
+    assert_eq!(loaded.config.profiles["dev"].theme, None);
     let text = std::fs::read_to_string(guard.config_file()).expect("read");
     assert!(text.contains("# the main dev box"), "{text}");
     let (code, _, _) = run_cli(&link, &["profile", "set", "dev", "wat=1"]);
@@ -283,239 +273,4 @@ theme = \"Breeze\"
     // subcommand-less -> usage
     let (code, _, _) = run_cli(&link, &["theme"]);
     assert_eq!(code, 1);
-}
-
-// ---- PuTTY import from a temporary registry key ---------------------------
-
-mod registry {
-    use windows::core::PCWSTR;
-    use windows::Win32::Foundation::{ERROR_SUCCESS, HANDLE};
-    use windows::Win32::System::Registry::{
-        RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegSetValueExW, HKEY, HKEY_CURRENT_USER,
-        KEY_WRITE, REG_CREATED_NEW_KEY, REG_DWORD, REG_OPTION_VOLATILE, REG_SZ,
-        REG_CREATE_KEY_DISPOSITION,
-    };
-
-    fn wide(text: &str) -> Vec<u16> {
-        text.encode_utf16().chain(std::iter::once(0)).collect()
-    }
-
-    /// A temporary volatile registry key, deleted on drop.
-    pub struct TempKey {
-        pub path: String,
-        root: HKEY,
-    }
-
-    impl TempKey {
-        pub fn create(tag: &str) -> TempKey {
-            let path = format!(r"Software\putty-rs-cli-test-{tag}-{}", std::process::id());
-            let mut handle = HKEY::default();
-            let mut disposition = REG_CREATE_KEY_DISPOSITION::default();
-            // SAFETY: plain registry creation with an out-parameter we close
-            // in Drop; volatile so a crash cannot leave it behind.
-            let status = unsafe {
-                RegCreateKeyExW(
-                    HKEY_CURRENT_USER,
-                    PCWSTR::from_raw(wide(&path).as_ptr()),
-                    Some(0),
-                    PCWSTR::null(),
-                    REG_OPTION_VOLATILE,
-                    KEY_WRITE,
-                    None,
-                    &mut handle,
-                    Some(&mut disposition),
-                )
-            };
-            assert_eq!(status, ERROR_SUCCESS, "RegCreateKeyExW failed: {status:?}");
-            assert_eq!(disposition, REG_CREATED_NEW_KEY);
-            TempKey { path, root: handle }
-        }
-
-        pub fn set_string(&self, subkey: Option<&str>, name: &str, value: &str) {
-            let mut handle = self.root;
-            if let Some(subkey) = subkey {
-                // SAFETY: as above; the subkey handle is closed here.
-                let status = unsafe {
-                    RegCreateKeyExW(
-                        self.root,
-                        PCWSTR::from_raw(wide(subkey).as_ptr()),
-                        Some(0),
-                        PCWSTR::null(),
-                        REG_OPTION_VOLATILE,
-                        KEY_WRITE,
-                        None,
-                        &mut handle,
-                        None,
-                    )
-                };
-                assert_eq!(status, ERROR_SUCCESS, "subkey create failed");
-            }
-            let data = wide(value);
-            let mut bytes = Vec::with_capacity(data.len() * 2);
-            for unit in &data {
-                bytes.extend_from_slice(&unit.to_le_bytes());
-            }
-            // SAFETY: `bytes` is the UTF-16 value including its NUL terminator,
-            // exactly what REG_SZ expects.
-            let status = unsafe {
-                RegSetValueExW(
-                    handle,
-                    PCWSTR::from_raw(wide(name).as_ptr()),
-                    Some(0),
-                    REG_SZ,
-                    Some(bytes.as_ref()),
-                )
-            };
-            assert_eq!(status, ERROR_SUCCESS, "RegSetValueExW failed");
-            if handle != self.root {
-                // SAFETY: the subkey handle opened above.
-                unsafe {
-                    let _ = RegCloseKey(handle);
-                }
-            }
-        }
-
-        #[allow(dead_code)]
-        pub fn set_dword(&self, subkey: Option<&str>, name: &str, value: u32) {
-            let mut handle = self.root;
-            if let Some(subkey) = subkey {
-                // SAFETY: as in set_string.
-                let status = unsafe {
-                    RegCreateKeyExW(
-                        self.root,
-                        PCWSTR::from_raw(wide(subkey).as_ptr()),
-                        Some(0),
-                        PCWSTR::null(),
-                        REG_OPTION_VOLATILE,
-                        KEY_WRITE,
-                        None,
-                        &mut handle,
-                        None,
-                    )
-                };
-                assert_eq!(status, ERROR_SUCCESS, "subkey create failed");
-            }
-            let data = value.to_ne_bytes();
-            // SAFETY: `data` is a valid DWORD-sized buffer.
-            let status = unsafe {
-                RegSetValueExW(
-                    handle,
-                    PCWSTR::from_raw(wide(name).as_ptr()),
-                    Some(0),
-                    REG_DWORD,
-                    Some(data.as_ref()),
-                )
-            };
-            assert_eq!(status, ERROR_SUCCESS, "RegSetValueExW failed");
-            if handle != self.root {
-                // SAFETY: the subkey handle opened above.
-                unsafe {
-                    let _ = RegCloseKey(handle);
-                }
-            }
-        }
-    }
-
-    impl Drop for TempKey {
-        fn drop(&mut self) {
-            // SAFETY: deletes the key we created (and its subtree).
-            unsafe {
-                let status = RegDeleteTreeW(HKEY(HKEY_CURRENT_USER.0), PCWSTR::from_raw(wide(&self.path).as_ptr()));
-                let _ = HANDLE(std::ptr::null_mut());
-                assert_eq!(status, ERROR_SUCCESS, "RegDeleteTreeW failed: {status:?}");
-            }
-            // SAFETY: close the root handle opened in create().
-            unsafe {
-                let _ = RegCloseKey(self.root);
-            }
-        }
-    }
-}
-
-#[test]
-fn import_putty_dry_run_and_real_from_temp_registry_key() {
-    let guard = Guarded::new("importputty");
-    let link = common::fake_link();
-
-    let key = registry::TempKey::create("sessions");
-    // One ssh session with custom colours (-> also a generated theme) and
-    // one non-ssh session that must be ignored.
-    key.set_string(Some("devbox"), "Protocol", "ssh");
-    key.set_string(Some("devbox"), "HostName", "dev.example.com");
-    key.set_string(Some("devbox"), "UserName", "root");
-    key.set_dword(Some("devbox"), "PortNumber", 2222);
-    key.set_string(Some("devbox"), "Colour0", "255,0,0");
-    key.set_string(Some("serial"), "Protocol", "serial");
-    key.set_string(Some("serial"), "HostName", "COM3");
-
-    let root = format!(r"HKCU\{}", key.path);
-    // Dry run: reports, writes nothing.
-    let (code, out, err) = run_cli(&link, &["import", "putty", "--dry-run", "--root", &root]);
-    assert_eq!(code, 0, "{err}");
-    assert!(out.contains("devbox"), "{out}");
-    assert!(out.contains("dry run"), "{out}");
-    assert!(!guard.config_file().exists(), "dry run must not write config");
-
-    // Real run: profile + theme land.
-    let (code, out, err) = run_cli(&link, &["import", "putty", "--root", &root]);
-    assert_eq!(code, 0, "{err}");
-    assert!(out.contains("imported profile \"devbox\""), "{out}");
-    assert!(out.contains("theme"), "{out}");
-    assert!(matches!(
-        link.borrow().seen.last(),
-        Some(putty_ipc::Request::ReloadConfig)
-    ));
-
-    let loaded = putty_config::Config::load_from(&guard.config_file()).expect("load");
-    let dev = loaded.config.profiles.get("devbox").expect("profile imported");
-    assert_eq!(dev.host.as_deref(), Some("dev.example.com"));
-    assert_eq!(dev.user.as_deref(), Some("root"));
-    assert_eq!(dev.port, Some(2222));
-    assert!(dev.theme.is_some(), "custom colours produce a theme");
-
-    // Importing again skips the existing profile.
-    let (code, out, _) = run_cli(&link, &["import", "putty", "--root", &root]);
-    assert_eq!(code, 0);
-    assert!(out.contains("skipped \"devbox\""), "{out}");
-    // TempKey::drop asserts the registry key is gone.
-}
-
-#[test]
-fn import_ssh_config_from_temp_file() {
-    let guard = Guarded::new("importssh");
-    let link = common::fake_link();
-
-    let file = guard.dir.join("ssh_config");
-    std::fs::write(
-        &file,
-        "\
-Host web
-    HostName web.example.com
-    User admin
-    Port 2200
-
-Host *
-    ServerAliveInterval 30
-",
-    )
-    .expect("write");
-    let (code, out, err) =
-        run_cli(&link, &["import", "ssh-config", "--file", file.to_string_lossy().as_ref()]);
-    assert_eq!(code, 0, "{err}");
-    assert!(out.contains("web"), "{out}");
-    let loaded = putty_config::Config::load_from(&guard.config_file()).expect("load");
-    let web = loaded.config.profiles.get("web").expect("web imported");
-    assert_eq!(web.host.as_deref(), Some("web.example.com"));
-    assert_eq!(web.port, Some(2200));
-    assert_eq!(web.user.as_deref(), Some("admin"));
-
-    // dry-run writes nothing
-    let dir2 = common::temp_config_dir("importssh2");
-    std::env::set_var("PUTTY_RS_CONFIG_DIR", &dir2);
-    let (code, out, _) = run_cli(&link, &["import", "ssh-config", "--file", file.to_string_lossy().as_ref(), "--dry-run"]);
-    assert_eq!(code, 0);
-    assert!(out.contains("dry run"), "{out}");
-    assert!(!dir2.join("config.toml").exists());
-    std::env::remove_var("PUTTY_RS_CONFIG_DIR");
-    let _ = std::fs::remove_dir_all(dir2);
 }

@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use putty_config::{
-    config_file, AuthKind, Config, ConfigStore, HostKeyPolicy, Profile, ProfileKind, ProfilePatch,
+    config_file, Config, ConfigStore, Profile, ProfileKind, ProfilePatch,
     SetOpt,
 };
 
@@ -60,20 +60,17 @@ fn list(out: &mut dyn Write) -> Result<(), CliError> {
     let entries = ConfigStore::list_profiles(&config_path())
         .map_err(|e| CliError::error(format!("{e}")))?;
     if entries.is_empty() {
-        let _ = writeln!(out, "no profiles (add one with `putty-rs profile add --name N --host H`)");
+        let _ = writeln!(out, "no profiles (add one with `putty-rs profile add --name N --kind local`)");
         return Ok(());
     }
     for entry in entries {
         let marker = if entry.is_default { "*" } else { " " };
         let _ = writeln!(
             out,
-            "{} {:<14} {:<7} {}:{}  user={}{}",
+            "{} {:<14} {:<7}{}",
             marker,
             entry.name,
             kind_name(entry.kind),
-            entry.host.as_deref().unwrap_or("-"),
-            entry.port.map_or("-".to_string(), |p| p.to_string()),
-            entry.user.as_deref().unwrap_or("-"),
             if entry.is_default { "  (default)" } else { "" },
         );
     }
@@ -82,7 +79,6 @@ fn list(out: &mut dyn Write) -> Result<(), CliError> {
 
 fn kind_name(kind: ProfileKind) -> &'static str {
     match kind {
-        ProfileKind::Ssh => "ssh",
         ProfileKind::Local => "local",
         ProfileKind::Command => "command",
     }
@@ -90,26 +86,10 @@ fn kind_name(kind: ProfileKind) -> &'static str {
 
 fn parse_kind(text: &str) -> Result<ProfileKind, CliError> {
     match text.to_ascii_lowercase().as_str() {
-        "ssh" => Ok(ProfileKind::Ssh),
         "local" => Ok(ProfileKind::Local),
         "command" => Ok(ProfileKind::Command),
         other => Err(CliError::usage(format!(
-            "--kind must be ssh, local or command (got {other:?})"
-        ))),
-    }
-}
-
-fn parse_auth(text: &str) -> Result<AuthKind, CliError> {
-    match text.to_ascii_lowercase().as_str() {
-        "auto" => Ok(AuthKind::Auto),
-        "agent" => Ok(AuthKind::Agent),
-        "key" => Ok(AuthKind::Key),
-        "password" => Ok(AuthKind::Password),
-        "keyboard_interactive" | "keyboard-interactive" | "ki" => {
-            Ok(AuthKind::KeyboardInteractive)
-        }
-        other => Err(CliError::usage(format!(
-            "--auth must be auto, agent, key, password or keyboard_interactive (got {other:?})"
+            "--kind must be local or command (got {other:?})"
         ))),
     }
 }
@@ -123,35 +103,10 @@ fn add(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
             .cloned()
             .ok_or_else(|| CliError::usage("profile add needs --name N"))?,
     };
+    args.check_flags(&["name", "kind", "shell", "command", "theme"])?;
     let mut profile = Profile::default();
     if let Some(kind) = args.value("kind") {
         profile.kind = parse_kind(kind)?;
-    }
-    if let Some(host) = args.value("host") {
-        profile.host = Some(host.to_string());
-    }
-    if let Some(user) = args.value("user") {
-        profile.user = Some(user.to_string());
-    }
-    if let Some(port) = args.int_value("port").map_err(|m| CliError::usage(m))? {
-        let port = u16::try_from(port).map_err(|_| CliError::usage("--port must be 1..=65535"))?;
-        if port == 0 { return Err(CliError::usage("--port must be 1..=65535")); }
-        profile.port = Some(port);
-    }
-    if let Some(identity) = args.value("identity") {
-        profile.identity = Some(PathBuf::from(identity));
-    }
-    if let Some(auth) = args.value("auth") {
-        profile.auth = Some(parse_auth(auth)?);
-    }
-    if let Some(command) = args.value("remote-command") {
-        profile.remote_command = Some(command.to_string());
-    }
-    if let Some(jump) = args.value("jump") {
-        profile.jump = Some(jump.to_string());
-    }
-    if let Some(term) = args.value("term") {
-        profile.term = Some(term.to_string());
     }
     if let Some(theme) = args.value("theme") {
         profile.theme = Some(theme.to_string());
@@ -194,7 +149,7 @@ fn set(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
     let assignment = args
         .positional
         .get(3)
-        .ok_or_else(|| CliError::usage("profile set needs KEY=VALUE (e.g. port=2222)"))?;
+        .ok_or_else(|| CliError::usage("profile set needs KEY=VALUE (e.g. shell=cmd.exe)"))?;
     let (key, value) = assignment
         .split_once('=')
         .ok_or_else(|| CliError::usage(format!("{assignment:?} is not KEY=VALUE")))?;
@@ -224,40 +179,11 @@ fn setopt_patch(key: &str, value: &str) -> Result<ProfilePatch, CliError> {
     let string = || SetOpt::from(value.to_string());
     let mut patch = ProfilePatch::default();
     match key {
-        "host" => patch.host = if empty { SetOpt::Unset } else { string() },
-        "user" => patch.user = if empty { SetOpt::Unset } else { string() },
-        "identity" => {
-            patch.identity = if empty { SetOpt::Unset } else { SetOpt::from(PathBuf::from(value)) }
-        }
-        "jump" => patch.jump = if empty { SetOpt::Unset } else { string() },
-        "term" => patch.term = if empty { SetOpt::Unset } else { string() },
         "shell" => patch.shell = if empty { SetOpt::Unset } else { string() },
-        "remote_command" => patch.remote_command = if empty { SetOpt::Unset } else { string() },
         "command" => patch.command = if empty { SetOpt::Unset } else { string() },
         "theme" => patch.theme = if empty { SetOpt::Unset } else { string() },
         "font_family" => patch.font_family = if empty { SetOpt::Unset } else { string() },
         "encoding" => patch.encoding = if empty { SetOpt::Unset } else { string() },
-        "port" => {
-            patch.port = if empty {
-                SetOpt::Unset
-            } else {
-                let port: u16 = value
-                    .parse()
-                    .map_err(|_| CliError::usage("port must be an integer 1..=65535"))?;
-                if port == 0 { return Err(CliError::usage("port must be an integer 1..=65535")); }
-                SetOpt::from(port)
-            }
-        }
-        "keepalive_secs" => {
-            patch.keepalive_secs = if empty {
-                SetOpt::Unset
-            } else {
-                let secs: u32 = value
-                    .parse()
-                    .map_err(|_| CliError::usage("keepalive_secs must be an integer"))?;
-                SetOpt::from(secs)
-            }
-        }
         "font_size" => {
             patch.font_size = if empty {
                 SetOpt::Unset
@@ -266,23 +192,6 @@ fn setopt_patch(key: &str, value: &str) -> Result<ProfilePatch, CliError> {
                     .parse()
                     .map_err(|_| CliError::usage("font_size must be a number"))?;
                 SetOpt::from(size)
-            }
-        }
-        "use_agent" => {
-            patch.use_agent = if empty {
-                SetOpt::Unset
-            } else {
-                SetOpt::from(parse_bool(value)?)
-            }
-        }
-        "auth" => {
-            patch.auth = if empty { SetOpt::Unset } else { SetOpt::from(parse_auth(value)?) }
-        }
-        "host_key_policy" => {
-            patch.host_key_policy = if empty {
-                SetOpt::Unset
-            } else {
-                SetOpt::from(parse_policy(value)?)
             }
         }
         "cwd" => {
@@ -305,32 +214,12 @@ fn setopt_patch(key: &str, value: &str) -> Result<ProfilePatch, CliError> {
         }
         other => {
             return Err(CliError::usage(format!(
-                "unknown profile key {other:?} (host, port, user, identity, auth, jump, \
-                 host_key_policy, keepalive_secs, use_agent, term, remote_command, shell, cwd, command, \
+                "unknown profile key {other:?} (kind, shell, cwd, command, \
                  theme, font_family, font_size, encoding, env; empty value removes the key)"
             )))
         }
     }
     Ok(patch)
-}
-
-fn parse_bool(value: &str) -> Result<bool, CliError> {
-    match value.to_ascii_lowercase().as_str() {
-        "true" | "yes" | "on" | "1" => Ok(true),
-        "false" | "no" | "off" | "0" => Ok(false),
-        other => Err(CliError::usage(format!("{other:?} is not a boolean"))),
-    }
-}
-
-fn parse_policy(value: &str) -> Result<HostKeyPolicy, CliError> {
-    match value.to_ascii_lowercase().as_str() {
-        "tofu" => Ok(HostKeyPolicy::Tofu),
-        "strict" => Ok(HostKeyPolicy::Strict),
-        "accept_new" | "accept-new" | "acceptnew" => Ok(HostKeyPolicy::AcceptNew),
-        other => Err(CliError::usage(format!(
-            "host_key_policy must be tofu, strict or accept_new (got {other:?})"
-        ))),
-    }
 }
 
 fn remove(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {

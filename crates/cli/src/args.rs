@@ -14,6 +14,12 @@ pub struct Args {
 }
 
 impl Args {
+    pub fn check_flags(&self, allowed: &[&str]) -> Result<(), crate::CliError> {
+        if let Some(key) = self.flags.keys().find(|k| !allowed.contains(&k.as_str())) {
+            return Err(crate::CliError::usage(format!("unknown option --{key}")));
+        }
+        Ok(())
+    }
     /// Scans `args` (arguments after the executable name). Non-UTF-8
     /// arguments are lossily converted (paths in this CLI are textual
     /// anyway).
@@ -23,8 +29,6 @@ impl Args {
         while let Some(arg) = iter.next() {
             let text = arg.to_string_lossy().into_owned();
             if let Some(rest) = text.strip_prefix("--") {
-                // Flags are stored without the leading dashes, so lookups
-                // use `value("password-file")` for `--password-file`.
                 if let Some((name, value)) = rest.split_once('=') {
                     out.flags.entry(name.to_string()).or_default().push(value.to_string());
                 } else {

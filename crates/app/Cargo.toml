@@ -19,7 +19,6 @@ putty-vt = { workspace = true }
 putty-theme = { workspace = true }
 putty-config = { workspace = true }
 putty-transport = { workspace = true }
-putty-ssh = { workspace = true }
 putty-render = { workspace = true }
 putty-ipc = { workspace = true }
 putty-cli = { workspace = true }

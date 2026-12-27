@@ -4,7 +4,7 @@
 
 ## 配置读取与保存
 
-`Config::load_from` 读取 UTF-8 TOML，文件不存在时使用默认配置。`[general]` 保存窗口与终端通用设置，`[general.ssh]` 保存连接默认值，`[profiles.<名称>]` 保存每个会话的差异。未知键产生警告，语法解析和结构校验分开。`validate` 检查默认配置、必要字段和跳板引用等问题。
+`Config::load_from` 读取 UTF-8 TOML，文件不存在时使用默认配置。`[general]` 保存窗口与终端通用设置，`[profiles.<名称>]` 保存每个会话的差异。未知键产生警告，语法解析和结构校验分开。`validate` 检查默认配置和字体大小等问题。
 
 | 用途 | 默认位置 | 覆盖方式 |
 |---|---|---|
@@ -13,12 +13,6 @@
 | 运行状态 | `%LOCALAPPDATA%\putty-rs` | 优先 `PUTTY_RS_STATE_DIR`。仅设配置目录时跟随配置目录 |
 
 `ConfigStore` 用 `toml_edit` 修改目标字段，保留其他表、注释和顺序。`ProfilePatch` 区分保持、设置和移除字段。`write_atomic` 在目标目录写临时文件再重命名，降低中断时留下半份配置的风险。
-
-## 导入和覆盖规则
-
-- [PuTTY 导入器](../../crates/config/src/putty_import.rs)读取当前用户保存的会话，解码注册表子键名称，将 SSH 主机、用户、端口、密钥路径、字体和配色映射到 profile 与主题。
-- [OpenSSH 导入器](../../crates/config/src/ssh_config.rs)从明确写出的 Host 别名创建配置，按匹配顺序保留先得到的值。通配规则提供默认值。遇到不支持的 Match 条件会跳过相应块并给出警告。
-- [导入命令](../../crates/cli/src/import_cmd.rs)支持 `--dry-run` 预览。实际合并时跳过已有同名 profile。导入配置时可以用临时注册表项和示例文件测试，无需修改真实会话。
 
 ## 主题和重载
 

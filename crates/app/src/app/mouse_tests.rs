@@ -1,4 +1,4 @@
-//! Drive a hidden Win32 window and observe the bytes that would go to SSH.
+//! Drive a hidden Win32 window and observe the bytes that would go to the child.
 //! The PTY is represented by a writer, so no server or clipboard is needed.
 
 use super::*;

@@ -1,5 +1,5 @@
 //! One terminal pane: its emulator, palette, session handles and lifecycle.
-//! Probing ConPTY, loading host keys and connecting all run off the UI thread.
+//! ConPTY startup runs off the UI thread.
 //! A worker hands back the session through the inbox.
 
 use std::io;
@@ -7,7 +7,6 @@ use std::sync::Arc;
 
 use putty_config::{Config, General, Profile, ProfileKind};
 use putty_ipc::SessionKind;
-use putty_ssh::{KnownHosts, Prompter, SshTarget};
 use putty_theme::Palette;
 use putty_transport::Session;
 use putty_vt::Terminal;
@@ -28,18 +27,16 @@ pub struct Pane {
     pub title: String,
     pub profile: String,
     pub kind: SessionKind,
-    pub host: Option<String>,
     pub ipc_id: String,
     pub state: PaneState,
     pub banner_hidden: bool,
-    /// Preserve typing during the initial local ConPTY probe. Never queue
-    /// input for SSH while it is asking the user to verify the host.
+    /// Buffer keystrokes until the child is ready.
     pending_input: Vec<u8>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum PaneState {
-    /// The process is starting or SSH is still connecting (banner shows the description).
+    /// The process is starting.
     Connecting { description: String },
     /// The session is live.
     Running,
@@ -84,7 +81,6 @@ impl Pane {
             title: self.display_title(),
             profile: Some(self.profile.clone()),
             kind: self.kind,
-            host: self.host.clone(),
             cols: self.terminal.screen().cols(),
             rows: self.terminal.screen().rows(),
             connected: self.state == PaneState::Running,
@@ -119,7 +115,7 @@ impl Pane {
     }
 
     pub fn starting_local(&self) -> bool {
-        self.kind != SessionKind::Ssh && matches!(self.state, PaneState::Connecting { .. })
+        matches!(self.state, PaneState::Connecting { .. })
     }
 
     /// True when the pane can accept input.
@@ -178,14 +174,12 @@ pub fn new_pane(
         title: String::new(),
         profile: profile_name.to_string(),
         kind: match profile.kind {
-            ProfileKind::Ssh => SessionKind::Ssh,
             ProfileKind::Local => SessionKind::Local,
             ProfileKind::Command => SessionKind::Command,
         },
-        host: profile.host.clone(),
         ipc_id: putty_ipc::new_session_id(),
         state: PaneState::Connecting {
-            description: connecting_text(profile),
+            description: "正在启动本地终端 …".into(),
         },
         pending_input: Vec::new(),
         banner_hidden: false,
@@ -198,51 +192,6 @@ fn seed_colors(terminal: &mut Terminal, palette: &Palette) {
     }
     terminal.set_default_colors(color(palette.foreground), color(palette.background));
     terminal.set_palette(&palette.table.map(color));
-}
-
-fn connecting_text(profile: &Profile) -> String {
-    match profile.kind {
-        ProfileKind::Ssh => {
-            let user = profile.user.clone().unwrap_or_default();
-            let host = profile.host.clone().unwrap_or_default();
-            format!("正在连接 {user}@{host} …")
-        }
-        _ => "正在启动本地终端 …".to_string(),
-    }
-}
-
-/// Missing files are handled by KnownHosts. Never truncate a file on a racing create.
-pub fn ensure_known_hosts(target: &SshTarget) -> Result<KnownHosts, String> {
-    let path = target
-        .known_hosts_path
-        .clone()
-        .unwrap_or_else(putty_ssh::default_known_hosts_path);
-    KnownHosts::load(&path).map_err(|e| format!("cannot load {}: {e}", path.display()))
-}
-
-/// Starts the SSH connector thread: connects and reports through the
-/// inbox. `prompter` shows the password/host-key dialogs (or is injected
-/// by tests). The thread owns nothing the UI needs — its result comes back
-/// as a [`SessionEvent::Connected`].
-pub fn spawn_ssh_thread(
-    pane: u32,
-    target: SshTarget,
-    prompter: Arc<dyn Prompter>,
-    inbox: Arc<Inbox>,
-) -> Result<std::thread::JoinHandle<()>, String> {
-    std::thread::Builder::new()
-        .name(format!("putty-ssh-connect-{pane}"))
-        .spawn(move || {
-            let mapped = ensure_known_hosts(&target).and_then(|known| {
-                putty_ssh::connect(&target, prompter, Arc::new(known))
-                    .map_err(|e| format!("cannot connect: {e}"))
-            });
-            inbox.push(SessionEvent::Connected {
-                pane,
-                session: mapped,
-            });
-        })
-        .map_err(|e| format!("cannot start SSH connector: {e}"))
 }
 
 /// Wires a freshly connected `Session` into a pane: stores writer/control
@@ -294,12 +243,9 @@ pub fn open_session(
     profile: &Profile,
     config: &Config,
     inbox: &Arc<Inbox>,
-    prompter: Arc<dyn Prompter>,
 ) -> Result<(), String> {
     let cols = pane.terminal.screen().cols();
     let rows = pane.terminal.screen().rows();
-    match profile.kind {
-        ProfileKind::Local | ProfileKind::Command => {
             let (pane, general, profile, inbox) = (
                 pane.id,
                 config.general.clone(),
@@ -314,11 +260,4 @@ pub fn open_session(
                 })
                 .map_err(|e| format!("cannot start terminal worker: {e}"))?;
             Ok(())
-        }
-        ProfileKind::Ssh => {
-            let target = putty_cli::ssh_target(profile, config, cols, rows)?;
-            spawn_ssh_thread(pane.id, target, prompter, inbox.clone())?;
-            Ok(())
-        }
-    }
 }

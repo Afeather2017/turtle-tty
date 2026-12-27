@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use toml_edit::{DocumentMut, Item, Table};
 
-use crate::{write_atomic, Config, ConfigError, General, Profile, ProfileKind, KNOWN_GENERAL, KNOWN_SSH};
+use crate::{write_atomic, Config, ConfigError, General, Profile, ProfileKind, KNOWN_GENERAL};
 
 /// Tri-state patch value: leave the field alone, set it, or remove the key
 /// entirely (which restores the schema default / `None`).
@@ -44,29 +44,17 @@ impl<T> SetOpt<T> {
 /// ```no_run
 /// # use putty_config::{ProfilePatch, SetOpt};
 /// let patch = ProfilePatch {
-///     port: SetOpt::Set(2222),
-///     user: SetOpt::Unset,
+///     theme: SetOpt::Set("Breeze".into()),
 ///     ..ProfilePatch::default()
 /// };
 /// ```
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct ProfilePatch {
     pub kind: Option<ProfileKind>,
-    pub host: SetOpt<String>,
-    pub port: SetOpt<u16>,
-    pub user: SetOpt<String>,
-    pub identity: SetOpt<PathBuf>,
-    pub auth: SetOpt<crate::AuthKind>,
-    pub jump: SetOpt<String>,
-    pub host_key_policy: SetOpt<crate::HostKeyPolicy>,
-    pub keepalive_secs: SetOpt<u32>,
-    pub use_agent: SetOpt<bool>,
-    pub term: SetOpt<String>,
     pub env: SetOpt<BTreeMap<String, String>>,
     pub shell: SetOpt<String>,
     pub cwd: SetOpt<PathBuf>,
     pub command: SetOpt<String>,
-    pub remote_command: SetOpt<String>,
     pub theme: SetOpt<String>,
     pub font_family: SetOpt<String>,
     pub font_size: SetOpt<f32>,
@@ -78,9 +66,6 @@ pub struct ProfilePatch {
 pub struct ProfileEntry {
     pub name: String,
     pub kind: ProfileKind,
-    pub host: Option<String>,
-    pub user: Option<String>,
-    pub port: Option<u16>,
     /// `general.default_profile == name`.
     pub is_default: bool,
 }
@@ -164,9 +149,6 @@ impl ConfigStore {
             .map(|(name, profile)| ProfileEntry {
                 name: name.clone(),
                 kind: profile.kind,
-                host: profile.host.clone(),
-                user: profile.user.clone(),
-                port: profile.port,
                 is_default: default == Some(name.as_str()),
             })
             .collect())
@@ -199,30 +181,16 @@ impl ConfigStore {
     }
 
     /// Sets one `[general]` setting by dotted key (`"theme"`,
-    /// `"ssh.keepalive_secs"`). The `value` string is parsed according to
+    /// `"pad_x"`). The `value` string is parsed according to
     /// the setting's type: booleans, integers, floats, comma-separated
     /// lists, and everything else as a string (enum values included:
     /// `"grayscale"`, `"menu"`, `"bar"`, …).
     pub fn set_general_value(path: &Path, key: &str, value: &str) -> Result<(), ConfigError> {
         let (mut doc, _existed) = open_document(path)?;
-        let parts: Vec<&str> = key.split('.').map(str::trim).filter(|p| !p.is_empty()).collect();
-        let (kind, path_len) = match parts.as_slice() {
-            [name] => (value_kind(name)?, 1),
-            ["ssh", name] => (ssh_value_kind(name)?, 2),
-            _ => {
-                return Err(ConfigError::UnknownKey(format!(
-                    "{key} (expected a [general] key, optionally \"ssh.<key>\")"
-                )))
-            }
-        };
+        let kind = value_kind(key)?;
         let root = doc.as_table_mut();
         let general = get_or_insert_table(root, "general")?;
-        let table = if path_len == 2 {
-            get_or_insert_table(general, "ssh")?
-        } else {
-            general
-        };
-        table.insert(parts[parts.len() - 1], parse_typed_value(value, kind)?);
+        general.insert(key, parse_typed_value(value, kind)?);
         save_document(path, &doc)
     }
 }
@@ -372,32 +340,6 @@ fn apply_patch(table: &mut Table, patch: &ProfilePatch) -> Result<(), ConfigErro
             }
         };
     }
-    opt_str!(host, "host");
-    opt_val!(port, "port", |v: &u16| *v as i64);
-    opt_str!(user, "user");
-    opt_val!(identity, "identity", |v: &PathBuf| v.display().to_string());
-    match &patch.auth {
-        SetOpt::Keep => {}
-        SetOpt::Set(v) => {
-            table.insert("auth", toml_edit::value(auth_name(*v)));
-        }
-        SetOpt::Unset => {
-            table.remove("auth");
-        }
-    }
-    opt_str!(jump, "jump");
-    match &patch.host_key_policy {
-        SetOpt::Keep => {}
-        SetOpt::Set(v) => {
-            table.insert("host_key_policy", toml_edit::value(policy_name(*v)));
-        }
-        SetOpt::Unset => {
-            table.remove("host_key_policy");
-        }
-    }
-    opt_val!(keepalive_secs, "keepalive_secs", |v: &u32| *v as i64);
-    opt_val!(use_agent, "use_agent", |v: &bool| *v);
-    opt_str!(term, "term");
     match &patch.env {
         SetOpt::Keep => {}
         SetOpt::Set(v) => {
@@ -412,7 +354,6 @@ fn apply_patch(table: &mut Table, patch: &ProfilePatch) -> Result<(), ConfigErro
     opt_str!(shell, "shell");
     opt_val!(cwd, "cwd", |v: &PathBuf| v.display().to_string());
     opt_str!(command, "command");
-    opt_str!(remote_command, "remote_command");
     opt_str!(theme, "theme");
     opt_str!(font_family, "font_family");
     opt_val!(font_size, "font_size", |v: &f32| *v as f64);
@@ -422,27 +363,8 @@ fn apply_patch(table: &mut Table, patch: &ProfilePatch) -> Result<(), ConfigErro
 
 fn kind_name(kind: ProfileKind) -> &'static str {
     match kind {
-        ProfileKind::Ssh => "ssh",
         ProfileKind::Local => "local",
         ProfileKind::Command => "command",
-    }
-}
-
-fn auth_name(auth: crate::AuthKind) -> &'static str {
-    match auth {
-        crate::AuthKind::Auto => "auto",
-        crate::AuthKind::Agent => "agent",
-        crate::AuthKind::Key => "key",
-        crate::AuthKind::Password => "password",
-        crate::AuthKind::KeyboardInteractive => "keyboard_interactive",
-    }
-}
-
-fn policy_name(policy: crate::HostKeyPolicy) -> &'static str {
-    match policy {
-        crate::HostKeyPolicy::Tofu => "tofu",
-        crate::HostKeyPolicy::Strict => "strict",
-        crate::HostKeyPolicy::AcceptNew => "accept_new",
     }
 }
 
@@ -469,29 +391,13 @@ fn value_kind(key: &str) -> Result<ValueKind, ConfigError> {
         | "confirm_close" | "cursor" | "bell" => ValueKind::Str,
         other => {
             return Err(ConfigError::UnknownKey(format!(
-                "general.{other} (known keys: {KNOWN_GENERAL:?}, or \"ssh.<key>\")"
+                "general.{other} (known keys: {KNOWN_GENERAL:?})"
             )))
         }
     };
     Ok(kind)
 }
 
-fn ssh_value_kind(key: &str) -> Result<ValueKind, ConfigError> {
-    let kind = match key {
-        "use_agent" => ValueKind::Bool,
-        "keepalive_secs" | "connect_timeout_secs" => ValueKind::Int,
-        "known_hosts_file" => ValueKind::Str,
-        "agent_pipes" => ValueKind::StrList,
-        other => {
-            return Err(ConfigError::UnknownKey(format!(
-                "general.ssh.{other} (known keys: {KNOWN_SSH:?})"
-            )))
-        }
-    };
-    Ok(kind)
-}
-
-/// Parses `value` as the type `kind` says (for [`ConfigStore::set_general_value`]).
 fn parse_typed_value(value: &str, kind: ValueKind) -> Result<Item, ConfigError> {
     let item = match kind {
         ValueKind::Bool => match value.trim().to_ascii_lowercase().as_str() {
@@ -533,7 +439,6 @@ fn parse_typed_value(value: &str, kind: ValueKind) -> Result<Item, ConfigError> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{AuthKind, HostKeyPolicy};
 
     fn temp_dir(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!("putty-store-{tag}-{}", std::process::id()));
@@ -552,12 +457,11 @@ default_profile = \"dev\"
 
 [profiles.dev]
 # the main dev box
-host = \"10.0.0.5\"
-port = 22
-user = \"root\"
+shell = \"cmd.exe\"
+theme = \"root\"
 
 [profiles.old]
-host = \"example.org\"
+shell = \"pwsh.exe\"
 ";
 
     #[test]
@@ -604,10 +508,10 @@ host = \"example.org\"
     fn add_profile_creates_file_and_profiles_table() {
         let dir = temp_dir("addnew");
         let path = dir.join("sub").join("config.toml");
-        let profile = Profile { kind: ProfileKind::Ssh, host: Some("h".into()), ..Profile::default() };
+        let profile = Profile::default();
         ConfigStore::add_profile(&path, "first", &profile).expect("add");
         let loaded = Config::load_from(&path).expect("load");
-        assert_eq!(loaded.config.profiles["first"].host, Some("h".into()));
+        assert_eq!(loaded.config.profiles["first"], profile);
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -618,24 +522,22 @@ host = \"example.org\"
         std::fs::write(&path, WITH_COMMENTS).expect("write");
 
         let patch = ProfilePatch {
-            port: SetOpt::Set(2222),
-            user: SetOpt::Unset,
-            auth: SetOpt::Set(AuthKind::Key),
+            font_size: SetOpt::Set(12.0),
+            theme: SetOpt::Unset,
             ..ProfilePatch::default()
         };
         ConfigStore::update_profile(&path, "dev", &patch).expect("update");
 
         let loaded = Config::load_from(&path).expect("load");
         let dev = &loaded.config.profiles["dev"];
-        assert_eq!(dev.port, Some(2222));
-        assert_eq!(dev.user, None, "unset removes the key");
-        assert_eq!(dev.auth, Some(AuthKind::Key));
-        assert_eq!(dev.host, Some("10.0.0.5".into()), "untouched field stays");
+        assert_eq!(dev.font_size, Some(12.0));
+        assert_eq!(dev.theme, None);
+        assert_eq!(dev.shell, Some("cmd.exe".into()), "untouched field stays");
 
         let text = std::fs::read_to_string(&path).expect("read");
         assert!(text.contains("# the main dev box"), "comment lost:\n{text}");
         assert!(text.contains("theme = \"Dracula\"   # favourite"), "decor lost:\n{text}");
-        assert!(!text.contains("user ="), "unset key still present:\n{text}");
+        assert!(!text.contains("theme = \"root\""));
 
         // Patching a missing profile fails.
         assert!(matches!(
@@ -678,7 +580,7 @@ host = \"example.org\"
         let dev = text.find("[profiles.dev]").unwrap();
         let legacy = text.find("[profiles.legacy]").unwrap();
         assert!(dev < legacy, "position kept:\n{text}");
-        assert!(text.contains("host = \"example.org\""));
+        assert!(text.contains("shell = \"pwsh.exe\""));
 
         assert!(matches!(
             ConfigStore::rename_profile(&path, "old", "dev"),
@@ -691,7 +593,7 @@ host = \"example.org\"
 
         ConfigStore::remove_profile(&path, "legacy").expect("remove");
         let text = std::fs::read_to_string(&path).expect("read");
-        assert!(!text.contains("example.org"), "removed table still present:\n{text}");
+        assert!(!text.contains("pwsh.exe"), "removed table still present:\n{text}");
         assert!(text.contains("[profiles.dev]"));
         assert!(matches!(
             ConfigStore::remove_profile(&path, "legacy"),
@@ -708,10 +610,7 @@ host = \"example.org\"
         let entries = ConfigStore::list_profiles(&path).expect("list");
         assert_eq!(entries.len(), 2);
         assert_eq!(entries[0].name, "dev");
-        assert_eq!(entries[0].kind, ProfileKind::Ssh);
-        assert_eq!(entries[0].host, Some("10.0.0.5".into()));
-        assert_eq!(entries[0].user, Some("root".into()));
-        assert_eq!(entries[0].port, Some(22));
+        assert_eq!(entries[0].kind, ProfileKind::Local);
         assert!(entries[0].is_default, "general.default_profile = dev");
         assert_eq!(entries[1].name, "old");
         assert!(!entries[1].is_default);
@@ -731,7 +630,6 @@ host = \"example.org\"
             general.theme = Some("Solarized Light".into());
             general.font_size = Some(13.0);
             general.window_rows = 40;
-            general.ssh.keepalive_secs = 60;
         })
         .expect("set_general");
 
@@ -739,9 +637,8 @@ host = \"example.org\"
         assert_eq!(loaded.config.general.theme, Some("Solarized Light".into()));
         assert_eq!(loaded.config.general.font_size, Some(13.0));
         assert_eq!(loaded.config.general.window_rows, 40);
-        assert_eq!(loaded.config.general.ssh.keepalive_secs, 60);
         assert_eq!(loaded.config.general.window_cols, 120, "untouched default stays");
-        assert_eq!(loaded.config.profiles["dev"].host, Some("10.0.0.5".into()));
+        assert_eq!(loaded.config.profiles["dev"].shell, Some("cmd.exe".into()));
 
         let text = std::fs::read_to_string(&path).expect("read");
         assert!(text.contains("# my personal config"));
@@ -765,7 +662,6 @@ host = \"example.org\"
         ConfigStore::set_general_value(&path, "mouse_wheel_lines", "5").expect("int");
         ConfigStore::set_general_value(&path, "font_quality", "grayscale").expect("enum");
         ConfigStore::set_general_value(&path, "fallback_fonts", "SimSun, Consolas").expect("list");
-        ConfigStore::set_general_value(&path, "ssh.keepalive_secs", "45").expect("ssh int");
 
         let loaded = Config::load_from(&path).expect("load");
         let general = &loaded.config.general;
@@ -775,16 +671,11 @@ host = \"example.org\"
         assert_eq!(general.mouse_wheel_lines, 5);
         assert_eq!(general.font_quality, crate::FontQuality::Grayscale);
         assert_eq!(general.fallback_fonts, vec!["SimSun".to_string(), "Consolas".to_string()]);
-        assert_eq!(general.ssh.keepalive_secs, 45);
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
 
         // Unknown keys and bad values are errors.
         assert!(matches!(
             ConfigStore::set_general_value(&path, "nope", "1"),
-            Err(ConfigError::UnknownKey(_))
-        ));
-        assert!(matches!(
-            ConfigStore::set_general_value(&path, "ssh.nope", "1"),
             Err(ConfigError::UnknownKey(_))
         ));
         assert!(matches!(
@@ -808,22 +699,4 @@ host = \"example.org\"
         std::fs::remove_dir_all(&dir).ok();
     }
 
-    #[test]
-    fn host_key_policy_value_round_trips() {
-        let dir = temp_dir("policy");
-        let path = dir.join("config.toml");
-        ConfigStore::add_profile(&path, "dev", &Profile::default()).expect("add");
-        ConfigStore::update_profile(
-            &path,
-            "dev",
-            &ProfilePatch {
-                host_key_policy: SetOpt::Set(HostKeyPolicy::AcceptNew),
-                ..Default::default()
-            },
-        )
-        .expect("update");
-        let loaded = Config::load_from(&path).expect("load");
-        assert_eq!(loaded.config.profiles["dev"].host_key_policy, Some(HostKeyPolicy::AcceptNew));
-        std::fs::remove_dir_all(&dir).ok();
-    }
 }
