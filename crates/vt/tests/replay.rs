@@ -1,4 +1,4 @@
-//! Three realistic output replays with hand-written expected text.
+//! Realistic output replays with hand-written expected text.
 
 mod common;
 
@@ -172,4 +172,27 @@ fn spinner_update() {
         residue |= !t.screen().live_line(0).get(c).is_blank();
     }
     assert!(!residue, "no leftovers after the shorter frames");
+}
+
+// Neovim 0.12.2 over ConPTY, reduced to the first row's output.
+#[test]
+fn nvim_cjk_insert_backspace() {
+    let mut t = term();
+    feed(&mut t, "你好啊\x1b[1;7H".as_bytes());
+    // Two BS controls position the two spaces over the final wide glyph.
+    feed(&mut t, b"\x08\x08  \x1b[1;5H");
+    assert_eq!(row(&t, 0), "你好");
+    let line = t.screen().live_line(0);
+    assert!(line.get(2).is_wide() && line.get(3).is_spacer());
+    assert!(line.get(4).is_blank() && line.get(5).is_blank());
+}
+
+#[test]
+fn nvim_cjk_delete_middle() {
+    let mut t = term();
+    feed(&mut t, "你好啊\x1b[1;3H啊  ".as_bytes());
+    // Normal mode hx moves the last glyph left, then returns to its first cell.
+    feed(&mut t, b"\x08\x08\x08\x08");
+    assert_eq!(row(&t, 0), "你啊");
+    assert_eq!(t.cursor().col, 2);
 }

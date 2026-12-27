@@ -204,6 +204,60 @@ fn resize_is_visible_to_the_child() {
 }
 
 #[test]
+#[ignore = "requires nvim.exe on PATH (tested with Neovim 0.12.2)"]
+fn nvim_cjk_deletion() {
+    // Start a fresh editor for each case so a stale glyph cannot affect the next one.
+    let run = |keys: &'static [&str]| bounded("nvim CJK deletion", move || {
+        let mut nvim = spec("nvim.exe", &["--clean", "-n", "-i", "NONE"]);
+        nvim.env.push(("TERM".into(), "xterm-256color".into()));
+        let mut s = ConPty::spawn(&nvim).expect("spawn nvim");
+        let (tx, rx) = mpsc::channel();
+        let reader = std::thread::spawn(move || {
+            let mut buf = [0; 8192];
+            while let Ok(n) = s.reader.read(&mut buf) {
+                if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
+                    break;
+                }
+            }
+        });
+        let mut term = putty_vt::Terminal::new(nvim.cols, nvim.rows, 0);
+        // Answer startup queries and wait for each redraw to go quiet.
+        for key in ["", "i", "你好啊"].into_iter().chain(keys.iter().copied()) {
+            if !key.is_empty() {
+                s.writer.write_all(key.as_bytes()).unwrap();
+            }
+            let mut chunk = rx.recv_timeout(READ_DEADLINE).expect("nvim output");
+            loop {
+                let mut reply = Vec::new();
+                term.feed(&chunk, &mut reply);
+                if !reply.is_empty() {
+                    s.writer.write_all(&reply).unwrap();
+                }
+                match rx.recv_timeout(Duration::from_millis(200)) {
+                    Ok(next) => chunk = next,
+                    Err(mpsc::RecvTimeoutError::Timeout) => break,
+                    Err(_) => panic!("nvim exited early"),
+                }
+            }
+            if key == "你好啊" {
+                assert_eq!(term.screen().live_line(0).text(), "你好啊");
+            }
+        }
+        s.control.terminate();
+        reader.join().unwrap();
+        let row = term.screen().live_line(0).text();
+        eprintln!("keys={keys:?} row={row:?} cursor={:?}", term.cursor());
+        (row, term.cursor().col)
+    });
+    let backspace = run(&["\x7f"]);
+    let last = run(&["\x1b", "x"]);
+    let middle = run(&["\x1b", "h", "x"]);
+    assert_eq!(backspace, ("你好".into(), 4));
+    assert_eq!(last, ("你好".into(), 2));
+    assert_eq!(middle, ("你啊".into(), 2));
+}
+
+#[test]
 fn replacing_one_half_of_a_wide_cell_clears_the_old_glyph() {
     bounded("wide cell repaint", || {
         // A TUI diff after leaving the transcript. Some spaces replace

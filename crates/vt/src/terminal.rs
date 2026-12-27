@@ -1211,7 +1211,7 @@ impl Terminal {
     pub(crate) fn control(&mut self, b: u8) {
         match b {
             0x07 => self.events.push(Event::Bell),
-            0x08 => self.backspace(),
+            0x08 => self.cursor_left(1), // BS moves one column, even onto a wide glyph's spacer.
             0x09 => self.tab_forward(1),
             0x0A | 0x0B | 0x0C => {
                 self.index();
@@ -1227,21 +1227,6 @@ impl Terminal {
             0x0F => self.charsets.shift(0),
             _ => {}
         }
-    }
-
-    pub(crate) fn backspace(&mut self) {
-        self.pending_wrap = false;
-        let mut col = self.screen.cursor.col;
-        if col > 0 {
-            col -= 1;
-            // A wide character is stepped over as a whole.
-            if let Some(line) = self.screen.live_line_mut(self.screen.cursor.row) {
-                if col > 0 && line.get(col).is_spacer() {
-                    col -= 1;
-                }
-            }
-        }
-        self.screen.cursor.col = col;
     }
 
     /// IND, LF: down one row, scrolling the region if at its bottom.
