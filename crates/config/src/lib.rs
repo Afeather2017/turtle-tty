@@ -97,9 +97,9 @@ pub enum FontQuality {
 #[serde(rename_all = "snake_case")]
 pub enum RightClick {
     /// Paste the clipboard.
-    #[default]
     Paste,
     /// Show the context menu.
+    #[default]
     Menu,
 }
 
@@ -233,7 +233,7 @@ impl Default for General {
             scrollback_lines: 10_000,
             copy_on_select: true,
             allow_clipboard_read: false,
-            right_click: RightClick::Paste,
+            right_click: RightClick::Menu,
             confirm_close: ConfirmClose::Never,
             cursor_blink: true,
             cursor: None,

@@ -9,7 +9,8 @@ window_cols = 120
 window_rows = 36
 scrollback_lines = 10000
 copy_on_select = true
-right_click = "paste"
+# 默认右键打开菜单，中键粘贴。改成 "paste" 可直接右键粘贴。
+right_click = "menu"
 confirm_close = "never"
 scroll_on_keystroke = true
 scroll_on_output = false

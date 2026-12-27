@@ -1847,6 +1847,25 @@ impl App {
             .set_selection(Some(Selection::new(start, end)));
     }
 
+    fn select_all(&mut self) {
+        let Some(pane) = self.pane.as_mut() else {
+            return;
+        };
+        let screen = pane.terminal.screen_mut();
+        let bounds = {
+            let mut lines = screen.lines_with_ids();
+            let Some(first) = lines.next() else { return };
+            let last = lines.last().unwrap_or(first);
+            Selection::new(Pos::new(first.0, 0), Pos::new(last.0, last.1.len()))
+        };
+        screen.set_selection(Some(bounds));
+        self.request_paint();
+    }
+    fn new_window(&mut self, profile: Option<&str>) {
+        if let Err(e) = putty_cli::link::start_gui_detached(profile) {
+            self.schedule(Action::Error(e.to_string()));
+        }
+    }
     fn on_r_up(&mut self, x: i32, y: i32) {
         if self.config.general.right_click == putty_config::RightClick::Menu {
             self.schedule(Action::Menu(x, y));
@@ -2261,7 +2280,16 @@ impl Window {
                     None
                 }
             };
-            if let Some(m) = sub("打开配置") {
+            add(menu, 2, "复制\tCtrl+Shift+C", win::MF_STRING);
+            add(menu, 3, "粘贴\tCtrl+Shift+V", win::MF_STRING);
+            add(menu, 4, "全选", win::MF_STRING);
+            add(menu, 0, "", win::MF_SEPARATOR);
+            add(menu, 6, "放大字号\tCtrl+=", win::MF_STRING);
+            add(menu, 7, "缩小字号\tCtrl+-", win::MF_STRING);
+            add(menu, 8, "恢复字号\tCtrl+0", win::MF_STRING);
+            add(menu, 0, "", win::MF_SEPARATOR);
+            add(menu, 1, "新建窗口", win::MF_STRING);
+            if let Some(m) = sub("使用配置新建窗口") {
                 for (i, name) in profiles.iter().take(10000).enumerate() {
                     add(m, 100 + i, name, win::MF_STRING);
                 }
@@ -2281,9 +2309,6 @@ impl Window {
                 }
             }
             add(menu, 5, "重新加载配置", win::MF_STRING);
-            add(menu, 0, "", win::MF_SEPARATOR);
-            add(menu, 2, "复制\tCtrl+Shift+C", win::MF_STRING);
-            add(menu, 3, "粘贴\tCtrl+Shift+V", win::MF_STRING);
             let mut pt = POINT { x, y };
             let _ = ClientToScreen(hwnd, &mut pt);
             let result = TrackPopupMenuEx(
@@ -2302,6 +2327,11 @@ impl Window {
             return;
         }
         match chosen {
+            1 => app.new_window(None),
+            4 => app.select_all(),
+            6 => app.run_shortcut(Shortcut::ZoomIn),
+            7 => app.run_shortcut(Shortcut::ZoomOut),
+            8 => app.run_shortcut(Shortcut::ZoomReset),
             2 => app.run_shortcut(Shortcut::Copy),
             3 => app.run_shortcut(Shortcut::Paste),
             5 => {
@@ -2311,14 +2341,7 @@ impl Window {
             }
             100..=10099 => {
                 if let Some(name) = profiles.get(chosen - 100) {
-                    if let Err(err) = std::env::current_exe().and_then(|exe| {
-                        std::process::Command::new(exe)
-                            .arg("--profile")
-                            .arg(name)
-                            .spawn()
-                    }) {
-                        app.schedule(Action::Error(err.to_string()));
-                    }
+                    app.new_window(Some(name));
                 }
             }
             10100..=20099 => {
