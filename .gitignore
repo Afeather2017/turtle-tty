@@ -9,3 +9,6 @@
 
 # Separate upstream checkout used for reference
 /konsole/
+
+# Local-only notes (never commit/push)
+/CODEX-SUBAGENT.md
