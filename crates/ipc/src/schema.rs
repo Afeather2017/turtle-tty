@@ -9,7 +9,7 @@ use serde_json::Value;
 use crate::keys::KeyStroke;
 
 /// The version of the protocol and of the running putty-rs (`ping` echoes it).
-pub const PROTOCOL_VERSION: u8 = 1;
+pub const PROTOCOL_VERSION: u8 = 2;
 
 /// The hint every `not_running` error carries, so an agent knows what to do.
 pub const GUI_NOT_RUNNING_HINT: &str =
@@ -23,14 +23,6 @@ pub enum Request {
     Ping,
     /// All open sessions.
     Sessions,
-    /// Opens a new tab for a profile.
-    Open {
-        profile: String,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        cols: Option<u16>,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        rows: Option<u16>,
-    },
     /// Reads the screen of a session.
     Capture {
         session: String,
@@ -299,7 +291,7 @@ pub struct PingResult {
     pub pid: u32,
 }
 
-/// What kind of session a tab holds.
+/// What kind of session a window holds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum SessionKind {
@@ -311,7 +303,7 @@ pub enum SessionKind {
     Command,
 }
 
-/// One open session (one tab).
+/// One open session (one window).
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionInfo {
     /// Stable, short identifier (`capture <id>` etc. address sessions by
@@ -337,12 +329,6 @@ pub struct SessionInfo {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SessionsResult {
     pub sessions: Vec<SessionInfo>,
-}
-
-/// `open` result.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct OpenResult {
-    pub session: SessionInfo,
 }
 
 /// One cell of a `capture` in `format: "json"`.

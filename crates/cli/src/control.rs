@@ -18,7 +18,10 @@ fn request(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<serde_json::Value, i32> {
-    match link.request(req) {
+output_response(link.request(req), args,out,err)
+}
+fn output_response(response:Result<putty_ipc::Response,putty_ipc::IpcError>,args:&Args,out:&mut dyn Write,err:&mut dyn Write)->Result<serde_json::Value,i32>{
+match response {
         Ok(resp) => {
             if args.has("json") {
                 let json = serde_json::to_string(&resp)
@@ -155,8 +158,7 @@ pub fn open(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut 
             return exit::USAGE;
         }
     };
-    let req = Request::Open { profile: rest[0].clone(), cols, rows };
-    match request(link, &req, args, out, err) {
+match output_response(link.open_window(&rest[0],cols,rows),args,out,err){
         Ok(value) => {
             if !args.has("json") {
                 let session = &value["session"];

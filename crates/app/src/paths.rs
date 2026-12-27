@@ -20,17 +20,17 @@ pub struct AppPaths {
 
 impl AppPaths {
     /// Production paths: whatever `putty_config` resolves, the default
-    /// per-user pipe and the default token file.
+    /// per-window pipe and token file.
     pub fn production() -> AppPaths {
         let config_dir = putty_config::config_dir();
         let state_dir = putty_config::state_dir();
         let themes_dir = putty_config::themes_dir();
-        let token_path = state_dir.join("ipc-token");
+        let (pipe_name, token_path) = putty_ipc::window_endpoint(std::process::id()).unwrap_or_default();
         AppPaths {
             config_dir,
             state_dir,
             themes_dir,
-            pipe_name: putty_ipc::pipe_name(),
+            pipe_name,
             token_path,
         }
     }

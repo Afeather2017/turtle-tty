@@ -10,10 +10,6 @@ use putty_vt::{encode_key, Key, Mods};
 /// Application shortcuts that are never sent to the terminal.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Shortcut {
-    NewTab,
-    CloseTab,
-    NextTab,
-    PrevTab,
     Copy,
     Paste,
     ZoomIn,
@@ -85,12 +81,7 @@ pub fn app_shortcut(vk: u32, shift: bool, ctrl: bool, alt: bool) -> Option<Short
         return None;
     }
     match (vk, ctrl, shift) {
-        // Ctrl+Tab / Ctrl+Shift+Tab (shift flips the order, Windows style).
-        (VK_TAB, true, false) => Some(Shortcut::NextTab),
-        (VK_TAB, true, true) => Some(Shortcut::PrevTab),
         _ if ctrl && shift => match vk {
-            0x54 /* T */ => Some(Shortcut::NewTab),
-            0x57 /* W */ => Some(Shortcut::CloseTab),
             0x43 /* C */ => Some(Shortcut::Copy),
             0x56 /* V */ => Some(Shortcut::Paste),
             _ => None,
@@ -320,20 +311,12 @@ mod tests {
     #[test]
     fn shortcuts_are_recognised_and_terminal_keys_are_not() {
         let (c, s, a) = (true, true, false);
-        assert_eq!(
-            app_shortcut(0x54, s, c, a),
-            Some(Shortcut::NewTab),
-            "Ctrl+Shift+T"
-        );
-        assert_eq!(
-            app_shortcut(0x57, s, c, a),
-            Some(Shortcut::CloseTab),
-            "Ctrl+Shift+W"
-        );
+        assert_eq!(app_shortcut(0x54, s, c, a), None);
+        assert_eq!(app_shortcut(0x57, s, c, a), None);
         assert_eq!(app_shortcut(0x43, s, c, a), Some(Shortcut::Copy));
         assert_eq!(app_shortcut(0x56, s, c, a), Some(Shortcut::Paste));
-        assert_eq!(app_shortcut(VK_TAB, false, c, a), Some(Shortcut::NextTab));
-        assert_eq!(app_shortcut(VK_TAB, true, c, a), Some(Shortcut::PrevTab));
+        assert_eq!(app_shortcut(VK_TAB, false, c, a), None);
+        assert_eq!(app_shortcut(VK_TAB, true, c, a), None);
         assert_eq!(app_shortcut(VK_INSERT, false, c, a), Some(Shortcut::Copy));
         assert_eq!(
             app_shortcut(VK_INSERT, true, false, a),

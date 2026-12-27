@@ -4,11 +4,11 @@
 mod common;
 
 use common::{start_fake, FakeBackend};
-use putty_vt::{Attrs, Color, Screen};
 use putty_ipc::{
     capture_screen, Backend, CaptureData, CaptureOptions, IpcClient, IpcError, Request, Response,
     SessionKind, GUI_NOT_RUNNING_HINT,
 };
+use putty_vt::{Attrs, Color, Screen};
 
 fn ok_result(resp: Response) -> serde_json::Value {
     assert!(resp.ok, "expected ok response, got {resp:?}");
@@ -35,22 +35,9 @@ fn ping_and_sessions_over_the_pipe() {
 }
 
 #[test]
-fn open_capture_send_resize_close_roundtrip() {
+fn capture_send_resize_close_roundtrip() {
     let (server, pipe, _token, token_path) = start_fake("ops", FakeBackend::new());
     let client = IpcClient::connect_to(&pipe, &token_path).expect("connect");
-
-    // open
-    let resp = client
-        .request(&Request::Open {
-            profile: "dev".into(),
-            cols: Some(100),
-            rows: Some(40),
-        })
-        .expect("open");
-    let value = ok_result(resp);
-    assert_eq!(value["session"]["profile"], "dev");
-    assert_eq!(value["session"]["cols"], 100);
-    assert_eq!(value["session"]["rows"], 40);
 
     // capture (text)
     let resp = client
@@ -70,7 +57,10 @@ fn open_capture_send_resize_close_roundtrip() {
     assert_eq!(value["cursor"]["col"], 7);
     let text = value["text"].as_str().expect("text");
     assert!(text.contains("hello world"), "got {text:?}");
-    assert_eq!(text, "first\nhello world", "trailing blank rows removed: {text:?}");
+    assert_eq!(
+        text, "first\nhello world",
+        "trailing blank rows removed: {text:?}"
+    );
 
     // capture (json)
     let resp = client
@@ -85,7 +75,9 @@ fn open_capture_send_resize_close_roundtrip() {
     let value = ok_result(resp);
     let row = value["cells"].as_array().expect("cells");
     assert!(!row.is_empty());
-    assert!(row.iter().all(|r| r.as_array().map(|r| !r.is_empty()).unwrap_or(false)));
+    assert!(row
+        .iter()
+        .all(|r| r.as_array().map(|r| !r.is_empty()).unwrap_or(false)));
     assert!(value["text"].is_null());
 
     // send (text + keys + enter)
@@ -100,13 +92,21 @@ fn open_capture_send_resize_close_roundtrip() {
 
     // resize
     client
-        .request(&Request::Resize { session: "s1".into(), cols: 10, rows: 4 })
+        .request(&Request::Resize {
+            session: "s1".into(),
+            cols: 10,
+            rows: 4,
+        })
         .expect("resize");
 
     // close
-    client.request(&Request::Close { session: "s1".into() }).expect("close");
+    client
+        .request(&Request::Close {
+            session: "s1".into(),
+        })
+        .expect("close");
     let sessions = ok_result(client.request(&Request::Sessions).expect("sessions"));
-    assert_eq!(sessions["sessions"].as_array().expect("array").len(), 1); // s2 from open
+    assert_eq!(sessions["sessions"].as_array().expect("array").len(), 0);
 
     server.stop();
 }
@@ -144,7 +144,11 @@ fn wrong_and_missing_token_are_denied() {
     assert!(client2.is_err(), "no token file must read as not running");
     let err = client2.err().expect("err");
     assert_eq!(err.code, putty_ipc::ErrorCode::NotRunning);
-    assert!(err.message.contains(GUI_NOT_RUNNING_HINT), "{}", err.message);
+    assert!(
+        err.message.contains(GUI_NOT_RUNNING_HINT),
+        "{}",
+        err.message
+    );
 
     server.stop();
 }
@@ -248,17 +252,10 @@ impl Backend for GrowingBackend {
         }])
     }
 
-    fn open(
-        &mut self,
-        _profile: &str,
-        _cols: Option<u16>,
-        _rows: Option<u16>,
-    ) -> Result<putty_ipc::SessionInfo, IpcError> {
-        Err(IpcError::internal("unused"))
-    }
-
     fn capture(&mut self, _session: &str, opts: &CaptureOptions) -> Result<CaptureData, IpcError> {
-        let n = self.captures.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let n = self
+            .captures
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         if n >= 4 {
             // "READY" appears on the last visible row after a few polls.
             let rows = self.screen.rows();
@@ -384,4 +381,12 @@ fn default_start_and_connect_use_the_state_dir() {
     assert!(!common::token_path_in(&dir).exists(), "token file removed");
     std::env::remove_var("PUTTY_RS_STATE_DIR");
     let _ = std::fs::remove_dir_all(dir);
+}
+#[test]
+fn windows_have_distinct_endpoints_and_reject_legacy_open() {
+    let first = putty_ipc::window_endpoint(41).unwrap();
+    let second = putty_ipc::window_endpoint(42).unwrap();
+    assert_ne!(first.0, second.0);
+    assert_ne!(first.1, second.1);
+    assert!(serde_json::from_str::<Request>(r#"{"cmd":"open","profile":"local"}"#).is_err());
 }

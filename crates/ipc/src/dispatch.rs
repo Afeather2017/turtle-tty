@@ -9,7 +9,7 @@ use crate::capture::CaptureOptions;
 use crate::schema::CaptureFormat;
 use crate::keys::parse_key_stroke;
 use crate::schema::{
-    normalize_send_text, CaptureResult, IpcError, OpenResult, PingResult, Request, Response,
+    normalize_send_text, CaptureResult, IpcError, PingResult, Request, Response,
     SendInput, SessionsResult,
 };
 use crate::Backend;
@@ -32,10 +32,6 @@ pub fn handle_request(backend: &mut dyn Backend, request: &Request) -> Response 
         }),
         Request::Sessions => match backend.sessions() {
             Ok(sessions) => Response::ok(&SessionsResult { sessions }),
-            Err(e) => Response::err(&e),
-        },
-        Request::Open { profile, cols, rows } => match backend.open(profile, *cols, *rows) {
-            Ok(session) => Response::ok(&OpenResult { session }),
             Err(e) => Response::err(&e),
         },
         Request::Capture { session, scrollback, last_command, format, trailing_blank_rows } => {

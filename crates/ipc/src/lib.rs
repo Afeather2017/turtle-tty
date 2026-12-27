@@ -21,7 +21,7 @@
 //!   `{"ok":false,"error":{"code":"...","message":"..."}}` (the error may
 //!   additionally carry `"payload"`).
 //! * **Authentication**: at start-up the server generates the token, writes
-//!   it to `<state_dir>\ipc-token` (a file the current user, SYSTEM and
+//!   it to `<state_dir>\ipc-token-<pid>` (a file the current user, SYSTEM and
 //!   Administrators can read — nobody else), and deletes the file on
 //!   [`IpcServer::stop`]. Every request must carry the token; anything
 //!   else is answered with `denied` and the connection is closed. The pipe
@@ -37,7 +37,6 @@
 //! |---|---|
 //! | `ping` | `{version, pid}` |
 //! | `sessions` | `{sessions: [SessionInfo]}` |
-//! | `open {profile, cols?, rows?}` | `{session: SessionInfo}` |
 //! | `capture {session, scrollback, last_command, format, trailing_blank_rows}` | `{session, cols, rows, cursor:{row,col}, exit, text?, cells?}` |
 //! | `send {session, text?, keys?, enter?}` | `null` |
 //! | `wait {session, pattern, scrollback, timeout_ms, absent}` | the capture response, or `timeout` with `{capture}` in `payload` |
@@ -94,10 +93,10 @@ pub use client::IpcClient;
 pub use dispatch::{handle_request, poll_wait, VERSION};
 pub use dispatcher::{UiBackend, UiDispatcher, UiHandler, WAKE_MESSAGE};
 pub use keys::{key_notation_help, parse_key_stroke, parse_key_strokes, KeyStroke};
-pub use pipe::{default_token_path, new_session_id, pipe_name};
+pub use pipe::{window_endpoint, window_clients, default_token_path, new_session_id, pipe_name};
 pub use schema::{
     normalize_send_text, ApiError, CaptureData, CaptureFormat, CaptureResult, CellDto, CursorPos,
-    Envelope, ErrorCode, GUI_NOT_RUNNING_HINT, IpcError, OpenResult, PingResult, PROTOCOL_VERSION,
+    Envelope, ErrorCode, GUI_NOT_RUNNING_HINT, IpcError, PingResult, PROTOCOL_VERSION,
     Request, Response, SendInput, SessionInfo, SessionKind, SessionsResult, ThemeInfo,
 };
 pub use server::IpcServer;
@@ -112,22 +111,15 @@ pub use windows::Win32::Foundation::HWND;
 /// lock across a `capture`/`send` call, but `wait` polls `capture` every
 /// 25 ms and each poll must stay short so the UI thread is not starved.
 pub trait Backend: Send {
-    /// All sessions (every tab), in display order.
+    /// The session in this window.
     fn sessions(&mut self) -> Result<Vec<SessionInfo>, IpcError>;
-    /// Opens a new tab for `profile` (a name from `config.toml`).
-    fn open(
-        &mut self,
-        profile: &str,
-        cols: Option<u16>,
-        rows: Option<u16>,
-    ) -> Result<SessionInfo, IpcError>;
     /// Reads the screen of `session`. Must be a short call.
     fn capture(&mut self, session: &str, opts: &CaptureOptions) -> Result<CaptureData, IpcError>;
     /// Delivers user input (literal text and/or key strokes) to `session`.
     fn send(&mut self, session: &str, input: &SendInput) -> Result<(), IpcError>;
     /// Resizes the grid of `session`.
     fn resize(&mut self, session: &str, cols: u16, rows: u16) -> Result<(), IpcError>;
-    /// Closes the tab `session` (its id may be reused later).
+    /// Closes the window for `session` (its id may be reused later).
     fn close(&mut self, session: &str) -> Result<(), IpcError>;
     /// Applies theme `name` (or reports the current one when `None`).
     fn set_theme(&mut self, name: Option<&str>) -> Result<ThemeInfo, IpcError>;

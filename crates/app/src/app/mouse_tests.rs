@@ -33,7 +33,7 @@ impl Fixture {
         app.config.general.copy_on_select = false;
         app.config.general.right_click = putty_config::RightClick::Menu;
         let (tx, input) = mpsc::channel();
-        let mut tab = tab::new_tab(
+        let mut pane = pane::new_pane(
             1,
             "test",
             &Profile::default(),
@@ -43,9 +43,9 @@ impl Fixture {
             &app.look.theme,
             SendHwnd(0),
         );
-        tab.writer = Some(Box::new(Sink(tx)));
-        tab.state = TabState::Running;
-        app.tabs.push(tab);
+        pane.writer = Some(Box::new(Sink(tx)));
+        pane.state = PaneState::Running;
+        app.pane = Some(pane);
         let window = Box::new(Window {
             app: RefCell::new(app),
             modal: Cell::new(false),
@@ -63,7 +63,7 @@ impl Fixture {
 
     fn feed(&self, bytes: &[u8]) {
         let mut app = self.window.app.borrow_mut();
-        app.tabs[0].pipe.push(bytes);
+        app.pane.as_ref().unwrap().pipe.push(bytes);
         app.drain_output(1);
     }
 
@@ -71,14 +71,14 @@ impl Fixture {
         self.input.try_iter().flatten().collect()
     }
 
-    // One-based cells as seen by the application. Row zero is over the strip.
+    // One-based cells as seen by the application. Row zero is above the client area.
     fn cell(&self, col: i32, row: i32) -> POINT {
         let app = self.window.app.borrow();
         let (cw, ch) = app.renderer.cell_size();
         let opts = app.renderer.options();
         POINT {
             x: opts.pad_x + (col - 1) * cw + cw / 2,
-            y: app.strip_height() + opts.pad_y + (row - 1) * ch + ch / 2,
+            y: opts.pad_y + (row - 1) * ch + ch / 2,
         }
     }
 
@@ -130,7 +130,16 @@ fn tmux_pane_status_and_scrollback() {
     f.message(WM_LBUTTONUP, 0, pane);
     assert_eq!(f.bytes(), b"\x1b[<0;65;6M\x1b[<0;65;6m");
 
-    let rows = f.window.app.borrow().tabs[0].terminal.screen().rows();
+    let rows = f
+        .window
+        .app
+        .borrow()
+        .pane
+        .as_ref()
+        .unwrap()
+        .terminal
+        .screen()
+        .rows();
     let status = f.cell(12, rows.into());
     f.message(WM_LBUTTONDOWN, 1, status);
     f.message(WM_LBUTTONUP, 0, status);
@@ -139,8 +148,7 @@ fn tmux_pane_status_and_scrollback() {
         format!("\x1b[<0;12;{rows}M\x1b[<0;12;{rows}m").as_bytes()
     );
 
-    f.wheel(f.cell(4, 0), 60, 0);
-    f.wheel(pane, 60, 0);
+    f.wheel(f.cell(4, 1), 60, 0);
     assert!(f.bytes().is_empty());
     f.wheel(pane, 60, 0);
     f.wheel(pane, -240, 0);
@@ -149,7 +157,7 @@ fn tmux_pane_status_and_scrollback() {
 }
 
 #[test]
-fn vim_drag_keeps_its_release_across_shift_and_the_strip() {
+fn vim_drag_keeps_its_release_across_shift_and_client_edge() {
     let f = Fixture::new(b"\x1b[?1006;1000h\x1b[?1002h");
     let start = f.cell(10, 5);
     let end = f.cell(14, 6);
@@ -163,7 +171,13 @@ fn vim_drag_keeps_its_release_across_shift_and_the_strip() {
     f.message(WM_MOUSEMOVE, 1, end);
     f.message(WM_LBUTTONUP, 0, end);
     assert!(f.bytes().is_empty());
-    assert!(f.window.app.borrow().tabs[0]
+    assert!(f
+        .window
+        .app
+        .borrow()
+        .pane
+        .as_ref()
+        .unwrap()
         .terminal
         .screen()
         .selection()
@@ -190,45 +204,16 @@ fn capture_loss_and_mode_reset_cannot_paste_or_send_an_orphan_release() {
 }
 
 #[test]
-fn switching_tabs_releases_the_old_pane_and_discards_partial_scroll() {
-    let f = Fixture::new(TMUX);
-    let pt = f.cell(9, 4);
-    f.wheel(pt, 60, 0);
-    f.message(WM_LBUTTONDOWN, 1, pt);
-    // SAFETY: capture is thread-local and the fixture owns this HWND.
-    assert_eq!(unsafe { GetCapture() }, f.hwnd);
-    let (tx, other) = mpsc::channel();
-    {
-        let mut app = f.window.app.borrow_mut();
-        let mut tab = tab::new_tab(
-            2,
-            "second",
-            &Profile::default(),
-            &app.config.general,
-            80,
-            24,
-            &app.look.theme,
-            app.send_hwnd,
-        );
-        tab.writer = Some(Box::new(Sink(tx)));
-        tab.state = TabState::Running;
-        tab.terminal.feed(TMUX, &mut Vec::new());
-        app.tabs.push(tab);
-        app.activate(1);
-    }
-    assert_eq!(f.bytes(), b"\x1b[<0;9;4M\x1b[<0;9;4m");
-    f.message(WM_MOUSEMOVE, 1, pt);
-    f.message(WM_LBUTTONUP, 0, pt);
-    f.wheel(pt, 60, 0);
-    assert!(other.try_recv().is_err());
-    f.wheel(pt, 60, 0);
-    assert_eq!(other.try_recv().unwrap(), b"\x1b[<64;9;4M");
-}
-
-#[test]
 fn classic_mouse_releases_beyond_column_223_with_raw_bytes() {
     let f = Fixture::new(b"\x1b[?1002h");
-    f.window.app.borrow_mut().tabs[0].terminal.resize(300, 24);
+    f.window
+        .app
+        .borrow_mut()
+        .pane
+        .as_mut()
+        .unwrap()
+        .terminal
+        .resize(300, 24);
     let pt = f.cell(223, 5);
     f.message(WM_MBUTTONDOWN, 16, pt);
     f.message(WM_MOUSEMOVE, 16, f.cell(224, 5));

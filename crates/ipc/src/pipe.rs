@@ -26,8 +26,43 @@ pub fn default_token_path() -> PathBuf {
     state_dir().join("ipc-token")
 }
 
+/// Each GUI process owns one independent endpoint. Never fall back to a shared name.
+pub fn window_endpoint(pid: u32) -> Result<(String, PathBuf), IpcError> {
+    let base = pipe_name();
+    if base.is_empty() {
+        return Err(IpcError::internal("cannot determine the current user SID"));
+    }
+    Ok((
+        format!("{base}-{pid}"),
+        state_dir().join(format!("ipc-token-{pid}")),
+    ))
+}
+
+/// A forced exit can leave a stale token. Only live pipes participate in routing.
+pub fn window_clients() -> impl Iterator<Item = crate::IpcClient> {
+    let mut files: Vec<_> = std::fs::read_dir(state_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| {
+            let pid = entry
+                .file_name()
+                .to_str()?
+                .strip_prefix("ipc-token-")?
+                .parse::<u32>()
+                .ok()?;
+            Some((entry.metadata().ok()?.modified().ok()?, pid))
+        })
+        .collect();
+    files.sort_unstable();
+    files.into_iter().filter_map(|(_, pid)| {
+        let (pipe, token) = window_endpoint(pid).ok()?;
+        crate::IpcClient::connect_to(&pipe, &token).ok()
+    })
+}
+
 /// A short, stable-looking session id: eight hex characters from the OS
-/// RNG (collision odds are negligible for the handful of tabs a user has).
+/// RNG (collision odds are negligible for the handful of windows a user has).
 pub fn new_session_id() -> String {
     let mut bytes = [0u8; 4];
     if random_bytes(&mut bytes).is_err() {
@@ -45,7 +80,9 @@ pub fn new_session_id() -> String {
 
 /// Cryptographically random bytes from `BCryptGenRandom`.
 pub fn random_bytes(buf: &mut [u8]) -> Result<(), IpcError> {
-    use windows::Win32::Security::Cryptography::{BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG};
+    use windows::Win32::Security::Cryptography::{
+        BCryptGenRandom, BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+    };
     if buf.is_empty() {
         return Ok(());
     }
@@ -103,7 +140,9 @@ pub fn current_user_sid() -> Result<String, IpcError> {
                 .map_err(|e| IpcError::internal(format!("ConvertSidToStringSidW failed: {e}")))?;
             // SAFETY: `pwstr` points at a NUL-terminated UTF-16 string
             // allocated by ConvertSidToStringSidW, valid until LocalFree.
-            let sid = pwstr.to_string().map_err(|e| IpcError::internal(format!("{e}")));
+            let sid = pwstr
+                .to_string()
+                .map_err(|e| IpcError::internal(format!("{e}")));
             // SAFETY: ConvertSidToStringSidW allocated `pwstr`; LocalFree is
             // the documented way to release it.
             LocalFree(Some(HLOCAL(pwstr.as_ptr() as *mut c_void)));
@@ -213,8 +252,8 @@ pub(crate) fn write_secure_file(path: &std::path::Path, text: &str) -> Result<()
         )
     };
     drop_security_descriptor(&mut sa);
-    let file = file
-        .map_err(|e| IpcError::internal(format!("cannot create {}: {e}", path.display())))?;
+    let file =
+        file.map_err(|e| IpcError::internal(format!("cannot create {}: {e}", path.display())))?;
     let write = (|| {
         let bytes = text.as_bytes();
         let mut written = 0u32;
@@ -225,7 +264,9 @@ pub(crate) fn write_secure_file(path: &std::path::Path, text: &str) -> Result<()
         }
     })();
     // SAFETY: `file` is a valid handle from CreateFileW.
-    unsafe { let _ = CloseHandle(file); }
+    unsafe {
+        let _ = CloseHandle(file);
+    }
     write
 }
 

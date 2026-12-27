@@ -1,7 +1,7 @@
 //! The application state, the main window and its message handling.
 //!
 //! Threading: everything that touches a `Terminal` or the `Renderer`
-//! happens on the GUI thread. Per-tab reader threads push bytes into
+//! happens on the GUI thread. Per-pane reader threads push bytes into
 //! [`OutputPipe`]s (wake-ups are posted, coalesced); SSH connectors report
 //! through the [`Inbox`]; prompts are marshalled to the UI thread and
 //! answered by a modal dialog.
@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use putty_config::{BellMode, Config, ConfirmClose, Profile};
 use putty_ipc::{
-    CaptureOptions, CaptureResult, IpcError, IpcServer, OpenResult, PingResult, Request, Response,
-    ThemeInfo, UiDispatcher, VERSION, WAKE_MESSAGE,
+    CaptureOptions, CaptureResult, IpcError, IpcServer, PingResult, Request, Response, ThemeInfo,
+    UiDispatcher, VERSION, WAKE_MESSAGE,
 };
 use putty_render::{draw_text_simple, Renderer, ViewSettings};
 use putty_ssh::Prompter;
@@ -22,8 +22,8 @@ use putty_vt::{Event, Mods, MouseEvent, MouseKind, MouseMode, Pos, Selection};
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, ClientToScreen, CreateSolidBrush, EndPaint, FillRect, GetTextExtentPoint32W,
-    InvalidateRect, ScreenToClient, HBRUSH, HDC, HGDIOBJ,
+    BeginPaint, ClientToScreen, CreateSolidBrush, EndPaint, FillRect, InvalidateRect,
+    ScreenToClient, HBRUSH, HDC, HGDIOBJ,
 };
 use windows::Win32::System::Diagnostics::Debug::MessageBeep as beep;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -44,17 +44,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_OVERLAPPEDWINDOW,
 };
 
-use crate::chrome::{self, ChromeColors, TabRect};
 use crate::clipboard;
 use crate::ime;
 use crate::inbox::{
-    Inbox, PromptQueue, SendHwnd, TabEvent, WM_APP_EVENT, WM_APP_OUTPUT, WM_APP_PROMPT,
+    Inbox, PromptQueue, SendHwnd, SessionEvent, WM_APP_EVENT, WM_APP_OUTPUT, WM_APP_PROMPT,
 };
 use crate::input::{self, Shortcut};
+use crate::pane::{self, Pane, PaneState};
 use crate::paths::AppPaths;
 use crate::prompt;
 use crate::settings::{self, Look};
-use crate::tab::{self, Tab, TabState};
 use crate::AppOptions;
 
 const TIMER_BLINK: usize = 1;
@@ -64,8 +63,7 @@ const FRAME_INTERVAL: Duration = Duration::from_millis(16);
 const WM_APP_ACTION: u32 = win::WM_APP + 5;
 
 enum Action {
-    ConfirmTab(u32),
-    ConfirmWindow(Vec<u32>),
+    ConfirmWindow,
     Menu(i32, i32),
     Error(String),
 }
@@ -118,7 +116,6 @@ const MK_CONTROL: u32 = 0x0008;
 /// High-resolution wheels can deliver a fraction of a notch per message.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum WheelTarget {
-    Strip,
     Application,
     ArrowKeys,
     History,
@@ -131,7 +128,7 @@ struct ReportedMouse {
     last: Option<MouseEvent>,
 }
 
-/// The application: window + tabs + renderer + IPC.
+/// The application: window + session + renderer + IPC.
 pub struct App {
     hwnd: HWND,
     send_hwnd: SendHwnd,
@@ -146,9 +143,7 @@ pub struct App {
     /// Cursor bounds in client pixels while Windows owns a composition.
     composition: Option<RECT>,
     blink_on: bool,
-    tabs: Vec<Tab>,
-    active: usize,
-    next_tab_id: u32,
+    pane: Option<Pane>,
     inbox: Arc<Inbox>,
     prompts: Arc<PromptQueue>,
     prompter_factory: Arc<dyn Fn(u32) -> Arc<dyn Prompter> + Send + Sync>,
@@ -161,21 +156,11 @@ pub struct App {
     frame_pending: bool,
     sync_pending: bool,
     font_override: Option<String>,
-    // chrome
-    strip_scroll: i32,
-    hover_tab: Option<usize>,
-    hover_plus: bool,
-    hover_menu: bool,
-    show_active: bool,
-    strip_image: putty_render::Surface,
-    strip_rects: Vec<TabRect>,
-    plus_rect: Option<(i32, i32)>,
-    // fonts for the strip/banner (kept separate from the terminal renderer)
     ui_cache: putty_render::FontCache,
     ui_font_id: Option<u16>,
     // mouse state
     reported: ReportedMouse,
-    right_press_on_strip: Option<bool>,
+    right_pressed: bool,
     selecting: bool,
     select_anchor: Option<Pos>,
     rectangular: bool,
@@ -186,20 +171,6 @@ pub struct App {
     mouse_tracked: bool,
     scroll_carry: Option<(WheelTarget, i32)>,
     zoom_pt: f32,
-}
-
-fn tab_labels(tabs: &[Tab]) -> Vec<String> {
-    let mut labels: Vec<_> = tabs.iter().map(Tab::label).collect();
-    let mut counts = std::collections::HashMap::new();
-    for label in &labels {
-        *counts.entry(label.clone()).or_insert(0usize) += 1;
-    }
-    for (i, label) in labels.iter_mut().enumerate() {
-        if counts[label] > 1 {
-            label.push_str(&format!("  ·  {}", i + 1));
-        }
-    }
-    labels
 }
 
 impl App {
@@ -231,14 +202,14 @@ impl App {
             match &options.prompter {
                 Some(test_prompter) => {
                     let shared = test_prompter.clone();
-                    Arc::new(move |_tab| shared.clone())
+                    Arc::new(move |_pane| shared.clone())
                 }
                 None => {
                     let prompts = prompts.clone();
-                    Arc::new(move |tab| {
+                    Arc::new(move |pane| {
                         Arc::new(prompt::GuiPrompter {
                             queue: prompts.clone(),
-                            tab,
+                            pane,
                         })
                     })
                 }
@@ -255,9 +226,7 @@ impl App {
             view,
             composition: None,
             blink_on: true,
-            tabs: Vec::new(),
-            active: 0,
-            next_tab_id: 1,
+            pane: None,
             inbox,
             prompts,
             prompter_factory,
@@ -270,18 +239,10 @@ impl App {
             frame_pending: false,
             sync_pending: false,
             font_override: options.font_override.clone(),
-            strip_scroll: 0,
-            hover_tab: None,
-            hover_plus: false,
-            hover_menu: false,
-            show_active: true,
-            strip_image: putty_render::Surface::new(1, 1)?,
-            strip_rects: Vec::new(),
-            plus_rect: None,
             ui_cache: putty_render::FontCache::new()?,
             ui_font_id: None,
             reported: ReportedMouse::default(),
-            right_press_on_strip: None,
+            right_pressed: false,
             selecting: false,
             select_anchor: None,
             rectangular: false,
@@ -302,13 +263,13 @@ impl App {
         self.send_hwnd = SendHwnd(hwnd.0 as isize);
         self.inbox.attach(self.send_hwnd);
         self.prompts.attach(self.send_hwnd);
-        for tab in &self.tabs {
-            tab.pipe.attach(self.send_hwnd);
+        if let Some(pane) = self.pane.as_ref() {
+            pane.pipe.attach(self.send_hwnd);
         }
-        self.update_strip_font();
+        self.update_banner_font();
     }
 
-    fn update_strip_font(&mut self) {
+    fn update_banner_font(&mut self) {
         let em = self.dip(14);
         let quality = self.renderer.options().quality;
         self.ui_font_id = self
@@ -365,12 +326,11 @@ impl App {
             )
         };
         let (w, h) = app.renderer.pixel_size_for(cols, rows);
-        let strip = app.strip_height();
         let mut rect = RECT {
             left: 0,
             top: 0,
             right: w,
-            bottom: h + strip,
+            bottom: h,
         };
         let mut work = RECT::default();
         // SAFETY: the work area excludes the taskbar. Use the primary
@@ -426,14 +386,14 @@ impl App {
     }
 
     fn start(&mut self, options: &AppOptions) {
-        // Initial tab: the requested profile, else the default, else the
+        // Initial session: the requested profile, else the default, else the
         // freshly created `local`.
         let initial = options
             .profile
             .clone()
             .unwrap_or_else(|| self.default_profile_name());
         if self.config.profiles.contains_key(&initial) {
-            let _ = self.open_profile(&initial, None, None);
+            let _ = self.open_profile(&initial);
         }
         self.relayout();
         self.update_window_title();
@@ -462,34 +422,29 @@ impl App {
     fn shutdown(&mut self) {
         self.prompts.shutdown();
         self.inbox.attach(SendHwnd(0));
-        for tab in &mut self.tabs {
-            tab.terminate();
+        if let Some(pane) = self.pane.as_mut() {
+            pane.terminate();
         }
         if let Some(server) = self.server.take() {
             server.stop();
         }
     }
 
-    // ---- tabs ------------------------------------------------------------
-
-    pub fn active_tab(&mut self) -> Option<&mut Tab> {
-        self.tabs.get_mut(self.active)
+    fn owns_session(&self, id: u32) -> bool {
+        self.pane.as_ref().is_some_and(|p| p.id == id)
     }
-
-    fn tab_index_by_id(&self, id: u32) -> Option<usize> {
-        self.tabs.iter().position(|t| t.id == id)
+    fn session_mut(&mut self, id: &str) -> Result<&mut Pane, IpcError> {
+        self.pane
+            .as_mut()
+            .filter(|p| p.ipc_id == id)
+            .ok_or_else(|| IpcError::not_found(format!("no session {id:?}")))
     }
 
     fn active_palette(&self) -> &Palette {
-        self.tabs
-            .get(self.active)
+        self.pane
+            .as_ref()
             .map(|t| &t.palette)
             .unwrap_or(&self.look.palette)
-    }
-
-    fn chrome(&self) -> ChromeColors {
-        let palette = self.active_palette();
-        ChromeColors::from_palette(palette.background, palette.foreground, palette.cursor)
     }
 
     fn update_caption_theme(&self) {
@@ -497,14 +452,14 @@ impl App {
             DwmSetWindowAttribute, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR,
             DWMWA_USE_IMMERSIVE_DARK_MODE,
         };
-        let colors = self.chrome();
-        let bg = colors.strip_bg;
+        let palette = self.active_palette();
+        let bg = putty_render::blend(palette.foreground, palette.background, 0.06);
         let dark =
             u32::from((bg >> 16) * 299 + ((bg >> 8) & 255) * 587 + (bg & 255) * 114 < 128000);
         for (attr, value) in [
             (DWMWA_USE_IMMERSIVE_DARK_MODE, dark),
             (DWMWA_CAPTION_COLOR, colorref(bg).0),
-            (DWMWA_TEXT_COLOR, colorref(colors.active_fg).0),
+            (DWMWA_TEXT_COLOR, colorref(palette.foreground).0),
         ] {
             // SAFETY: DWM copies the 4-byte value during the call. Older
             // Windows releases ignore unsupported caption attributes.
@@ -519,31 +474,12 @@ impl App {
         (value * self.look.dpi as i32 + 48) / 96
     }
 
-    pub fn strip_height(&self) -> i32 {
-        let (_, cell_h) = self.renderer.cell_size();
-        (cell_h + 2 * self.renderer.options().pad_y).max(self.dip(34)) + 1
-    }
-
-    fn invalidate_strip(&self) {
-        let rect = RECT {
-            left: 0,
-            top: 0,
-            right: self.client_width(),
-            bottom: self.strip_height(),
-        };
-        // SAFETY: only invalidate chrome on hover or strip scrolling.
-        unsafe {
-            let _ = InvalidateRect(Some(self.hwnd), Some(&rect), false);
-        }
-    }
-
     fn terminal_area(&self) -> RECT {
         let mut rect = RECT::default();
         // SAFETY: our own window.
         unsafe {
             let _ = GetClientRect(self.hwnd, &mut rect);
         }
-        rect.top += self.strip_height();
         rect
     }
 
@@ -556,7 +492,7 @@ impl App {
     }
 
     fn session_infos(&self) -> Vec<putty_ipc::SessionInfo> {
-        self.tabs.iter().map(Tab::info).collect()
+        self.pane.iter().map(Pane::info).collect()
     }
 
     fn check_size(&self, cols: u16, rows: u16) -> Result<(), IpcError> {
@@ -577,35 +513,17 @@ impl App {
         Ok(())
     }
 
-    /// Opens a tab for `profile_name`; returns the new tab's IPC id.
-    pub fn open_profile(
-        &mut self,
-        profile_name: &str,
-        cols: Option<u16>,
-        rows: Option<u16>,
-    ) -> Result<String, IpcError> {
+    fn open_profile(&mut self, profile_name: &str) -> Result<(), IpcError> {
         let Some(profile) = self.config.profiles.get(profile_name).cloned() else {
             return Err(IpcError::not_found(format!(
                 "no profile named {profile_name:?}"
             )));
         };
         self.apply_font(Some(&profile));
-        let (base_c, base_r) = self.current_grid();
-        let size_requested = cols.is_some() || rows.is_some();
-        let cols = cols.unwrap_or(base_c.max(MIN_COLS));
-        let rows = rows.unwrap_or(base_r.max(MIN_ROWS));
-        if size_requested {
-            if let Err(e) = self.check_size(cols, rows) {
-                self.apply_active_font();
-                self.relayout();
-                return Err(e);
-            }
-        }
-        let (cols, rows) = (cols.max(2), rows.max(2));
-        let id = self.next_tab_id;
-        self.next_tab_id += 1;
+        let (cols, rows) = self.current_grid();
+        let id = 1;
         let theme = self.profile_theme(&profile);
-        let mut tab = tab::new_tab(
+        let mut pane = pane::new_pane(
             id,
             profile_name,
             &profile,
@@ -616,29 +534,21 @@ impl App {
             self.send_hwnd,
         );
         let (cw, ch) = self.renderer.cell_size();
-        tab.terminal.set_cell_pixel_size(cw as u16, ch as u16);
-        let result = tab::open_session(
-            &mut tab,
+        pane.terminal.set_cell_pixel_size(cw as u16, ch as u16);
+        let result = pane::open_session(
+            &mut pane,
             &profile,
             &self.config,
             &self.inbox,
             (self.prompter_factory)(id),
         );
-        let ipc_id = tab.ipc_id.clone();
         if let Err(message) = result {
-            tab.state = TabState::Exited { reason: message };
+            pane.state = PaneState::Exited { reason: message };
         }
-        self.reset_tab_input();
-        self.tabs.push(tab);
-        self.active = self.tabs.len() - 1;
-        self.renderer.set_palette(&self.tabs[self.active].palette);
+        self.renderer.set_palette(&pane.palette);
+        self.pane = Some(pane);
         self.renderer.invalidate();
-        self.update_window_title();
-        if size_requested {
-            self.resize_window_to(cols, rows);
-        }
-        self.relayout();
-        Ok(ipc_id)
+        Ok(())
     }
 
     fn profile_theme(&self, profile: &Profile) -> putty_theme::Theme {
@@ -666,31 +576,30 @@ impl App {
         let grid = self.renderer.resize_pixels(w, h);
         if grid.0 == 0 || grid.1 == 0 {
             return self
-                .tabs
-                .get(self.active)
-                .map(|tab| (tab.terminal.screen().cols(), tab.terminal.screen().rows()))
+                .pane
+                .as_ref()
+                .map(|pane| (pane.terminal.screen().cols(), pane.terminal.screen().rows()))
                 .unwrap_or((MIN_COLS, MIN_ROWS));
         }
         grid
     }
 
     /// Recomputes the grid for the current window size and applies it to
-    /// the active tab's session.
+    /// the active pane's session.
     fn relayout(&mut self) {
         // SAFETY: query only the main window owned by this thread.
         if unsafe { win::IsIconic(self.hwnd).as_bool() } {
             return;
         }
-        self.show_active = true;
         self.update_caption_theme();
         let (cols, rows) = self.current_grid();
         let (cw, ch) = self.renderer.cell_size();
-        if let Some(tab) = self.active_tab() {
-            tab.terminal.set_cell_pixel_size(cw as u16, ch as u16);
-            let old = (tab.terminal.screen().cols(), tab.terminal.screen().rows());
+        if let Some(pane) = self.pane.as_mut() {
+            pane.terminal.set_cell_pixel_size(cw as u16, ch as u16);
+            let old = (pane.terminal.screen().cols(), pane.terminal.screen().rows());
             if (cols, rows) != old {
-                tab.terminal.resize(cols, rows);
-                if let Some(control) = &mut tab.control {
+                pane.terminal.resize(cols, rows);
+                if let Some(control) = &mut pane.control {
                     let _ = control.resize(cols, rows);
                 }
                 self.renderer.invalidate();
@@ -699,75 +608,19 @@ impl App {
         self.request_paint();
     }
 
-    /// Closes a tab (kills the session). Returns true when the app should
-    /// exit (last tab closed).
-    pub fn close_tab(&mut self, index: usize) -> bool {
-        if index >= self.tabs.len() {
-            return false;
-        }
-        if index == self.active {
-            self.reset_tab_input();
-        }
-        let mut tab = self.tabs.remove(index);
-        self.prompts.cancel(tab.id);
-        if self.asking == Some(tab.id) {
-            self.dismiss_prompt();
-        }
-        tab.terminate();
-        if index < self.active {
-            self.active -= 1;
-        }
-        if self.active >= self.tabs.len() {
-            self.active = self.tabs.len().saturating_sub(1);
-        }
-        self.renderer.invalidate();
-        self.update_window_title();
-        self.apply_active_font();
-        if let Some(tab) = self.tabs.get(self.active) {
-            self.renderer.set_palette(&tab.palette);
-            self.relayout();
-        }
-        self.tabs.is_empty()
-    }
-
-    /// Closes by IPC session id.
-    pub fn close_by_ipc_id(&mut self, id: &str) -> Result<(), IpcError> {
-        match self.tabs.iter().position(|t| t.ipc_id == id) {
-            Some(index) => {
-                if self.close_tab(index) {
-                    self.request_quit();
-                }
-                Ok(())
-            }
-            None => Err(IpcError::not_found(format!("no session {id:?}"))),
-        }
-    }
-
-    pub fn activate(&mut self, index: usize) {
-        if index < self.tabs.len() && index != self.active {
-            self.reset_tab_input();
-            self.active = index;
-            self.apply_active_font();
-            let palette = self.tabs[index].palette.clone();
-            self.renderer.set_palette(&palette);
-            self.renderer.invalidate();
-            self.update_window_title();
-            self.relayout();
-        }
-    }
-
     // ---- input delivery --------------------------------------------------
 
     fn send_bytes(&mut self, bytes: &[u8]) {
         if bytes.is_empty() {
             return;
         }
-        if let Some(tab) = self.tabs.get_mut(self.active) {
-            if self.config.general.scroll_on_keystroke && tab.terminal.screen().is_scrolled_back() {
-                tab.terminal.screen_mut().scroll_to_bottom();
+        if let Some(pane) = self.pane.as_mut() {
+            if self.config.general.scroll_on_keystroke && pane.terminal.screen().is_scrolled_back()
+            {
+                pane.terminal.screen_mut().scroll_to_bottom();
                 self.renderer.invalidate();
             }
-            let _ = tab.write_input(bytes);
+            let _ = pane.write_input(bytes);
         }
         self.blink_on = true;
         self.refresh_terminal();
@@ -781,17 +634,14 @@ impl App {
         keys: Option<Vec<String>>,
         enter: bool,
     ) -> Result<(), IpcError> {
-        let index = self
-            .tabs
-            .iter()
-            .position(|t| t.ipc_id == session)
-            .ok_or_else(|| IpcError::not_found(format!("no session {session:?}")))?;
-        if !self.tabs[index].is_running() && !self.tabs[index].starting_local() {
+        let scroll = self.config.general.scroll_on_keystroke;
+        let pane = self.session_mut(session)?;
+        if !pane.is_running() && !pane.starting_local() {
             return Err(IpcError::bad_request(
                 "the session cannot receive input yet or has exited",
             ));
         }
-        let modes = *self.tabs[index].terminal.modes();
+        let modes = *pane.terminal.modes();
         let mut bytes: Vec<u8> = Vec::new();
         if let Some(text) = text {
             bytes.extend_from_slice(text.as_bytes());
@@ -818,35 +668,26 @@ impl App {
         if enter {
             bytes.push(b'\r');
         }
-        let tab = &mut self.tabs[index];
-        if self.config.general.scroll_on_keystroke && tab.terminal.screen().is_scrolled_back() {
-            tab.terminal.screen_mut().scroll_to_bottom();
+        if scroll && pane.terminal.screen().is_scrolled_back() {
+            pane.terminal.screen_mut().scroll_to_bottom();
         }
-        tab.write_input(&bytes)
+        pane.write_input(&bytes)
             .map_err(|e| IpcError::internal(format!("send failed: {e}")))?;
-        if index == self.active {
-            self.refresh_terminal();
-        }
+        self.refresh_terminal();
         Ok(())
     }
 
     pub fn resize_session(&mut self, session: &str, cols: u16, rows: u16) -> Result<(), IpcError> {
         self.check_size(cols, rows)?;
         let (cols, rows) = (cols.max(2), rows.max(2));
-        let tab = self
-            .tabs
-            .iter_mut()
-            .find(|t| t.ipc_id == session)
-            .ok_or_else(|| IpcError::not_found(format!("no session {session:?}")))?;
-        tab.terminal.resize(cols, rows);
-        if let Some(control) = &mut tab.control {
+        let pane = self.session_mut(session)?;
+        pane.terminal.resize(cols, rows);
+        if let Some(control) = &mut pane.control {
             let _ = control.resize(cols, rows);
         }
-        if self.tabs[self.active].ipc_id == session {
-            self.resize_window_to(cols, rows);
-            self.renderer.invalidate();
-            self.relayout();
-        }
+        self.resize_window_to(cols, rows);
+        self.renderer.invalidate();
+        self.relayout();
         self.request_paint();
         Ok(())
     }
@@ -856,15 +697,11 @@ impl App {
         session: &str,
         opts: &CaptureOptions,
     ) -> Result<CaptureResult, IpcError> {
-        let tab = self
-            .tabs
-            .iter_mut()
-            .find(|t| t.ipc_id == session)
-            .ok_or_else(|| IpcError::not_found(format!("no session {session:?}")))?;
-        let mut data = putty_ipc::capture_screen(&tab.terminal.screen(), opts);
-        data.exit = match &tab.state {
-            TabState::Exited { reason } => Some(reason.clone()),
-            _ => tab
+        let pane = self.session_mut(session)?;
+        let mut data = putty_ipc::capture_screen(&pane.terminal.screen(), opts);
+        data.exit = match &pane.state {
+            PaneState::Exited { reason } => Some(reason.clone()),
+            _ => pane
                 .control
                 .as_ref()
                 .and_then(|c| c.exit_status())
@@ -884,9 +721,9 @@ impl App {
             self.reapply_look();
         }
         let current = self
-            .tabs
-            .get(self.active)
-            .map(|_| self.tab_theme(self.active).name)
+            .pane
+            .as_ref()
+            .map(|_| self.current_theme().name)
             .unwrap_or_else(|| self.look.theme_name.clone());
         Ok(ThemeInfo {
             current,
@@ -905,15 +742,15 @@ impl App {
             &probe_font_family,
         );
         self.look = look;
-        for index in 0..self.tabs.len() {
-            let theme = self.tab_theme(index);
-            self.tabs[index].update_palette(Palette::from_theme(&theme));
+        let theme = self.current_theme();
+        if let Some(pane) = self.pane.as_mut() {
+            pane.update_palette(Palette::from_theme(&theme));
         }
         self.apply_active_font();
         let palette = self.active_palette().clone();
         self.renderer.set_palette(&palette);
         self.renderer.invalidate();
-        self.update_strip_font();
+        self.update_banner_font();
         self.relayout();
     }
 
@@ -939,9 +776,9 @@ impl App {
 
     fn apply_active_font(&mut self) {
         let profile = self
-            .tabs
-            .get(self.active)
-            .and_then(|tab| self.config.profiles.get(&tab.profile))
+            .pane
+            .as_ref()
+            .and_then(|pane| self.config.profiles.get(&pane.profile))
             .cloned();
         self.apply_font(profile.as_ref());
     }
@@ -959,49 +796,46 @@ impl App {
         }
     }
 
-    fn tab_theme(&self, index: usize) -> putty_theme::Theme {
-        self.config
-            .profiles
-            .get(&self.tabs[index].profile)
+    fn current_theme(&self) -> putty_theme::Theme {
+        self.pane
+            .as_ref()
+            .and_then(|p| self.config.profiles.get(&p.profile))
             .map(|p| self.profile_theme(p))
             .unwrap_or_else(|| self.look.theme.clone())
     }
 
     // ---- output handling -------------------------------------------------
 
-    /// Feeds pending output of `tab_id` into its terminal (bounded per
+    /// Feeds pending output of `pane_id` into its terminal (bounded per
     /// message so typing stays responsive), handling the vt events.
-    fn drain_output(&mut self, tab_id: u32) {
-        let Some(index) = self.tab_index_by_id(tab_id) else {
+    fn drain_output(&mut self, pane_id: u32) {
+        let Some(pane) = self.pane.as_mut().filter(|p| p.id == pane_id) else {
             return;
         };
-        let tab = &mut self.tabs[index];
-        let data = tab.pipe.take(OUTPUT_BUDGET);
+        let data = pane.pipe.take(OUTPUT_BUDGET);
         if data.is_empty() {
             return;
         }
         let mut replies = Vec::new();
-        let mouse = tab.terminal.modes().mouse;
-        tab.terminal.feed(&data, &mut replies);
-        tab.terminal.tick(now_ms(), &mut replies);
-        if self.config.general.scroll_on_output && tab.terminal.screen().is_scrolled_back() {
-            tab.terminal.screen_mut().scroll_to_bottom();
+        let mouse = pane.terminal.modes().mouse;
+        pane.terminal.feed(&data, &mut replies);
+        pane.terminal.tick(now_ms(), &mut replies);
+        if self.config.general.scroll_on_output && pane.terminal.screen().is_scrolled_back() {
+            pane.terminal.screen_mut().scroll_to_bottom();
         }
         if !replies.is_empty() {
-            let _ = tab.write(&replies);
+            let _ = pane.write(&replies);
         }
-        if self.active == index && mouse != tab.terminal.modes().mouse {
+        if mouse != pane.terminal.modes().mouse {
             self.scroll_carry = None;
             if self.reported.buttons == 0 {
                 self.reported.last = None;
-            } else if !tab.terminal.modes().mouse.is_on() {
+            } else if !pane.terminal.modes().mouse.is_on() {
                 self.cancel_mouse();
             }
         }
-        self.apply_events(index);
-        if self.active == index {
-            self.output_frame();
-        }
+        self.apply_events();
+        self.output_frame();
     }
 
     /// Coalesce bursts without relying on low priority WM_TIMER/WM_PAINT
@@ -1021,13 +855,18 @@ impl App {
         }
     }
 
-    /// Applies the pending vt events of tab `index`.
-    fn apply_events(&mut self, index: usize) {
+    fn apply_events(&mut self) {
+        let Some(pane) = self.pane.as_mut() else {
+            return;
+        };
         let mut replies = Vec::new();
         let mut palette_changed = false;
         let mut title = None;
-        let events = self.tabs[index].terminal.drain_events();
+        let events = pane.terminal.drain_events();
         for event in events {
+            let Some(pane) = self.pane.as_mut() else {
+                return;
+            };
             match event {
                 Event::Title(value) => title = Some(value),
                 Event::IconTitle(_) => {}
@@ -1044,59 +883,57 @@ impl App {
                     let _ = clipboard::set_text(self.hwnd, &text);
                 }
                 Event::ReadClipboard
-                    if self.config.general.allow_clipboard_read
-                        && index == self.active
-                        && self.view.focused =>
+                    if self.config.general.allow_clipboard_read && self.view.focused =>
                 {
                     if let Some(text) = clipboard::get_text(self.hwnd) {
-                        self.tabs[index]
-                            .terminal
+                        pane.terminal
                             .encode_clipboard_reply(text.as_bytes(), &mut replies);
                     }
                 }
                 Event::Notify { .. } => self.flash_taskbar(),
                 Event::CurrentDir(_) => {}
                 Event::PaletteColor { index: slot, color } => {
-                    self.tabs[index].palette.set_slot(slot, color);
+                    pane.palette.set_slot(slot, color);
                     palette_changed = true;
                 }
                 Event::PaletteReset => {
-                    let theme = self.tab_theme(index);
-                    self.tabs[index].update_palette(Palette::from_theme(&theme));
+                    let theme = self.current_theme();
+                    if let Some(pane) = self.pane.as_mut() {
+                        pane.update_palette(Palette::from_theme(&theme));
+                    }
                     palette_changed = true;
                 }
                 Event::DefaultForeground(color) => {
-                    self.tabs[index].palette.set_default_fg(color);
+                    pane.palette.set_default_fg(color);
                     palette_changed = true;
                 }
                 Event::DefaultBackground(color) => {
-                    self.tabs[index].palette.set_default_bg(color);
+                    pane.palette.set_default_bg(color);
                     palette_changed = true;
                 }
                 Event::RequestWindowResize { cols, rows } => {
-                    if index == self.active && self.check_size(cols, rows).is_ok() {
+                    if self.check_size(cols, rows).is_ok() {
                         self.resize_window_to(cols, rows);
                     }
                 }
                 _ => {}
             }
         }
-        if let Some(title) = title {
-            if self.tabs[index].title != title {
-                self.tabs[index].title = title;
-                if index == self.active {
-                    self.update_window_title();
-                }
-                self.invalidate_strip();
+        if let Some(pane) = self.pane.as_mut() {
+            if !replies.is_empty() {
+                let _ = pane.write(&replies);
+            }
+            if palette_changed {
+                self.renderer.set_palette(&pane.palette);
+                self.renderer.invalidate();
+            }
+            if let Some(title) = title.filter(|t| *t != pane.title) {
+                pane.title = title;
+                self.update_window_title();
             }
         }
-        if palette_changed && index == self.active {
-            self.renderer.set_palette(&self.tabs[index].palette);
-            self.renderer.invalidate();
-            self.invalidate_strip();
-        }
-        if !replies.is_empty() {
-            let _ = self.tabs[index].write(&replies);
+        if palette_changed {
+            self.update_caption_theme();
         }
     }
 
@@ -1120,9 +957,8 @@ impl App {
     fn handle_events(&mut self) {
         for event in self.inbox.drain() {
             match event {
-                TabEvent::Connected { tab: id, session } => {
-                    let Some(index) = self.tab_index_by_id(id) else {
-                        // Tab already closed: kill whatever connected.
+                SessionEvent::Connected { pane: id, session } => {
+                    let Some(pane) = self.pane.as_mut().filter(|p| p.id == id) else {
                         if let Ok(mut session) = session {
                             session.control.terminate();
                         }
@@ -1130,47 +966,45 @@ impl App {
                     };
                     match session {
                         Ok(session) => {
-                            let tab = &mut self.tabs[index];
-                            if let Err(reason) = tab::attach_session(tab, session, &self.inbox) {
-                                tab.state = TabState::Exited { reason };
+                            if let Err(reason) = pane::attach_session(pane, session, &self.inbox) {
+                                pane.state = PaneState::Exited { reason };
                             }
-                            if let Some(control) = &mut tab.control {
+                            if let Some(control) = &mut pane.control {
                                 let _ = control.resize(
-                                    tab.terminal.screen().cols(),
-                                    tab.terminal.screen().rows(),
+                                    pane.terminal.screen().cols(),
+                                    pane.terminal.screen().rows(),
                                 );
                             }
-                            if self.tabs[index].title.is_empty() {
-                                if let Some(host) = self.tabs[index].host.clone() {
-                                    self.tabs[index].title = host;
+                            if pane.title.is_empty() {
+                                if let Some(host) = pane.host.clone() {
+                                    pane.title = host;
                                 }
                             }
                             self.update_window_title();
                         }
                         Err(message) => {
-                            self.tabs[index].state = TabState::Exited { reason: message };
+                            pane.state = PaneState::Exited { reason: message };
                         }
                     }
-                    if index == self.active {
-                        self.renderer.invalidate();
-                    }
+                    self.renderer.invalidate();
                     self.request_paint();
                 }
-                TabEvent::Exited { tab: id, status: _ } => {
-                    let Some(index) = self.tab_index_by_id(id) else {
+                SessionEvent::Exited {
+                    pane: id,
+                    status: _,
+                } => {
+                    let Some(pane) = self.pane.as_mut().filter(|p| p.id == id) else {
                         continue;
                     };
-                    let status = self.tabs[index]
+                    let status = pane
                         .control
                         .as_ref()
                         .and_then(|c| c.exit_status())
                         .map(|s| s.to_string())
                         .unwrap_or_else(|| "connection closed".to_string());
-                    self.tabs[index].state = TabState::Exited { reason: status };
-                    self.tabs[index].writer = None;
-                    if index == self.active {
-                        self.cancel_mouse();
-                    }
+                    pane.state = PaneState::Exited { reason: status };
+                    pane.writer = None;
+                    self.cancel_mouse();
                     self.request_paint();
                 }
             }
@@ -1185,9 +1019,8 @@ impl App {
     }
 
     fn update_window_title(&mut self) {
-        self.show_active = true;
-        let title = match self.tabs.get(self.active) {
-            Some(tab) => format!("{} — putty-rs", tab.label()),
+        let title = match self.pane.as_ref() {
+            Some(pane) => format!("{} — putty-rs", pane.label()),
             None => "putty-rs".to_string(),
         };
         let wide: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
@@ -1238,14 +1071,14 @@ impl App {
 
     /// Client pixels to a zero-based cell, clamped for captured drags outside the grid.
     fn mouse_cell(&self, x: i32, y: i32) -> (u16, u16) {
-        let Some(tab) = self.tabs.get(self.active) else {
+        let Some(pane) = self.pane.as_ref() else {
             return (0, 0);
         };
-        let screen = tab.terminal.screen();
+        let screen = pane.terminal.screen();
         let (cw, ch) = self.renderer.cell_size();
         let opts = self.renderer.options();
         let col = (x - opts.pad_x) / cw.max(1);
-        let row = (y - self.strip_height() - opts.pad_y) / ch.max(1);
+        let row = (y - opts.pad_y) / ch.max(1);
         (
             col.clamp(0, i32::from(screen.cols().saturating_sub(1))) as u16,
             row.clamp(0, i32::from(screen.rows().saturating_sub(1))) as u16,
@@ -1255,9 +1088,9 @@ impl App {
     fn pos_at(&self, x: i32, y: i32) -> Pos {
         let (col, row) = self.mouse_cell(x, y);
         let line = self
-            .tabs
-            .get(self.active)
-            .map_or(0, |tab| tab.terminal.screen().line_id(row));
+            .pane
+            .as_ref()
+            .map_or(0, |pane| pane.terminal.screen().line_id(row));
         Pos { line, col }
     }
 
@@ -1265,19 +1098,19 @@ impl App {
     // Mouse reports and word selection must still use a valid cell index.
     fn selection_boundary(&self, x: i32, y: i32) -> Pos {
         let mut pos = self.pos_at(x, y);
-        if let Some(tab) = self.tabs.get(self.active) {
+        if let Some(pane) = self.pane.as_ref() {
             let cw = self.renderer.cell_size().0.max(1);
             let pixels = x - self.renderer.options().pad_x;
             pos.col =
-                ((pixels + cw / 2) / cw).clamp(0, i32::from(tab.terminal.screen().cols())) as u16;
+                ((pixels + cw / 2) / cw).clamp(0, i32::from(pane.terminal.screen().cols())) as u16;
         }
         pos
     }
 
     fn copy_selection(&mut self) {
-        let text = match self.tabs.get(self.active) {
-            Some(tab) => match tab.terminal.screen().selection() {
-                Some(sel) => Self::selection_text(tab.terminal.screen(), sel),
+        let text = match self.pane.as_ref() {
+            Some(pane) => match pane.terminal.screen().selection() {
+                Some(sel) => Self::selection_text(pane.terminal.screen(), sel),
                 None => return,
             },
             None => return,
@@ -1291,13 +1124,14 @@ impl App {
         let Some(text) = clipboard::get_text(self.hwnd) else {
             return;
         };
-        if let Some(tab) = self.tabs.get_mut(self.active) {
-            if self.config.general.scroll_on_keystroke && tab.terminal.screen().is_scrolled_back() {
-                tab.terminal.screen_mut().scroll_to_bottom();
+        if let Some(pane) = self.pane.as_mut() {
+            if self.config.general.scroll_on_keystroke && pane.terminal.screen().is_scrolled_back()
+            {
+                pane.terminal.screen_mut().scroll_to_bottom();
             }
             let mut bytes = Vec::new();
-            tab.terminal.encode_paste(&text, &mut bytes);
-            let _ = tab.write_input(&bytes);
+            pane.terminal.encode_paste(&text, &mut bytes);
+            let _ = pane.write_input(&bytes);
         }
         self.request_paint();
     }
@@ -1305,8 +1139,8 @@ impl App {
     // ---- scroll ----------------------------------------------------------
 
     fn scroll_active(&mut self, lines: isize) {
-        if let Some(tab) = self.active_tab() {
-            tab.terminal.screen_mut().scroll_lines(lines);
+        if let Some(pane) = self.pane.as_mut() {
+            pane.terminal.screen_mut().scroll_lines(lines);
             self.refresh_terminal();
         }
     }
@@ -1321,7 +1155,7 @@ impl App {
             left: 0,
             top: 0,
             right: w,
-            bottom: h + self.strip_height(),
+            bottom: h,
         };
         // SAFETY: window-rect math for our own style.
         unsafe {
@@ -1349,18 +1183,17 @@ impl App {
     /// Draw to the back buffer first, invalidating just the changed pixels.
     /// WM_PAINT can also be delivered by the OS for an unchanged, exposed area.
     fn refresh_terminal(&mut self) {
-        let strip = self.strip_height();
-        let Some(tab) = self.tabs.get_mut(self.active) else {
+        let Some(pane) = self.pane.as_mut() else {
             return;
         };
         let mut replies = Vec::new();
-        tab.terminal.tick(now_ms(), &mut replies);
+        pane.terminal.tick(now_ms(), &mut replies);
         if !replies.is_empty() {
-            let _ = tab.write(&replies);
+            let _ = pane.write(&replies);
         }
         // An interrupted synchronized frame must be published even when
         // the child falls silent. Blink alone would delay it for up to 530 ms.
-        if tab.terminal.screen().frame_info().sync_active {
+        if pane.terminal.screen().frame_info().sync_active {
             if !self.sync_pending {
                 // SAFETY: owned by this UI thread. Rearmed only on expiry.
                 self.sync_pending =
@@ -1374,24 +1207,24 @@ impl App {
             self.sync_pending = false;
         }
         let mut view = self.view;
-        let modes = tab.terminal.modes();
+        let modes = pane.terminal.modes();
         view.reverse_video = modes.reverse_video;
         view.cursor_shape = self.config.general.cursor.map(|shape| match shape {
             putty_config::CursorShapeSetting::Bar => putty_vt::CursorShape::Bar,
             putty_config::CursorShapeSetting::Block => putty_vt::CursorShape::Block,
             putty_config::CursorShapeSetting::Underline => putty_vt::CursorShape::Underline,
         });
-        view.show_cursor = modes.cursor_visible && !tab.terminal.screen().is_scrolled_back();
+        view.show_cursor = modes.cursor_visible && !pane.terminal.screen().is_scrolled_back();
         view.cursor_blink_on = !self.config.general.cursor_blink
             || !modes.cursor_blink
             || self.blink_on
             || !view.focused;
-        if let Ok(Some(dirty)) = self.renderer.render(tab.terminal.screen_mut(), &view) {
+        if let Ok(Some(dirty)) = self.renderer.render(pane.terminal.screen_mut(), &view) {
             let area = RECT {
                 left: dirty.left,
-                top: dirty.top + strip,
+                top: dirty.top,
                 right: dirty.right,
-                bottom: dirty.bottom + strip,
+                bottom: dirty.bottom,
             };
             // SAFETY: the window and dirty rectangle belong to this UI thread.
             unsafe {
@@ -1405,21 +1238,14 @@ impl App {
 
     fn paint(&mut self, ps: &windows::Win32::Graphics::Gdi::PAINTSTRUCT) {
         let hdc = ps.hdc;
-        let strip = self.strip_height();
         let r = ps.rcPaint;
         let client_w = self.client_width();
-        if r.bottom > strip {
-            let top = (r.top - strip).max(0);
-            let src = putty_render::Rect::new(r.left, top, r.right, r.bottom - strip);
-            let _ = self
-                .renderer
-                .backbuffer()
-                .blit_to(hdc, src.left, strip + src.top, src);
-            self.paint_banner(hdc, strip, client_w);
-        }
-        if r.top < strip {
-            self.paint_tab_strip(hdc, strip);
-        }
+        let src = putty_render::Rect::new(r.left, r.top, r.right, r.bottom);
+        let _ = self
+            .renderer
+            .backbuffer()
+            .blit_to(hdc, src.left, src.top, src);
+        self.paint_banner(hdc, client_w);
     }
 
     fn client_width(&self) -> i32 {
@@ -1431,24 +1257,24 @@ impl App {
         rect.right - rect.left
     }
 
-    fn paint_banner(&mut self, hdc: HDC, strip: i32, client_w: i32) {
-        let Some(tab) = self.tabs.get(self.active) else {
+    fn paint_banner(&mut self, hdc: HDC, client_w: i32) {
+        let Some(pane) = self.pane.as_ref() else {
             return;
         };
-        if tab.terminal.screen().is_scrolled_back() || tab.banner_hidden {
+        if pane.terminal.screen().is_scrolled_back() || pane.banner_hidden {
             return;
         }
-        let (bg, fg, text) = match &tab.state {
-            TabState::Running => return,
-            TabState::Connecting { description } => (
-                self.chrome().banner_bg,
-                self.chrome().banner_fg,
+        let (bg, fg, text) = match &pane.state {
+            PaneState::Running => return,
+            PaneState::Connecting { description } => (
+                putty_render::blend(pane.palette.foreground, pane.palette.background, 0.12),
+                pane.palette.foreground,
                 format!("{description}   按 Esc 取消"),
             ),
-            TabState::Exited { reason } => (
-                self.chrome().banner_bg,
-                self.chrome().banner_fg,
-                format!("会话已结束  ·  Enter 关闭标签页  ·  Esc 隐藏    {reason}"),
+            PaneState::Exited { reason } => (
+                putty_render::blend(pane.palette.foreground, pane.palette.background, 0.12),
+                pane.palette.foreground,
+                format!("会话已结束  ·  Enter 关闭窗口  ·  Esc 隐藏    {reason}"),
             ),
         };
         let (_, cell_h) = self.renderer.cell_size();
@@ -1456,12 +1282,12 @@ impl App {
         // A one-line exec result must remain readable after the command exits.
         // Keep the prompt at the top while connecting. On exit use the bottom
         // band when the first line contains text. Esc reveals the whole grid.
-        let top = if matches!(tab.state, TabState::Exited { .. })
-            && !tab.terminal.screen().visible_line(0).text().is_empty()
+        let top = if matches!(pane.state, PaneState::Exited { .. })
+            && !pane.terminal.screen().visible_line(0).text().is_empty()
         {
-            (self.terminal_area().bottom - height).max(strip)
+            (self.terminal_area().bottom - height).max(0)
         } else {
-            strip
+            0
         };
         fill_rect(
             hdc,
@@ -1490,155 +1316,19 @@ impl App {
         Some(self.ui_cache.font(id).clone())
     }
 
-    /// Paints the tab strip and remembers the hit-test rects.
-    fn paint_tab_strip(&mut self, dest: HDC, strip: i32) {
-        let c = self.chrome();
-        let width = self.client_width().max(1);
-        if self.strip_image.resize(width, strip).is_err() {
-            return;
-        }
-        let hdc = self.strip_image.hdc();
-        let button = self.dip(30);
-        let limit = (width - 2 * button - 6).max(1);
-        let labels = tab_labels(&self.tabs);
-        let mut rects =
-            chrome::layout_tabs(self.tabs.len(), strip, 0, self.dip(225).min(limit), |i| {
-                self.measure_text(&labels[i])
-            });
-        let end = rects.last().map_or(4, |r| r.left + r.width);
-        let max_scroll = (end - limit).max(0);
-        if self.show_active {
-            if let Some(r) = rects.get(self.active) {
-                self.strip_scroll = self
-                    .strip_scroll
-                    .max(r.left + r.width - limit)
-                    .min(r.left - 4);
-            }
-            self.show_active = false;
-        }
-        self.strip_scroll = self.strip_scroll.clamp(0, max_scroll);
-        let plus_x = (end + 4).min(limit + 4);
-        self.plus_rect = Some((plus_x, button));
-        let rect = |left, top, right, bottom| RECT {
-            left,
-            top,
-            right,
-            bottom,
-        };
-        fill_rect(hdc, rect(0, 0, width, strip), c.strip_bg);
-        fill_rect(hdc, rect(0, strip - 1, width, strip), c.border);
-        let font = self.ui_font();
-        let y = (strip - 1 - font.as_ref().map_or(0, |f| f.height)) / 2;
-        let accent = self.active_palette().table[4];
-        let accent = if accent == c.active_bg {
-            c.accent
-        } else {
-            accent
-        };
-        let ellipsis = self.measure_text("…");
-        for (i, r) in rects.iter_mut().enumerate() {
-            r.left -= self.strip_scroll;
-            r.text_x -= self.strip_scroll;
-            r.close_x = r.close_x.map(|x| x - self.strip_scroll);
-            let right = r.left + r.width;
-            if right <= 0 || r.left >= plus_x {
-                continue;
-            }
-            let active = i == self.active;
-            let hover = self.hover_tab == Some(i);
-            let (bg, fg) = if active {
-                (c.active_bg, c.active_fg)
-            } else if hover {
-                (c.hover_bg, c.active_fg)
-            } else {
-                (c.strip_bg, c.inactive_fg)
-            };
-            fill_rect(hdc, rect(r.left, 0, right, strip - 1), bg);
-            if active {
-                fill_rect(
-                    hdc,
-                    rect(r.left, strip - 1 - self.dip(2), right, strip - 1),
-                    accent,
-                );
-            } else {
-                fill_rect(
-                    hdc,
-                    rect(right - 1, self.dip(8), right, strip - self.dip(8)),
-                    c.border,
-                );
-            }
-            if let (Some(font), Some(close_x)) = (&font, r.close_x) {
-                let label = &labels[i];
-                let available = close_x - r.text_x - 2;
-                let shown =
-                    chrome::truncate_to_fit(label, available, ellipsis, |s| self.measure_text(s));
-                draw_text_simple(hdc, font, r.text_x, y, fg, &shown);
-                if active || hover {
-                    draw_text_simple(
-                        hdc,
-                        font,
-                        close_x + (r.close_w - self.measure_text("×")) / 2,
-                        y,
-                        c.close_fg,
-                        "×",
-                    );
-                }
-            }
-        }
-        // The buttons remain reachable when the last visible tab is clipped.
-        fill_rect(hdc, rect(plus_x - 4, 0, width, strip - 1), c.strip_bg);
-        for (x, hover) in [
-            (plus_x, self.hover_plus),
-            (plus_x + button, self.hover_menu),
-        ] {
-            if hover {
-                fill_rect(hdc, rect(x, 2, x + button, strip - 3), c.hover_bg);
-            }
-        }
-        let mid = (strip - 1) / 2;
-        let x = plus_x + button / 2;
-        let d = self.dip(6);
-        let t = self.dip(1).max(1);
-        fill_rect(hdc, rect(x - d, mid, x + d + t, mid + t), c.active_fg);
-        fill_rect(hdc, rect(x, mid - d, x + t, mid + d + t), c.active_fg);
-        for j in 0..=self.dip(4) {
-            let x = x + button;
-            let y = mid + self.dip(2) - j;
-            fill_rect(hdc, rect(x - j, y, x - j + t + 1, y + t), c.active_fg);
-            fill_rect(hdc, rect(x + j, y, x + j + t + 1, y + t), c.active_fg);
-        }
-        self.strip_rects = rects;
-        let _ = self
-            .strip_image
-            .blit_to(dest, 0, 0, putty_render::Rect::new(0, 0, width, strip));
-    }
-
-    fn measure_text(&self, text: &str) -> i32 {
-        let Some(_) = self.ui_font_id else {
-            return text.chars().count() as i32 * 6;
-        };
-        let units: Vec<u16> = text.encode_utf16().collect();
-        let mut size = windows::Win32::Foundation::SIZE::default();
-        // SAFETY: the UI font is selected in the probe DC. Both buffers live through this call.
-        unsafe {
-            let _ = GetTextExtentPoint32W(self.ui_cache.probe_dc(), &units, &mut size);
-        }
-        size.cx
-    }
-
     // ---- keyboard / mouse ------------------------------------------------
 
     fn position_ime(&mut self) {
-        let Some(tab) = self.tabs.get(self.active) else {
+        let Some(pane) = self.pane.as_ref() else {
             return;
         };
         let options = self.renderer.options();
         let origin = POINT {
             x: options.pad_x,
-            y: self.strip_height() + options.pad_y,
+            y: options.pad_y,
         };
         let cell = self.renderer.cell_size();
-        let rect = ime::cursor_rect(tab.terminal.screen(), origin, cell);
+        let rect = ime::cursor_rect(pane.terminal.screen(), origin, cell);
         if self.composition != Some(rect) {
             let resize = self
                 .composition
@@ -1705,29 +1395,29 @@ impl App {
             return LRESULT(0);
         }
         let scancode = ((lparam.0 >> 16) & 0xff) as u32;
-        // Esc cancels a connecting tab; Enter closes an exited one.
-        match (vk, self.tabs.get(self.active).map(|t| t.state.clone())) {
-            (input::VK_ESCAPE, Some(TabState::Connecting { .. })) => {
-                if self.close_tab(self.active) {
-                    self.request_quit();
-                }
+        // Esc cancels a connecting pane; Enter closes an exited one.
+        match (vk, self.pane.as_ref().map(|t| t.state.clone())) {
+            (input::VK_ESCAPE, Some(PaneState::Connecting { .. })) => {
+                self.request_quit();
                 return LRESULT(0);
             }
-            (input::VK_ESCAPE, Some(TabState::Exited { .. })) => {
-                self.tabs[self.active].banner_hidden = true;
+            (input::VK_ESCAPE, Some(PaneState::Exited { .. })) => {
+                if let Some(pane) = self.pane.as_mut() {
+                    pane.banner_hidden = true;
+                }
                 self.request_paint();
                 return LRESULT(0);
             }
-            (input::VK_RETURN, Some(TabState::Exited { .. })) => {
-                self.request_close_tab(self.active);
+            (input::VK_RETURN, Some(PaneState::Exited { .. })) => {
+                self.request_quit();
                 return LRESULT(0);
             }
             _ => {}
         }
-        let Some(tab) = self.active_tab() else {
+        let Some(pane) = self.pane.as_mut() else {
             return LRESULT(0);
         };
-        let modes = *tab.terminal.modes();
+        let modes = *pane.terminal.modes();
         let produced = if mods.ctrl && !altgr {
             self.produced_char(vk, scancode, false)
         } else {
@@ -1759,7 +1449,8 @@ impl App {
             return LRESULT(0);
         }
         let linefeed_newline = self
-            .active_tab()
+            .pane
+            .as_mut()
             .map(|t| t.terminal.modes().linefeed_newline)
             .unwrap_or(false);
         let unit = code as u16;
@@ -1781,20 +1472,6 @@ impl App {
 
     fn run_shortcut(&mut self, shortcut: Shortcut) {
         match shortcut {
-            Shortcut::NewTab => {
-                let name = self.default_profile_name();
-                let _ = self.open_profile(&name, None, None);
-            }
-            Shortcut::CloseTab => self.request_close_tab(self.active),
-            Shortcut::NextTab => {
-                let next = (self.active + 1) % self.tabs.len().max(1);
-                self.activate(next);
-            }
-            Shortcut::PrevTab => {
-                let count = self.tabs.len().max(1);
-                let prev = (self.active + count - 1) % count;
-                self.activate(prev);
-            }
             Shortcut::Copy => self.copy_selection(),
             Shortcut::Paste => self.paste(),
             Shortcut::ZoomIn => self.zoom(1.0),
@@ -1802,16 +1479,16 @@ impl App {
             Shortcut::ZoomReset => self.zoom(0.0),
             Shortcut::ScrollPageUp => {
                 let rows = self
-                    .tabs
-                    .get(self.active)
+                    .pane
+                    .as_ref()
                     .map(|t| t.terminal.screen().rows() as isize)
                     .unwrap_or(10);
                 self.scroll_active(-rows);
             }
             Shortcut::ScrollPageDown => {
                 let rows = self
-                    .tabs
-                    .get(self.active)
+                    .pane
+                    .as_ref()
                     .map(|t| t.terminal.screen().rows() as isize)
                     .unwrap_or(10);
                 self.scroll_active(rows);
@@ -1842,17 +1519,6 @@ impl App {
         self.send_hwnd.post(WM_APP_ACTION, 0);
     }
 
-    fn request_close_tab(&mut self, index: usize) {
-        let Some(tab) = self.tabs.get(index) else {
-            return;
-        };
-        if self.needs_confirmation(tab.is_running()) {
-            self.schedule(Action::ConfirmTab(tab.id));
-        } else if self.close_tab(index) {
-            self.request_quit();
-        }
-    }
-
     fn default_profile_name(&self) -> String {
         self.config
             .general
@@ -1866,10 +1532,10 @@ impl App {
     // ---- mouse -----------------------------------------------------------
 
     fn terminal_modes(&self) -> putty_vt::Modes {
-        self.tabs
-            .get(self.active)
-            .filter(|tab| tab.is_running())
-            .map(|tab| *tab.terminal.modes())
+        self.pane
+            .as_ref()
+            .filter(|pane| pane.is_running())
+            .map(|pane| *pane.terminal.modes())
             .unwrap_or_default()
     }
 
@@ -1893,24 +1559,24 @@ impl App {
     }
 
     fn forward_mouse(&mut self, event: MouseEvent) -> bool {
-        let Some(tab) = self.tabs.get_mut(self.active) else {
+        let Some(pane) = self.pane.as_mut() else {
             return false;
         };
-        let bytes = tab.terminal.encode_mouse(event).or_else(|| {
+        let bytes = pane.terminal.encode_mouse(event).or_else(|| {
             // Beyond column/row 223 the classic byte format cannot report
             // the release. End the drag at the last representable cell.
             if event.kind != MouseKind::Up {
                 return None;
             }
             let last = self.reported.last?;
-            tab.terminal.encode_mouse(MouseEvent {
+            pane.terminal.encode_mouse(MouseEvent {
                 col: last.col,
                 row: last.row,
                 ..event
             })
         });
         // Classic mouse coordinates may contain non-UTF-8 bytes.
-        bytes.is_some_and(|bytes| tab.write(&bytes).is_ok())
+        bytes.is_some_and(|bytes| pane.write(&bytes).is_ok())
     }
 
     fn on_button_down(&mut self, button: u8, x: i32, y: i32, keys: u32) {
@@ -1918,15 +1584,14 @@ impl App {
             // SAFETY: this is our main window.
             let _ = unsafe { SetFocus(Some(self.hwnd)) };
         }
-        let strip = y < self.strip_height();
         if button == 2 {
-            self.right_press_on_strip = None;
+            self.right_pressed = false;
         }
-        let local = strip || self.selecting || keys & MK_SHIFT != 0;
+        let local = self.selecting || keys & MK_SHIFT != 0;
         if !local && self.terminal_modes().mouse.is_on() {
             let event = self.mouse_event(MouseKind::Down, button, x, y, keys);
             self.last_click_cell = None;
-            self.clear_hover();
+
             if self.forward_mouse(event) {
                 if self.reported.buttons == 0 {
                     // SAFETY: keep receiving drags and releases outside our client area.
@@ -1943,17 +1608,16 @@ impl App {
             return;
         }
         match button {
-            0 if strip => self.click_strip(x),
             0 => self.start_selection(x, y, keys),
-            1 if !strip => self.paste(),
-            2 => self.right_press_on_strip = Some(strip),
+            1 => self.paste(),
+            2 => self.right_pressed = true,
             _ => {}
         }
     }
 
     fn on_button_up(&mut self, button: u8, x: i32, y: i32, keys: u32) {
         if self.reported.buttons & (1 << button) != 0 {
-            // A press owns its release even after Shift or crossing the strip.
+            // A press owns its release even after Shift.
             let event = self.mouse_event(MouseKind::Up, button, x, y, keys);
             self.forward_mouse(event);
             self.reported.buttons &= !(1 << button);
@@ -1968,7 +1632,7 @@ impl App {
             if self.config.general.copy_on_select {
                 self.copy_selection();
             }
-        } else if button == 2 && self.right_press_on_strip.take() == Some(y < self.strip_height()) {
+        } else if button == 2 && std::mem::take(&mut self.right_pressed) {
             self.on_r_up(x, y);
         }
     }
@@ -1997,7 +1661,7 @@ impl App {
         let captured = self.selecting || self.reported.buttons != 0;
         self.scroll_carry = None;
         self.reported = ReportedMouse::default();
-        self.right_press_on_strip = None;
+        self.right_pressed = false;
         self.selecting = false;
         self.select_anchor = None;
         if captured {
@@ -2006,34 +1670,6 @@ impl App {
     }
 
     fn on_mouse_move(&mut self, x: i32, y: i32, keys: u32) {
-        let strip = self.strip_height();
-        if y < strip && !self.selecting && self.reported.buttons == 0 {
-            self.reported.last = None;
-            let (px, pw) = self.plus_rect.unwrap_or((i32::MAX / 2, 0));
-            let hover = self
-                .strip_rects
-                .iter()
-                .position(|r| x < px - 4 && x >= r.left && x < r.left + r.width);
-            let plus = x >= px && x < px + pw;
-            let menu = x >= px + pw && x < px + pw * 2;
-            if hover != self.hover_tab || plus != self.hover_plus || menu != self.hover_menu {
-                self.hover_tab = hover;
-                self.hover_plus = plus;
-                self.hover_menu = menu;
-                self.invalidate_strip();
-            }
-            if !self.mouse_tracked {
-                self.track_mouse();
-            }
-            // SAFETY: set the arrow cursor over the strip.
-            unsafe {
-                if let Ok(cursor) = LoadCursorW(None, IDC_ARROW) {
-                    SetCursor(Some(cursor));
-                }
-            }
-            return;
-        }
-        self.clear_hover();
         let drag = self.reported.buttons != 0;
         let mode = self.terminal_modes().mouse;
         let report = drag || (!self.selecting && keys & MK_SHIFT == 0 && mode.is_on());
@@ -2051,8 +1687,8 @@ impl App {
                 } else {
                     Selection::new(anchor, end)
                 };
-                if let Some(tab) = self.active_tab() {
-                    tab.terminal.screen_mut().set_selection(Some(sel));
+                if let Some(pane) = self.pane.as_mut() {
+                    pane.terminal.screen_mut().set_selection(Some(sel));
                     self.refresh_terminal();
                 }
             }
@@ -2077,15 +1713,6 @@ impl App {
             if self.forward_mouse(event) {
                 self.reported.last = Some(event);
             }
-        }
-    }
-
-    fn clear_hover(&mut self) {
-        if self.hover_tab.is_some() || self.hover_plus || self.hover_menu {
-            self.hover_tab = None;
-            self.hover_plus = false;
-            self.hover_menu = false;
-            self.invalidate_strip();
         }
     }
 
@@ -2126,16 +1753,16 @@ impl App {
             1 => {
                 let pos = self.selection_boundary(x, y);
                 self.select_anchor = Some(pos);
-                if let Some(tab) = self.active_tab() {
+                if let Some(pane) = self.pane.as_mut() {
                     let sel = if shift {
-                        tab.terminal
+                        pane.terminal
                             .screen()
                             .selection()
                             .map(|s| Selection::new(s.start, pos))
                     } else {
                         None
                     };
-                    tab.terminal
+                    pane.terminal
                         .screen_mut()
                         .set_selection(Some(sel.unwrap_or(Selection::new(pos, pos))));
                 }
@@ -2147,8 +1774,10 @@ impl App {
     }
 
     fn select_word(&mut self, at: Pos) {
-        let Some(tab) = self.active_tab() else { return };
-        let screen = tab.terminal.screen();
+        let Some(pane) = self.pane.as_mut() else {
+            return;
+        };
+        let screen = pane.terminal.screen();
         let Some(line) = screen.line_by_id(at.line) else {
             return;
         };
@@ -2175,21 +1804,25 @@ impl App {
         while (end as usize) < cells.len() && same(cells[end as usize]) {
             end += 1;
         }
-        tab.terminal.screen_mut().set_selection(Some(Selection::new(
-            Pos {
-                line: at.line,
-                col: start,
-            },
-            Pos {
-                line: at.line,
-                col: end,
-            },
-        )));
+        pane.terminal
+            .screen_mut()
+            .set_selection(Some(Selection::new(
+                Pos {
+                    line: at.line,
+                    col: start,
+                },
+                Pos {
+                    line: at.line,
+                    col: end,
+                },
+            )));
     }
 
     fn select_line(&mut self, at: Pos) {
-        let Some(tab) = self.active_tab() else { return };
-        let screen = tab.terminal.screen();
+        let Some(pane) = self.pane.as_mut() else {
+            return;
+        };
+        let screen = pane.terminal.screen();
         let mut start = None;
         let mut found = false;
         let mut end = at;
@@ -2209,49 +1842,13 @@ impl App {
         let Some(start) = start.filter(|_| found) else {
             return;
         };
-        tab.terminal
+        pane.terminal
             .screen_mut()
             .set_selection(Some(Selection::new(start, end)));
     }
 
-    // Tabs share a single HWND. Never commit unfinished input into another session.
-    fn reset_tab_input(&mut self) {
-        self.cancel_composition();
-        self.cancel_mouse();
-        self.last_click_cell = None;
-    }
-
-    fn click_strip(&mut self, x: i32) {
-        if let Some((px, pw)) = self.plus_rect {
-            if x >= px - 4 {
-                if x >= px && x < px + pw {
-                    self.run_shortcut(Shortcut::NewTab);
-                } else if x >= px + pw && x < px + pw * 2 {
-                    self.schedule(Action::Menu(px + pw, self.strip_height()));
-                }
-                return;
-            }
-        }
-        for (i, rect) in self.strip_rects.iter().enumerate() {
-            if x >= rect.left && x < rect.left + rect.width {
-                if rect
-                    .close_x
-                    .is_some_and(|cx| x >= cx && x < cx + rect.close_w)
-                    && (i == self.active || self.hover_tab == Some(i))
-                {
-                    self.request_close_tab(i);
-                } else {
-                    self.activate(i);
-                }
-                return;
-            }
-        }
-    }
-
     fn on_r_up(&mut self, x: i32, y: i32) {
-        if y < self.strip_height()
-            || self.config.general.right_click == putty_config::RightClick::Menu
-        {
+        if self.config.general.right_click == putty_config::RightClick::Menu {
             self.schedule(Action::Menu(x, y));
         } else {
             self.paste();
@@ -2260,22 +1857,20 @@ impl App {
 
     fn on_wheel(&mut self, delta: i16, x: i32, y: i32, keys: u32) {
         let modes = self.terminal_modes();
-        let target = if y < self.strip_height() {
-            WheelTarget::Strip
-        } else if modes.mouse.is_on() && keys & MK_SHIFT == 0 && !self.selecting {
+        let target = if modes.mouse.is_on() && keys & MK_SHIFT == 0 && !self.selecting {
             WheelTarget::Application
         } else if !modes.mouse.is_on()
             && self.config.general.alt_screen_scroll
             && self
-                .tabs
-                .get(self.active)
+                .pane
+                .as_ref()
                 .is_some_and(|t| t.terminal.screen().is_alternate())
         {
             WheelTarget::ArrowKeys
         } else {
             WheelTarget::History
         };
-        // Discard a partial notch when moving between the strip, history and application.
+        // Discard a partial notch when moving between history and application.
         let carry = self
             .scroll_carry
             .filter(|(prev, _)| *prev == target)
@@ -2287,10 +1882,6 @@ impl App {
             return;
         }
         match target {
-            WheelTarget::Strip => {
-                self.strip_scroll = self.strip_scroll.saturating_sub(notches * self.dip(75));
-                self.invalidate_strip();
-            }
             WheelTarget::Application => {
                 // tmux applies its own line count to each wheel report.
                 let kind = if notches > 0 {
@@ -2403,7 +1994,7 @@ impl App {
                     left: 0,
                     top: 0,
                     right: cw * MIN_COLS as i32,
-                    bottom: chh * MIN_ROWS as i32 + self.strip_height(),
+                    bottom: chh * MIN_ROWS as i32,
                 };
                 // SAFETY: rect math + MINMAXINFO write for our window.
                 unsafe {
@@ -2421,10 +2012,10 @@ impl App {
             }
             WM_SETFOCUS => {
                 self.view.focused = true;
-                if let Some(tab) = self.active_tab() {
-                    let bytes = tab.terminal.encode_focus(true);
+                if let Some(pane) = self.pane.as_mut() {
+                    let bytes = pane.terminal.encode_focus(true);
                     if let Some(bytes) = bytes {
-                        let _ = tab.write(&bytes);
+                        let _ = pane.write(&bytes);
                     }
                 }
                 self.request_paint();
@@ -2434,10 +2025,10 @@ impl App {
                 self.view.focused = false;
                 self.cancel_composition();
                 self.cancel_mouse();
-                if let Some(tab) = self.active_tab() {
-                    let bytes = tab.terminal.encode_focus(false);
+                if let Some(pane) = self.pane.as_mut() {
+                    let bytes = pane.terminal.encode_focus(false);
                     if let Some(bytes) = bytes {
-                        let _ = tab.write(&bytes);
+                        let _ = pane.write(&bytes);
                     }
                 }
                 self.request_paint();
@@ -2481,7 +2072,7 @@ impl App {
                 if self.reported.buttons == 0 {
                     self.reported.last = None;
                 }
-                self.clear_hover();
+
                 Some(LRESULT(0))
             }
             WM_LBUTTONDOWN
@@ -2560,11 +2151,9 @@ impl App {
             }
             WM_CLOSE => {
                 if !self.quit_requested
-                    && self.needs_confirmation(self.tabs.iter().any(Tab::is_running))
+                    && self.needs_confirmation(self.pane.iter().any(Pane::is_running))
                 {
-                    self.schedule(Action::ConfirmWindow(
-                        self.tabs.iter().map(|tab| tab.id).collect(),
-                    ));
+                    self.schedule(Action::ConfirmWindow);
                 } else {
                     self.request_quit();
                 }
@@ -2642,20 +2231,14 @@ impl Window {
     }
 
     fn show_menu(&self, hwnd: HWND, x: i32, y: i32) {
-        let (profiles, themes, current, tabs, active) = {
+        let (profiles, themes, current) = {
             let app = self.app.borrow();
             let profiles: Vec<_> = app.config.profiles.keys().cloned().collect();
-            let tabs: Vec<_> = app
-                .tabs
-                .iter()
-                .map(|t| t.id)
-                .zip(tab_labels(&app.tabs))
-                .collect();
-            let current = app
-                .tabs
-                .get(app.active)
-                .map(|_| app.tab_theme(app.active).name);
-            (profiles, app.library.names(), current, tabs, app.active)
+            (
+                profiles,
+                app.library.names(),
+                Some(app.current_theme().name),
+            )
         };
         // SAFETY: child popup handles become the property of the root on success.
         // Every temporary UTF-16 string remains valid through AppendMenuW.
@@ -2678,31 +2261,16 @@ impl Window {
                     None
                 }
             };
-            add(menu, 1, "新建标签页\tCtrl+Shift+T", win::MF_STRING);
             if let Some(m) = sub("打开配置") {
                 for (i, name) in profiles.iter().take(10000).enumerate() {
                     add(m, 100 + i, name, win::MF_STRING);
-                }
-            }
-            if let Some(m) = sub("切换标签页") {
-                for (i, (_, name)) in tabs.iter().take(10000).enumerate() {
-                    add(
-                        m,
-                        10100 + i,
-                        name,
-                        if i == active {
-                            win::MF_CHECKED
-                        } else {
-                            win::MF_STRING
-                        },
-                    );
                 }
             }
             if let Some(m) = sub("主题") {
                 for (i, name) in themes.iter().take(10000).enumerate() {
                     add(
                         m,
-                        20100 + i,
+                        10100 + i,
                         name,
                         if Some(name) == current.as_ref() {
                             win::MF_CHECKED
@@ -2716,8 +2284,6 @@ impl Window {
             add(menu, 0, "", win::MF_SEPARATOR);
             add(menu, 2, "复制\tCtrl+Shift+C", win::MF_STRING);
             add(menu, 3, "粘贴\tCtrl+Shift+V", win::MF_STRING);
-            add(menu, 0, "", win::MF_SEPARATOR);
-            add(menu, 4, "关闭标签页\tCtrl+Shift+W", win::MF_STRING);
             let mut pt = POINT { x, y };
             let _ = ClientToScreen(hwnd, &mut pt);
             let result = TrackPopupMenuEx(
@@ -2736,10 +2302,8 @@ impl Window {
             return;
         }
         match chosen {
-            1 => app.run_shortcut(Shortcut::NewTab),
             2 => app.run_shortcut(Shortcut::Copy),
             3 => app.run_shortcut(Shortcut::Paste),
-            4 => app.run_shortcut(Shortcut::CloseTab),
             5 => {
                 if let Err(err) = app.reload_config() {
                     app.schedule(Action::Error(err.to_string()));
@@ -2747,20 +2311,18 @@ impl Window {
             }
             100..=10099 => {
                 if let Some(name) = profiles.get(chosen - 100) {
-                    if let Err(err) = app.open_profile(name, None, None) {
+                    if let Err(err) = std::env::current_exe().and_then(|exe| {
+                        std::process::Command::new(exe)
+                            .arg("--profile")
+                            .arg(name)
+                            .spawn()
+                    }) {
                         app.schedule(Action::Error(err.to_string()));
                     }
                 }
             }
             10100..=20099 => {
-                if let Some((id, _)) = tabs.get(chosen - 10100) {
-                    if let Some(index) = app.tab_index_by_id(*id) {
-                        app.activate(index);
-                    }
-                }
-            }
-            20100..=30099 => {
-                if let Some(name) = themes.get(chosen - 20100) {
+                if let Some(name) = themes.get(chosen - 10100) {
                     if let Err(err) = app.set_theme(Some(name)) {
                         app.schedule(Action::Error(err.to_string()));
                     }
@@ -2776,44 +2338,14 @@ impl Window {
         }
         let action = self.app.borrow_mut().actions.pop_front();
         match action {
-            Some(Action::ConfirmTab(id)) => {
-                let name = self
-                    .app
-                    .borrow()
-                    .tabs
-                    .iter()
-                    .find(|t| t.id == id)
-                    .map(Tab::label);
-                if let Some(name) = name {
-                    if prompt::confirm_dialog(
-                        hwnd,
-                        "关闭标签页",
-                        &format!("确定关闭「{name}」吗？"),
-                    ) {
-                        let mut app = self.app.borrow_mut();
-                        if let Some(index) = app.tab_index_by_id(id) {
-                            if app.close_tab(index) {
-                                app.request_quit();
-                            }
-                        }
-                    }
-                }
-            }
-            Some(Action::ConfirmWindow(ids)) => {
-                if prompt::confirm_dialog(
-                    hwnd,
-                    "退出 putty-rs",
-                    &format!("确定关闭窗口中的 {} 个标签页吗？", ids.len()),
-                ) {
-                    let mut app = self.app.borrow_mut();
-                    if app.tabs.iter().all(|t| ids.contains(&t.id)) {
-                        app.request_quit();
-                    }
+            Some(Action::ConfirmWindow) => {
+                if prompt::confirm_dialog(hwnd, "关闭窗口", "确定关闭此窗口并结束会话吗？")
+                {
+                    self.app.borrow_mut().request_quit();
                 }
             }
             Some(Action::Menu(x, y)) => {
                 self.show_menu(hwnd, x, y);
-                self.app.borrow_mut().clear_hover();
             }
             Some(Action::Error(message)) => prompt::show_error(Some(hwnd), &message),
             None => {
@@ -2821,8 +2353,8 @@ impl Window {
                     let mut app = self.app.borrow_mut();
                     let mut next = None;
                     while let Some(job) = app.prompts.pop() {
-                        if app.tab_index_by_id(job.tab).is_some() {
-                            app.asking = Some(job.tab);
+                        if app.owns_session(job.pane) {
+                            app.asking = Some(job.pane);
                             next = Some(job);
                             break;
                         }
@@ -2833,7 +2365,7 @@ impl Window {
                     let answer = prompt::run_prompt_dialog(hwnd, &job.request);
                     let mut app = self.app.borrow_mut();
                     app.asking = None;
-                    if app.tab_index_by_id(job.tab).is_some() && !app.quit_requested {
+                    if app.owns_session(job.pane) && !app.quit_requested {
                         let _ = job.reply.send(answer);
                     }
                 }
@@ -2980,34 +2512,6 @@ fn ipc_handle(app: &mut App, req: Request) -> Result<Response, IpcError> {
         Request::Sessions => Ok(Response::ok(&putty_ipc::SessionsResult {
             sessions: app.session_infos(),
         })),
-        Request::Open {
-            profile,
-            cols,
-            rows,
-        } => {
-            let name = if profile.is_empty() {
-                app.default_profile_name()
-            } else {
-                profile
-            };
-            let id = app.open_profile(&name, cols, rows)?;
-            // SAFETY: bring the existing window back from the taskbar.
-            unsafe {
-                if win::IsIconic(app.hwnd).as_bool() {
-                    let _ = ShowWindow(app.hwnd, win::SW_RESTORE);
-                }
-                if win::IsWindowVisible(app.hwnd).as_bool() {
-                    let _ = win::SetForegroundWindow(app.hwnd);
-                }
-            }
-            let session = app
-                .tabs
-                .iter()
-                .find(|t| t.ipc_id == id)
-                .map(Tab::info)
-                .ok_or_else(|| IpcError::internal("tab vanished"))?;
-            Ok(Response::ok(&OpenResult { session }))
-        }
         Request::Capture {
             session,
             scrollback,
@@ -3041,7 +2545,8 @@ fn ipc_handle(app: &mut App, req: Request) -> Result<Response, IpcError> {
             Ok(Response::ok(&()))
         }
         Request::Close { session } => {
-            app.close_by_ipc_id(&session)?;
+            app.session_mut(&session)?;
+            app.request_quit();
             Ok(Response::ok(&()))
         }
         Request::Quit => {

@@ -8,14 +8,14 @@ use windows::Win32::UI::WindowsAndMessaging as win;
 
 pub struct GuiPrompter {
     pub queue: Arc<PromptQueue>,
-    pub tab: u32,
+pub pane:u32,
 }
 
 impl putty_ssh::Prompter for GuiPrompter {
     fn prompt(&self, request: putty_ssh::PromptRequest) -> Option<String> {
         let (tx, rx) = std::sync::mpsc::channel();
         self.queue.push(PromptJob {
-            tab: self.tab,
+pane:self.pane,
             request,
             reply: tx,
         });

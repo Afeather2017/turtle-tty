@@ -3,7 +3,6 @@
 //! paths and an injected prompter. The `putty-rs` binary is a thin wrapper.
 
 pub mod app;
-pub mod chrome;
 pub mod clipboard;
 mod ime;
 pub mod inbox;
@@ -12,7 +11,7 @@ pub mod paths;
 pub mod png;
 pub mod prompt;
 pub mod settings;
-pub mod tab;
+pub mod pane;
 
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -26,9 +25,9 @@ pub struct AppOptions {
     pub config_dir: Option<PathBuf>,
     /// Overrides `PUTTY_RS_STATE_DIR` for this run.
     pub state_dir: Option<PathBuf>,
-    /// The IPC pipe to serve (default: the per-user pipe).
+    /// The IPC pipe to serve (default: the per-window pipe).
     pub pipe_name: Option<String>,
-    /// The IPC token file (default: `<state_dir>\ipc-token`).
+    /// The IPC token file (default: `<state_dir>\ipc-token-<pid>`).
     pub token_path: Option<PathBuf>,
     /// A profile to open at start (else `general.default_profile`, else a
     /// fresh `local` profile).
@@ -37,8 +36,6 @@ pub struct AppOptions {
     pub prompter: Option<Arc<dyn Prompter>>,
     /// Show the window (SW_SHOW) or keep it hidden.
     pub show_window: bool,
-    /// Enforce the single-instance mutex + forward-to-running behaviour.
-    pub single_instance: bool,
     /// Font family override (screenshot determinism).
     pub font_override: Option<String>,
 }
@@ -53,7 +50,6 @@ impl Default for AppOptions {
             profile: None,
             prompter: None,
             show_window: true,
-            single_instance: false,
             font_override: None,
         }
     }
@@ -64,7 +60,6 @@ impl AppOptions {
     pub fn production(profile: Option<String>) -> AppOptions {
         AppOptions {
             profile,
-            single_instance: true,
             ..AppOptions::default()
         }
     }

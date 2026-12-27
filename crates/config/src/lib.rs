@@ -103,14 +103,14 @@ pub enum RightClick {
     Menu,
 }
 
-/// When to ask for confirmation before closing a tab.
+/// When to ask for confirmation before closing a window.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum ConfirmClose {
     /// Only while the session is still running.
-    #[default]
     Running,
     Always,
+    #[default]
     Never,
 }
 
@@ -164,7 +164,7 @@ impl Default for SshSettings {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct General {
-    /// Profile opened by a bare `putty-rs` and by "new tab".
+    /// Profile opened by a bare `putty-rs` and by "new window".
     pub default_profile: Option<String>,
     /// Theme name; `None` = the built-in default theme.
     pub theme: Option<String>,
@@ -183,7 +183,7 @@ pub struct General {
     /// Blank margin around the text area, in pixels at 96 dpi. Default 6.
     pub pad_x: u8,
     pub pad_y: u8,
-    /// Lines kept in scrollback per tab. Default 10000.
+    /// Lines kept in scrollback per window. Default 10000.
     pub scrollback_lines: usize,
     /// Copy the selection to the clipboard as soon as it is made. Default true.
     pub copy_on_select: bool,
@@ -234,7 +234,7 @@ impl Default for General {
             copy_on_select: true,
             allow_clipboard_read: false,
             right_click: RightClick::Paste,
-            confirm_close: ConfirmClose::Running,
+            confirm_close: ConfirmClose::Never,
             cursor_blink: true,
             cursor: None,
             bell: BellMode::Sound,

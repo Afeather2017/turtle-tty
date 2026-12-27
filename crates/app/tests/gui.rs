@@ -1,8 +1,7 @@
 //! Real Win32 message loop + IPC + ConPTY. Every wait is bounded.
 use putty_app::{run_app, AppOptions};
 use putty_ipc::{
-    CaptureFormat, CaptureResult, IpcClient, OpenResult, Request, Response, SessionInfo,
-    SessionsResult,
+    CaptureFormat, CaptureResult, IpcClient, Request, Response, SessionInfo, SessionsResult,
 };
 use std::{
     fs,
@@ -32,6 +31,9 @@ impl putty_ssh::Prompter for Prompt {
 
 impl Gui {
     fn start() -> Self {
+        Self::profile("local", None)
+    }
+    fn profile(name: &str, known: Option<&std::path::Path>) -> Self {
         let id = putty_ipc::new_session_id();
         let dir = std::env::temp_dir().join(format!("putty-gui-{id}"));
         fs::create_dir(&dir).unwrap();
@@ -63,10 +65,14 @@ user = "Administrator"
 host_key_policy = "accept_new"
 auth = "password"
 "#,
-            dir.join("known_hosts").display()
+            known
+                .map(|p| p.to_path_buf())
+                .unwrap_or_else(|| dir.join("known_hosts"))
+                .display()
         );
         fs::write(dir.join("config.toml"), config).unwrap();
         let options = AppOptions {
+            profile: Some(name.into()),
             config_dir: Some(dir.clone()),
             state_dir: Some(dir.clone()),
             pipe_name: Some(pipe.clone()),
@@ -97,23 +103,11 @@ auth = "password"
         res
     }
 
-    fn tabs(&self) -> Vec<SessionInfo> {
+    fn sessions(&self) -> Vec<SessionInfo> {
         self.request(Request::Sessions)
             .into_typed::<SessionsResult>()
             .unwrap()
             .sessions
-    }
-
-    fn open(&self, name: &str) -> String {
-        self.request(Request::Open {
-            profile: name.into(),
-            cols: None,
-            rows: None,
-        })
-        .into_typed::<OpenResult>()
-        .unwrap()
-        .session
-        .id
     }
 
     fn send(&self, id: &str, text: &str) {
@@ -201,9 +195,9 @@ fn local_window_round_trip() {
         !bad.ok,
         "an invalid close must surface the error from the UI"
     );
-    let tabs = gui.tabs();
-    assert_eq!(tabs.len(), 1);
-    let first = &tabs[0].id;
+    let sessions = gui.sessions();
+    assert_eq!(sessions.len(), 1);
+    let first = &sessions[0].id;
     gui.wait(first, "Microsoft");
     // Distinct pipe clients: a pending wait may not block the sender.
     let (pipe, token, id) = (gui.pipe.clone(), gui.dir.join("ipc-token"), first.clone());
@@ -241,25 +235,30 @@ fn local_window_round_trip() {
         gui.wait(first, "(?m)^中文输入和颜色测试\\s*$");
     }
     gui.screenshot("local.png");
-    let second = gui.open("second");
-    gui.wait(&second, "Microsoft");
-    assert_eq!(gui.tabs().len(), 2);
-    gui.request(Request::Resize {
+    let other = Gui::profile("second", None);
+    let second = other.sessions()[0].id.clone();
+    other.wait(&second, "Microsoft");
+    assert_ne!(&second, first);
+    assert_eq!(gui.sessions().len(), 1);
+    other.request(Request::Resize {
         session: second.clone(),
         cols: 92,
         rows: 22,
     });
-    let tab = &gui.tabs()[1];
-    assert_eq!((tab.cols, tab.rows), (92, 22));
-    gui.send(&second, "echo second-tab");
-    gui.wait(&second, "(?m)^second-tab\\s*$");
+    let window = &other.sessions()[0];
+    assert_eq!((window.cols, window.rows), (92, 22));
+    other.send(&second, "echo second-window");
+    other.wait(&second, "(?m)^second-window\\s*$");
     gui.screenshot("two.png");
     gui.request(Request::SetTheme {
         name: Some("Solarized Light".into()),
     });
     gui.screenshot("light.png");
-    gui.request(Request::Close { session: second });
-    assert_eq!(gui.tabs()[0].id, *first);
+    other.request(Request::Close { session: second });
+    other.stop(true);
+    gui.send(first, "echo survived");
+    gui.wait(first, r"(?m)^survived\s*$");
+    assert_eq!(gui.sessions()[0].id, *first);
     gui.stop(false);
 }
 
@@ -270,7 +269,7 @@ fn ime_commits_reach_the_shell_once_in_input_order() {
         UI::WindowsAndMessaging::{PostMessageW, WM_CHAR, WM_IME_CHAR},
     };
     let gui = Gui::start();
-    let id = gui.tabs().remove(0).id;
+    let id = gui.sessions().remove(0).id;
     gui.wait(&id, "Microsoft");
 
     // Queue committed UTF-16 and ordinary text together, including a CJK
@@ -302,19 +301,20 @@ fn ime_commits_reach_the_shell_once_in_input_order() {
 #[test]
 fn send_immediately_after_open_and_cancel_startup() {
     let gui = Gui::start();
-    let id = gui.open("second");
+    let id = gui.sessions()[0].id.clone();
     gui.send(&id, "echo first-keystrokes");
     gui.wait(&id, "(?m)^first-keystrokes\\s*$");
-    let third = gui.open("second");
-    gui.request(Request::Close { session: third });
-    assert_eq!(gui.tabs().len(), 2);
+    let other = Gui::profile("second", None);
+    let id = other.sessions()[0].id.clone();
+    other.request(Request::Close { session: id });
+    other.stop(true);
     gui.stop(false);
 }
 
 #[test]
-fn closing_the_last_chatty_tab_exits() {
+fn closing_the_last_chatty_window_exits() {
     let gui = Gui::start();
-    let id = gui.tabs().remove(0).id;
+    let id = gui.sessions().remove(0).id;
     gui.wait(&id, "Microsoft");
     gui.send(
         &id,
@@ -328,13 +328,15 @@ fn closing_the_last_chatty_tab_exits() {
 #[test]
 #[ignore = "requires local OpenSSH server and PUTTY_RS_TEST_PASSWORD"]
 fn ssh_loopback() {
-    let gui = Gui::start();
-    let id = gui.open("loopback");
+    let gui = Gui::profile("loopback", None);
+    let id = gui.sessions()[0].id.clone();
     gui.wait(&id, "Microsoft");
     gui.send(&id, "whoami");
     gui.wait(&id, r"(?im)^.*\\administrator\s*$");
     assert!(gui.dir.join("known_hosts").is_file());
-    let once = gui.open("oneshot");
-    gui.wait(&once, r"(?im)^.*\\administrator\s*$");
+    let other = Gui::profile("oneshot", Some(&gui.dir.join("known_hosts")));
+    let once = other.sessions()[0].id.clone();
+    other.wait(&once, r"(?im)^.*\\administrator\s*$");
+    other.stop(false);
     gui.stop(false);
 }

@@ -85,30 +85,11 @@ impl FakeBackend {
         }
     }
 
-    pub fn session(&self) -> SessionInfo {
-        self.sessions[0].clone()
-    }
 }
 
 impl Backend for FakeBackend {
     fn sessions(&mut self) -> Result<Vec<SessionInfo>, IpcError> {
         Ok(self.sessions.clone())
-    }
-
-    fn open(
-        &mut self,
-        profile: &str,
-        cols: Option<u16>,
-        rows: Option<u16>,
-    ) -> Result<SessionInfo, IpcError> {
-        let mut info = self.session();
-        info.id = format!("s{}", self.sessions.len() + 1);
-        info.title = format!("{profile} (new)");
-        info.profile = Some(profile.to_string());
-        info.cols = cols.unwrap_or(info.cols);
-        info.rows = rows.unwrap_or(info.rows);
-        self.sessions.push(info.clone());
-        Ok(info)
     }
 
     fn capture(&mut self, session: &str, opts: &CaptureOptions) -> Result<CaptureData, IpcError> {

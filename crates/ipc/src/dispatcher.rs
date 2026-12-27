@@ -65,7 +65,7 @@ use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
 use crate::capture::CaptureOptions;
 use crate::schema::{
-    CaptureData, CaptureResult, IpcError, OpenResult, Request, Response, SendInput, SessionInfo,
+    CaptureData, CaptureResult, IpcError, Request, Response, SendInput, SessionInfo,
     ThemeInfo,
 };
 use crate::Backend;
@@ -219,18 +219,6 @@ impl<T: 'static> UiBackend<T> {
 impl<T: 'static> Backend for UiBackend<T> {
     fn sessions(&mut self) -> Result<Vec<SessionInfo>, IpcError> {
         Ok(self.typed::<crate::schema::SessionsResult>(Request::Sessions)?.sessions)
-    }
-
-    fn open(
-        &mut self,
-        profile: &str,
-        cols: Option<u16>,
-        rows: Option<u16>,
-    ) -> Result<SessionInfo, IpcError> {
-        let session = self
-            .typed::<OpenResult>(Request::Open { profile: profile.to_string(), cols, rows })?
-            .session;
-        Ok(session)
     }
 
     fn capture(&mut self, session: &str, opts: &CaptureOptions) -> Result<CaptureData, IpcError> {

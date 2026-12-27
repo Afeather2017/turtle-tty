@@ -1,4 +1,4 @@
-//! Shared queues between the GUI thread and the per-tab threads (readers,
+//! Shared queues between the GUI thread and the per-pane threads (readers,
 //! SSH connectors, prompters). All wake-ups are `PostMessageW` calls into
 //! the main window, coalesced with per-pipe "pending" flags so a `cat` of a
 //! huge file cannot flood the message queue.
@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::PostMessageW;
 pub const WM_APP: u32 = 0x8000;
 /// The IPC dispatcher's wake-up (`putty_ipc::WAKE_MESSAGE`).
 pub const WM_APP_WAKE: u32 = putty_ipc::WAKE_MESSAGE;
-/// Output arrived for a tab (wParam = tab id).
+/// Output arrived for a pane (wParam = pane id).
 pub const WM_APP_OUTPUT: u32 = WM_APP + 2;
 /// A session-level event is queued (connected / failed / exited).
 pub const WM_APP_EVENT: u32 = WM_APP + 3;
@@ -54,8 +54,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// At most 1 MiB of pending output per tab. The reader blocks when the
-/// UI falls behind. Closing the tab wakes it even if the child is silent.
+/// At most 1 MiB of pending output per pane. The reader blocks when the
+/// UI falls behind. Closing the pane wakes it even if the child is silent.
 const PIPE_CAPACITY: usize = 1024 * 1024;
 
 #[derive(Default)]
@@ -67,15 +67,15 @@ struct Pending {
 }
 
 pub struct OutputPipe {
-    pub tab: u32,
+    pub pane: u32,
     buf: Mutex<Pending>,
     room: std::sync::Condvar,
 }
 
 impl OutputPipe {
-    pub fn new(tab: u32) -> Self {
+    pub fn new(pane: u32) -> Self {
         Self {
-            tab,
+            pane,
             buf: Mutex::new(Pending::default()),
             room: std::sync::Condvar::new(),
         }
@@ -101,7 +101,7 @@ impl OutputPipe {
     fn wake(&self, q: &mut Pending) {
         if !q.notified && !q.closed && q.hwnd != 0 && !q.bytes.is_empty() {
             q.notified = true;
-            SendHwnd(q.hwnd).post(WM_APP_OUTPUT, self.tab as usize);
+            SendHwnd(q.hwnd).post(WM_APP_OUTPUT, self.pane as usize);
         }
     }
 
@@ -139,22 +139,22 @@ impl OutputPipe {
     }
 }
 
-/// Session-level events from the per-tab threads.
-pub enum TabEvent {
+/// Session-level events from the per-pane threads.
+pub enum SessionEvent {
     /// The SSH connector finished (success or error).
     Connected {
-        tab: u32,
+        pane: u32,
         session: Result<Session, String>,
     },
     /// The reader hit end-of-stream (the child/connection is gone).
     Exited {
-        tab: u32,
+        pane: u32,
         status: Option<ExitStatus>,
     },
 }
 
 pub struct Inbox {
-    events: Mutex<VecDeque<TabEvent>>,
+    events: Mutex<VecDeque<SessionEvent>>,
     hwnd: AtomicIsize,
 }
 
@@ -170,7 +170,7 @@ impl Inbox {
         self.hwnd.store(hwnd.0, Ordering::SeqCst);
     }
 
-    pub fn push(&self, event: TabEvent) {
+    pub fn push(&self, event: SessionEvent) {
         {
             let mut q = lock(&self.events);
             q.push_back(event);
@@ -182,7 +182,7 @@ impl Inbox {
     }
 
     /// Drains everything queued (UI thread).
-    pub fn drain(&self) -> Vec<TabEvent> {
+    pub fn drain(&self) -> Vec<SessionEvent> {
         let mut q = lock(&self.events);
         q.drain(..).collect()
     }
@@ -190,7 +190,7 @@ impl Inbox {
 
 /// One prompt waiting for the user (marshalled from the SSH thread).
 pub struct PromptJob {
-    pub tab: u32,
+    pub pane: u32,
     pub request: putty_ssh::PromptRequest,
     pub reply: std::sync::mpsc::Sender<Option<String>>,
 }
@@ -230,9 +230,9 @@ impl PromptQueue {
         *jobs = None;
     }
 
-    pub fn cancel(&self, tab: u32) {
+    pub fn cancel(&self, pane: u32) {
         if let Some(q) = lock(&self.jobs).as_mut() {
-            q.retain(|job| job.tab != tab);
+            q.retain(|job| job.pane != pane);
         }
     }
 
@@ -283,31 +283,31 @@ mod tests {
     #[test]
     fn inbox_keeps_order() {
         let inbox = Inbox::new();
-        inbox.push(TabEvent::Exited {
-            tab: 1,
+        inbox.push(SessionEvent::Exited {
+            pane: 1,
             status: None,
         });
-        inbox.push(TabEvent::Exited {
-            tab: 2,
+        inbox.push(SessionEvent::Exited {
+            pane: 2,
             status: None,
         });
         let drained = inbox.drain();
         assert_eq!(drained.len(), 2);
-        assert!(matches!(drained[0], TabEvent::Exited { tab: 1, .. }));
+        assert!(matches!(drained[0], SessionEvent::Exited { pane: 1, .. }));
         assert!(inbox.drain().is_empty());
     }
 
     #[test]
     fn closing_the_window_releases_prompt_waiters_and_rejects_late_prompts() {
         let q = PromptQueue::new();
-        for tab in [1, 2] {
+        for pane in [1, 2] {
             let (tx, rx) = std::sync::mpsc::channel();
             q.push(PromptJob {
-                tab,
+                pane,
                 request: putty_ssh::PromptRequest::new("t", "m"),
                 reply: tx,
             });
-            if tab == 1 {
+            if pane == 1 {
                 q.shutdown();
             }
             assert!(matches!(
@@ -322,17 +322,17 @@ mod tests {
         let q = PromptQueue::new();
         let (tx, _rx) = std::sync::mpsc::channel();
         q.push(PromptJob {
-            tab: 3,
+            pane: 3,
             request: putty_ssh::PromptRequest::new("t", "m"),
             reply: tx.clone(),
         });
         q.push(PromptJob {
-            tab: 4,
+            pane: 4,
             request: putty_ssh::PromptRequest::new("t", "m"),
             reply: tx,
         });
-        assert_eq!(q.pop().expect("job").tab, 3);
-        assert_eq!(q.pop().expect("job").tab, 4);
+        assert_eq!(q.pop().expect("job").pane, 3);
+        assert_eq!(q.pop().expect("job").pane, 4);
         assert!(q.pop().is_none());
     }
 }

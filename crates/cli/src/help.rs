@@ -8,9 +8,9 @@ putty-rs — control a running putty-rs GUI, or run headless SSH sessions
 
 Control the GUI (requires a running putty-rs):
   ping                       show the GUI's version and pid
-  sessions [--json]          list open tabs
+  sessions [--json]          list open windows
   open <profile> [--cols C --rows R]
-                             open a profile in a new tab
+                             open a profile in a new window
   capture <session> [--scrollback N] [--last-command] [--json] [--no-trim]
                              read the screen as text (or cells with --json)
   send <session> (--text \"...\" | --file PATH) [--keys \"ctrl+c,enter\"]
@@ -58,10 +58,10 @@ pub fn print_topic(out: &mut dyn Write, topic: &str) {
     let text = match topic {
         "ping" => "usage: putty-rs ping [--json]\n\nReports the running GUI's version and pid. Exit 3 when it is not running.",
         "sessions" => {
-            "usage: putty-rs sessions [--json]\n\nLists the open tabs: id, title, kind, host, size, state.\n--json prints the raw IPC response instead."
+            "usage: putty-rs sessions [--json]\n\nLists the open windows: id, title, kind, host, size, state.\n--json prints the raw IPC response instead."
         }
         "open" => {
-            "usage: putty-rs open <profile> [--cols C --rows R] [--json]\n\nOpens `profile` (a name from config.toml) in a new tab and prints the new session."
+            "usage: putty-rs open <profile> [--cols C --rows R] [--json]\n\nOpens `profile` (a name from config.toml) in a new window and prints the new session."
         }
         "capture" => {
             "usage: putty-rs capture <session> [--scrollback N] [--last-command] [--json] [--no-trim]\n\nPrints the screen. --scrollback N prepends up to N history lines;\n--last-command cuts at the most recent shell-integration output mark\n(OSC 133); --no-trim keeps trailing blank rows; --json prints per-cell\ndata (ch, fg, bg, attrs) instead of text."
