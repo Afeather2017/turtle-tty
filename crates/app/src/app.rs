@@ -172,6 +172,7 @@ pub struct App {
     mouse_tracked: bool,
     scroll_carry: Option<(WheelTarget, i32)>,
     zoom_pt: f32,
+    windowed: Option<(isize, win::WINDOWPLACEMENT)>,
 }
 
 impl App {
@@ -254,6 +255,7 @@ impl App {
             mouse_tracked: false,
             scroll_carry: None,
             zoom_pt: 0.0,
+            windowed: None,
         }))
     }
 
@@ -1149,6 +1151,9 @@ impl App {
     // ---- window sizing ---------------------------------------------------
 
     fn resize_window_to(&mut self, cols: u16, rows: u16) {
+        if self.windowed.is_some() {
+            return;
+        }
         let (w, h) = self
             .renderer
             .pixel_size_for(cols.clamp(MIN_COLS, 1000), rows.clamp(MIN_ROWS, 500));
@@ -1402,7 +1407,7 @@ impl App {
             if let Some(action) = self.config.keys.lookup(vk, mods.shift, mods.ctrl, mods.alt) {
                 let state = self.pane.as_ref().map(|p| &p.state);
                 match (action, state) {
-                    (Shortcut::Dismiss, Some(PaneState::Running)) | (Shortcut::Fullscreen, _) => {}
+                    (Shortcut::Dismiss, Some(PaneState::Running)) => {}
                     (
                         Shortcut::CloseExited,
                         Some(PaneState::Running | PaneState::Connecting { .. }),
@@ -1490,7 +1495,7 @@ impl App {
                     }
                 }
             }
-            Shortcut::Fullscreen => {}
+            Shortcut::Fullscreen => self.toggle_fullscreen(),
             Shortcut::Copy => self.copy_selection(),
             Shortcut::Paste => self.paste(),
             Shortcut::ZoomIn => self.zoom(1.0),
@@ -1513,6 +1518,74 @@ impl App {
                 self.scroll_active(rows);
             }
         }
+    }
+
+    fn toggle_fullscreen(&mut self) {
+        use windows::Win32::Graphics::Gdi::{
+            GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
+        };
+        let hwnd = self.hwnd;
+        // SAFETY: the UI thread owns hwnd and the placement and monitor buffers
+        // have their required size fields set before passing them to Win32.
+        unsafe {
+            if let Some((style, placement)) = self.windowed.take() {
+                SetWindowLongPtrW(hwnd, win::GWL_STYLE, style);
+                let _ = win::SetWindowPlacement(hwnd, &placement);
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    0,
+                    0,
+                    0,
+                    0,
+                    win::SWP_FRAMECHANGED
+                        | win::SWP_NOMOVE
+                        | win::SWP_NOSIZE
+                        | SWP_NOZORDER
+                        | win::SWP_NOACTIVATE,
+                );
+            } else {
+                let mut placement = win::WINDOWPLACEMENT {
+                    length: std::mem::size_of::<win::WINDOWPLACEMENT>() as u32,
+                    ..Default::default()
+                };
+                let mut info = MONITORINFO {
+                    cbSize: std::mem::size_of::<MONITORINFO>() as u32,
+                    ..Default::default()
+                };
+                let monitor = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+                if win::GetWindowPlacement(hwnd, &mut placement).is_err()
+                    || !GetMonitorInfoW(monitor, &mut info).as_bool()
+                {
+                    return;
+                }
+                let style = GetWindowLongPtrW(hwnd, win::GWL_STYLE);
+                let rect = info.rcMonitor;
+                let borderless = (style as u32 & !(WS_OVERLAPPEDWINDOW.0 | win::WS_MAXIMIZE.0))
+                    | win::WS_POPUP.0;
+                if SetWindowLongPtrW(hwnd, win::GWL_STYLE, borderless as isize) == 0 {
+                    return;
+                }
+                if SetWindowPos(
+                    hwnd,
+                    Some(HWND_TOP),
+                    rect.left,
+                    rect.top,
+                    rect.right - rect.left,
+                    rect.bottom - rect.top,
+                    win::SWP_FRAMECHANGED | win::SWP_NOOWNERZORDER,
+                )
+                .is_err()
+                {
+                    SetWindowLongPtrW(hwnd, win::GWL_STYLE, style);
+                    let _ = win::SetWindowPlacement(hwnd, &placement);
+                } else {
+                    self.windowed = Some((style, placement));
+                }
+            }
+        }
+        self.renderer.invalidate();
+        self.relayout();
     }
 
     fn zoom(&mut self, delta: f32) {
