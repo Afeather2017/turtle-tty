@@ -76,7 +76,7 @@ $session = $opened.result.session.id
 
 内置 17 个主题。下拉菜单切换当前窗口的外观，`theme set "Tokyo Night"` 还会写入默认主题。`theme list` 可查看全部名称，`theme import FILE` 可导入 Konsole 的 .colorscheme、Windows Terminal 配色或应用的 TOML 主题。用户主题目录是配置目录下的 `themes`。通过主题中的 `minimum_contrast` 可以拉开接近背景的文字颜色，内置默认值为 1.5。
 
-默认编码为 UTF-8。老设备可按配置设置 `encoding = "gbk"`、`"gb18030"`、`"big5"` 或 `"shift_jis"`。先看 `capture` 中的文本。文字正确但窗口缺字时检查字体，优先使用有中文覆盖的 Microsoft YaHei UI 和符号字体。Emoji 的实际覆盖取决于本机字体和 GDI。
+默认编码为 UTF-8。老设备可按配置设置 `encoding = "gbk"`、`"gb18030"`、`"big5"` 或 `"shift_jis"`。先看 `capture` 中的文本。文字正确但窗口缺字时检查字体，优先使用有中文覆盖的 Microsoft YaHei UI 和符号字体。家庭组合、肤色修饰、VS16 和旗帜等 emoji 按字素簇占两列。GDI 以单色绘制，字形覆盖取决于本机字体。区域旗帜显示两位地区代码，复制和捕获保留原始旗帜。JSON 网格的 `ch` 字段在首格包含完整字素簇，续格为空格并标记 `spacer`。
 
 **性能和构建**
 

@@ -94,7 +94,7 @@ fn json_cells_carry_colors_and_attributes() {
     assert_eq!(cells.len(), 1, "blank rows removed");
     let row = &cells[0];
     assert_eq!(row.len(), 2, "trailing blank cells trimmed");
-    assert_eq!(row[0].ch, 'a');
+    assert_eq!(row[0].ch, "a");
     // Indexed fg resolves against the default palette (slot 1 = dark red).
     assert_eq!(row[0].fg, color_hex(Color::indexed(1), true));
     assert_eq!(row[0].bg, "#102030");
@@ -111,9 +111,9 @@ fn json_cells_carry_colors_and_attributes() {
     .cells
     .expect("cells");
     assert_eq!(cells[0].len(), 2, "base + spacer");
-    assert_eq!(cells[0][0].ch, '中');
+    assert_eq!(cells[0][0].ch, "中");
     assert!(cells[0][0].attrs.contains(&"wide".to_string()));
-    assert_eq!(cells[0][1].ch, ' ', "spacer reads as a space");
+    assert_eq!(cells[0][1].ch, " ", "spacer reads as a space");
     assert!(cells[0][1].attrs.contains(&"spacer".to_string()));
 }
 
@@ -125,4 +125,19 @@ fn color_hex_maps_defaults_and_palette() {
     assert!(palette_fg7.starts_with('#') && palette_fg7.len() == 7);
     assert!(palette_bg0.starts_with('#') && palette_bg0.len() == 7);
     assert_eq!(color_hex(Color::indexed(200), true), "#ff00d7"); // xterm slot 200
+}
+
+#[test]
+fn json_keeps_the_grapheme_in_the_leading_cell() {
+    let mut screen = putty_vt::Screen::new(12, 2);
+    screen.put_line(0, "👨‍👩‍👧‍👦❤️🇨🇳", Color::DEFAULT, Color::DEFAULT, Attrs::EMPTY);
+    let data = capture_screen(&screen, &CaptureOptions {
+        format: CaptureFormat::Json,
+        ..Default::default()
+    });
+    let cells = data.cells.unwrap();
+    assert_eq!(cells[0].len(), 6);
+    assert_eq!(cells[0][0].ch, "👨‍👩‍👧‍👦");
+    assert_eq!(cells[0][2].ch, "❤️");
+    assert_eq!(cells[0][4].ch, "🇨🇳");
 }

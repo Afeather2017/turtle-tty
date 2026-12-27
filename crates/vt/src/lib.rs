@@ -26,6 +26,8 @@ mod charset;
 mod decode;
 mod events;
 mod keys;
+mod grapheme;
+pub use grapheme::{cluster_width, clusters, emoji_cell};
 mod osc;
 mod parser;
 mod reflow;

@@ -8,7 +8,6 @@
 use std::collections::VecDeque;
 
 use putty_model::{mark, Attrs, Cell, Color, Line, LineFlags, MAX_COLS};
-use unicode_width::UnicodeWidthChar;
 
 use crate::reflow;
 use crate::{Cursor, FrameInfo, Selection};
@@ -517,25 +516,20 @@ impl Screen {
         let cols = self.cols;
         let Some(line) = self.live_line_mut(row) else { return 0 };
         let mut c = col;
-        let mut buf = [0u8; 4];
-        for ch in text.chars() {
-            match ch.width().unwrap_or(0) {
-                0 => {
-                    if c > col {
-                        line.push_extra(c - 1, ch.encode_utf8(&mut buf));
-                    }
-                }
-                1 if c < cols => {
-                    line.write(c, Cell::new(ch, fg, bg, attrs));
-                    c += 1;
-                }
-                2 if c + 2 <= cols => {
-                    line.write(c, Cell::new(ch, fg, bg, attrs.union(Attrs::WIDE)));
-                    line.write(c + 1, Cell::new('\0', fg, bg, attrs.union(Attrs::SPACER)));
-                    c += 2;
-                }
-                _ => break,
+        for cluster in crate::clusters(text) {
+            let width = crate::cluster_width(cluster);
+            if width == 0 { continue; }
+            if c.saturating_add(width) > cols { break; }
+            let ch = cluster.chars().next().unwrap();
+            let style = if width == 2 { attrs.union(Attrs::WIDE) } else { attrs };
+            line.write(c, Cell::new(ch, fg, bg, style));
+            if width == 2 {
+                line.write(c + 1, Cell::new('\0', fg, bg, attrs.union(Attrs::SPACER)));
             }
+            if cluster.len() > ch.len_utf8() {
+                line.push_extra(c, &cluster[ch.len_utf8()..]);
+            }
+            c += width;
         }
         c - col
     }

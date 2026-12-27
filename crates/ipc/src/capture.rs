@@ -116,8 +116,13 @@ fn line_cells(line: &putty_vt::Line) -> Vec<CellDto> {
     }
     cells[..end]
         .iter()
-        .map(|cell| CellDto {
-            ch: if cell.ch == '\0' { ' ' } else { cell.ch },
+        .enumerate()
+        .map(|(col, cell)| CellDto {
+            ch: {
+                let mut text = if cell.ch == '\0' { ' ' } else { cell.ch }.to_string();
+                if let Some(tail) = line.extra(col as u16) { text.push_str(tail); }
+                text
+            },
             fg: color_hex(cell.fg, true),
             bg: color_hex(cell.bg, false),
             attrs: cell.attrs.names().map(str::to_string).collect(),

@@ -2697,6 +2697,24 @@ mod tests {
     use super::*;
 
     #[test]
+    fn emoji_selection_and_ime_preserve_whole_clusters() {
+        for text in ["👨‍👩‍👧‍👦", "🇨🇳", "👍🏽", "❤️", "🫪"] {
+            let mut t = putty_vt::Terminal::new(12, 3, 10);
+            let units: Vec<_> = text.encode_utf16().collect();
+            let bytes = input::encode_char_input(&units, Mods::NONE, false);
+            assert_eq!(bytes, text.as_bytes());
+            t.feed(&bytes, &mut Vec::new());
+            let screen = t.screen();
+            assert_eq!(screen.cursor().col, 2);
+            let id = screen.line_id(0);
+            for x in 0..2 {
+                let sel = Selection::new(Pos::new(id, x), Pos::new(id, x + 1));
+                assert_eq!(App::selection_text(screen, &sel), text);
+            }
+        }
+    }
+
+    #[test]
     fn selection_in_history_joins_wrapped_lines_and_preserves_marks() {
         let mut t = putty_vt::Terminal::new(6, 2, 20);
         let a = t.screen().line_id(0);

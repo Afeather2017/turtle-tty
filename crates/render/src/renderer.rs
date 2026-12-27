@@ -753,13 +753,21 @@ impl Renderer {
             self.surface.fill_rect(row_rect, bg);
         } else {
             let can_batch = self.batch.enabled;
-            self.batch.enabled &= cursor_here.is_none() && self.row_extras.is_empty();
+            self.batch.enabled &= cursor_here.is_none() && self.row_extras.is_empty() && !line.has_extras();
             self.paint_row_content(grid_x, y, cols);
             self.batch.enabled = can_batch;
             self.draw_extras(grid_x, y);
+            for (col, tail) in line.extras() {
+                if col < cols && putty_vt::emoji_cell(line, col) {
+                    let cp = self.row_paint[col as usize];
+                    if cp.text {
+                        self.draw_cluster(cp, tail, grid_x + i32::from(col) * self.cell_w, y, cp.fg, cp.bg);
+                    }
+                }
+            }
         }
         if let Some(cursor) = cursor_here {
-            self.draw_cursor(&cursor, cols, grid_x, y);
+            self.draw_cursor(&cursor, cols, grid_x, y, line);
         }
         self.stamps[row as usize] = Some(stamp);
         Ok(Some(row_rect))
@@ -807,7 +815,7 @@ impl Renderer {
                 continue;
             }
             let base = self.row_paint[col]; // Copy
-            if !base.text {
+            if !base.text || putty_vt::emoji_cell(line, col as u16) {
                 continue; // invisible or blink-off base: skip the mark too
             }
             for ch in text.chars() {
@@ -1288,7 +1296,7 @@ impl Renderer {
 
     /// The terminal cursor: block (text redrawn in cursor-text colour),
     /// underline or bar; unfocused block becomes a 1px outline.
-    fn draw_cursor(&mut self, cursor: &CursorHere, cols: u16, grid_x: i32, y: i32) {
+    fn draw_cursor(&mut self, cursor: &CursorHere, cols: u16, grid_x: i32, y: i32, line: &Line) {
         if !cursor.drawn || cols == 0 {
             return;
         }
@@ -1309,7 +1317,11 @@ impl Renderer {
                 if cursor.focused {
                     self.surface.fill_rect(Rect::new(x, y, x + w, y + ch), cursor_rgb);
                     if cp.text {
-                        self.draw_cursor_text(cp, x, y, w);
+                        if let Some(tail) = line.extra(col as u16).filter(|_| putty_vt::emoji_cell(line, col as u16)) {
+                            self.draw_cluster(cp, tail, x, y, self.palette.cursor_text, cursor_rgb);
+                        } else {
+                            self.draw_cursor_text(cp, x, y, w);
+                        }
                     }
                 } else {
                     self.outline_rect(Rect::new(x, y, x + w, y + ch), cursor_rgb);
@@ -1328,6 +1340,35 @@ impl Renderer {
                 self.surface.fill_rect(Rect::new(x, y, x + bw, y + ch), colour);
             }
         }
+    }
+
+    /// Let Windows shape the entire UTF-16 sequence without per-unit
+    /// advances. Clipping keeps unsupported ligatures inside the cell pair.
+    fn draw_cluster(&mut self, cp: CellPaint, tail: &str, x: i32, y: i32, fg: u32, bg: u32) {
+        let family = astral_fallback_index(&self.opts.fallback_fonts);
+        let font = self.font_id(family, cp.slot).unwrap_or(cp.font);
+        let mut text = cp.ch.to_string();
+        text.push_str(tail);
+        // Segoe UI Emoji on Windows has no national flag ligatures.
+        // Show both country letters instead of clipping off the second one.
+        let regional = |c: char| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c);
+        let font = if text.chars().count() == 2 && text.chars().all(regional) {
+            text = text.chars().map(|c| (b'A' + (c as u32 - 0x1f1e6) as u8) as char).collect();
+            self.font_for('A', cp.slot)
+        } else { font };
+        if font == NO_FONT { return; }
+        let units: Vec<_> = text.encode_utf16().collect();
+        let rect = RECT { left:x, top:y, right:x + 2*self.cell_w, bottom:y + self.cell_h };
+        self.set_dc_colors(fg, bg);
+        // SAFETY: cache owns the font, surface owns the DC and units lives through the call.
+        unsafe {
+            SelectObject(self.surface.hdc(), HGDIOBJ(self.cache.font(font).handle.0));
+            self.dc_font = font;
+            let _ = ExtTextOutW(self.surface.hdc(), x, y + self.y_off,
+                ETO_OPTIONS(ETO_OPAQUE.0 | ETO_CLIPPED.0), Some(&rect),
+                PCWSTR(units.as_ptr()), units.len() as u32, None);
+        }
+        self.runs_drawn += 1;
     }
 
     /// The glyphs under a focused block cursor, in cursor-text colour.

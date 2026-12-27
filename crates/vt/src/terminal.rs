@@ -999,6 +999,9 @@ impl Terminal {
             // column; reaching it sets the wrap-pending flag.
             let n = (cols - col).min(s.len());
             let line = &mut self.screen.lines[row].line;
+            if col > 0 && line.has_extras() && line.get(col as u16).is_spacer() {
+                line.set_extra(col as u16 - 1, None);
+            }
             {
                 let cells = line.cells_mut();
                 write_ascii(&mut cells[col..col+n], &s[..n], Cell::new('\0', pen.fg, pen.bg, pen.attrs));
@@ -1072,21 +1075,25 @@ impl Terminal {
     /// Prints one graphic character.
     pub(crate) fn print(&mut self, ch: char) {
         let cols = self.screen.cols;
-        let w = match ch.width() {
-            // Control characters (C1) are not printable.
-            None => return,
-            Some(0) => 0,
-            Some(2) => 2,
-            Some(_) => 1,
-        };
-        let mut row = self.screen.cursor.row.min(self.screen.rows - 1);
-        let mut col = self.screen.cursor.col.min(cols - 1);
+        let Some(width) = ch.width() else { return };
+        let w = if width == 0 { 0 } else { crate::cluster_width(ch.encode_utf8(&mut [0;4])) };
+        let row = self.screen.cursor.row.min(self.screen.rows - 1);
+        let col = self.screen.cursor.col.min(cols - 1);
+        if !ch.is_ascii() && self.extend_cluster(row, col, ch) {
+            return;
+        }
         if w > cols { return; }
-        // Emoji skin-tone modifiers extend the character before them.
-        if w == 0 || (matches!(ch as u32, 0x1F3FB..=0x1F3FF) && self.has_base(row, col)) {
+        if w == 0 {
             self.combine(ch);
             return;
         }
+        self.write_graphic(ch, w);
+    }
+
+    fn write_graphic(&mut self, ch: char, w: u16) {
+        let cols = self.screen.cols;
+        let mut row = self.screen.cursor.row.min(self.screen.rows - 1);
+        let mut col = self.screen.cursor.col.min(cols - 1);
         if self.pending_wrap {
             if self.modes.autowrap {
                 self.wrap(&mut row, &mut col);
@@ -1107,6 +1114,9 @@ impl Terminal {
         let pen = self.pen;
         let fill = self.erase_cell();
         if let Some(line) = self.screen.live_line_mut(row) {
+            if col > 0 && line.has_extras() && line.get(col).is_spacer() {
+                line.set_extra(col - 1, None);
+            }
             if self.modes.insert_mode {
                 line.insert_cells(col, w, fill);
             }
@@ -1152,11 +1162,33 @@ impl Terminal {
         self.screen.cursor.col = col;
     }
 
-    /// Whether a zero-width character at the cursor has a character to attach
-    /// to: the one just printed, the one to its left, or the last one of the
-    /// wrapped line above.
-    pub(crate) fn has_base(&self, row: u16, col: u16) -> bool {
-        self.pending_wrap || col > 0 || (row > 0 && self.screen.lines[row as usize - 1].line.wrapped())
+    // Keep the lead and its tail together. VS16 can promote a narrow
+    // symbol after it was already published, even at the right margin.
+    fn extend_cluster(&mut self, row: u16, col: u16, ch: char) -> bool {
+        let line = self.screen.live_line(row);
+        let Some(mut x) = (if self.pending_wrap { Some(col) } else { col.checked_sub(1) }) else { return false };
+        if x > 0 && line.get(x).is_spacer() { x -= 1; }
+        let base = line.get(x);
+        if base.ch.is_ascii() && ch != '\u{fe0f}' && ch != '\u{20e3}' && !line.has_extras() {
+            return false;
+        }
+        let Some(width) = crate::grapheme::extends(line, x, ch) else { return false };
+        if !base.is_wide() && width == 2 && self.screen.cols >= 2 {
+            let tail = line.extra(x).unwrap_or("").to_owned();
+            self.screen.live_line_mut(row).unwrap().write(x, Cell::BLANK);
+            self.screen.cursor.col = x;
+            self.pending_wrap = false;
+            if x + 1 == self.screen.cols && !self.modes.autowrap {
+                self.screen.cursor.col -= 1;
+            }
+            let insert = self.modes.insert_mode;
+            self.modes.insert_mode = false;
+            self.write_graphic(base.ch, 2);
+            self.modes.insert_mode = insert;
+            for mark in tail.chars() { self.combine(mark); }
+        }
+        self.combine(ch);
+        true
     }
 
     /// Attaches a zero-width character to the cell before the cursor.
@@ -1211,7 +1243,7 @@ impl Terminal {
     pub(crate) fn control(&mut self, b: u8) {
         match b {
             0x07 => self.events.push(Event::Bell),
-            0x08 => self.cursor_left(1), // BS moves one column, even onto a wide glyph's spacer.
+            0x08 => self.cursor_left(1),
             0x09 => self.tab_forward(1),
             0x0A | 0x0B | 0x0C => {
                 self.index();
@@ -1291,12 +1323,23 @@ impl Terminal {
     pub(crate) fn cursor_right(&mut self, n: u32) {
         let col = self.screen.cursor.col;
         let n = n.min(u32::from(self.screen.cols - 1 - col));
-        self.move_to(self.screen.cursor.row, col + n as u16);
+        let mut end = col + n as u16;
+        let line = self.screen.live_line(self.screen.cursor.row);
+        if end > 0 && line.get(end).is_spacer() && crate::emoji_cell(line, end - 1) {
+            end = (end + 1).min(self.screen.cols - 1);
+        }
+        self.move_to(self.screen.cursor.row, end);
     }
 
     pub(crate) fn cursor_left(&mut self, n: u32) {
         let col = self.screen.cursor.col;
-        self.move_to(self.screen.cursor.row, col.saturating_sub(n as u16));
+        // Preserve column addressing for CJK redraws. Never stop inside an emoji.
+        let mut end = col.saturating_sub(n as u16);
+        let line = self.screen.live_line(self.screen.cursor.row);
+        if end > 0 && line.get(end).is_spacer() && crate::emoji_cell(line, end - 1) {
+            end -= 1;
+        }
+        self.move_to(self.screen.cursor.row, end);
     }
 
     /// CUP/HVP with 1-based addresses; 0 means 1. In origin mode the row is
@@ -1584,8 +1627,12 @@ impl Terminal {
         let (row, col) = (self.screen.cursor.row, self.screen.cursor.col);
         let fill = self.erase_cell();
         if let Some(line) = self.screen.live_line_mut(row) {
+            let mut end = col.saturating_add(n as u16).min(line.len());
+            if end < line.len() && end > 0 && line.get(end).is_spacer() && crate::emoji_cell(line, end - 1) {
+                end += 1;
+            }
             fix_boundary(line, col);
-            line.delete_cells(col, n as u16, fill);
+            line.delete_cells(col, end - col, fill);
         }
         self.pending_wrap = false;
     }
@@ -1873,6 +1920,7 @@ fn fix_boundary(line: &mut Line, col: u16) {
             let cells = line.cells_mut();
             cells[col as usize - 1].clear_char();
             cells[col as usize].clear_char();
+            line.set_extra(col - 1, None);
         }
     } else if cell.is_wide() && col + 1 < line.len() {
         let cells = line.cells_mut();
@@ -1895,6 +1943,7 @@ fn tidy_edges(line: &mut Line, range: std::ops::Range<u16>) {
         }
         if orphan_before {
             cells[range.start as usize - 1].clear_char();
+            line.set_extra(range.start - 1, None);
         }
     }
 }

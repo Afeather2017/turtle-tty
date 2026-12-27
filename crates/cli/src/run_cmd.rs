@@ -346,28 +346,25 @@ fn matches_after_echo(text: &str, regex: &regex::Regex, tail: &str) -> bool {
 /// wraps every `cols` cells, and the capture joins wrapped rows with `\n`,
 /// so the contiguous last-row text is exactly this suffix. `cols` of 0 (or
 /// an empty `typed`) means unknown geometry: the whole `typed` is used.
-/// (Cell widths come from `unicode-width`, so wide CJK characters wrap
-/// like the terminal wraps them.)
 fn echo_tail(typed: &str, start_col: usize, cols: usize) -> String {
-    use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
     if typed.is_empty() {
         return String::new();
     }
     if cols == 0 {
         return typed.to_string();
     }
-    let total = start_col + UnicodeWidthStr::width(typed);
-    let last_row_start = ((total - 1) / cols) * cols;
-    let mut out = String::new();
-    let mut idx = start_col;
-    for ch in typed.chars() {
-        let width = UnicodeWidthChar::width(ch).unwrap_or(0);
-        if idx >= last_row_start {
-            out.push(ch);
+    let mut col = start_col;
+    let mut tail = String::new();
+    for cluster in putty_vt::clusters(typed) {
+        let width = usize::from(putty_vt::cluster_width(cluster));
+        if col + width > cols {
+            tail.clear();
+            col = 0;
         }
-        idx += width;
+        tail.push_str(cluster);
+        col += width;
     }
-    out
+    tail
 }
 
 // (The GUI-side `wait` IPC command keeps its own semantics — see

@@ -330,8 +330,8 @@ pub struct SessionsResult {
 /// One cell of a `capture` in `format: "json"`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CellDto {
-    /// The character (`"\u0000"` for the spacer half of a wide character).
-    pub ch: char,
+    /// Full grapheme in the lead cell, a space in the trailing cell.
+    pub ch: String,
     /// Foreground as `#rrggbb`.
     pub fg: String,
     /// Background as `#rrggbb`.
