@@ -6,6 +6,9 @@ publish.workspace = true
 description = "Byte-stream transports between the putty-rs emulator and the other end: ConPTY and shared traits"
 
 [dependencies]
+conpty-bin-vendored = "=1.25.2612180010"
+putty-config = { workspace = true }
+tempfile = "3"
 windows = { workspace = true, features = [
     "Win32_Foundation",
     "Win32_Security",
@@ -21,3 +24,6 @@ windows = { workspace = true, features = [
     "Win32_System_Threading",
     "Win32_System_WindowsProgramming",
 ] }
+
+[dev-dependencies]
+putty-vt = { workspace = true }

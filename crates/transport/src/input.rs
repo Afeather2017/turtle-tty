@@ -20,24 +20,9 @@
 //!   mirroring `KEY_EVENT_RECORD.dwControlKeyState`),
 //! * `Rc` — the repeat count (`wRepeatCount`).
 //!
-//! # Experiment (a) outcome on the reference machine (Windows 10, 19044)
-//!
-//! Win32-input-mode is only negotiated through `PSEUDOCONSOLE_WIN32_INPUT_MODE`
-//! on the *pseudoconsole* transport, and on this machine that transport is
-//! broken at the OS level: every client dies during console initialization
-//! with `STATUS_DLL_INIT_FAILED` regardless of flags (see the
-//! `crate::conpty` module docs). The flag therefore could not be validated
-//! end-to-end here, and the transport that *does* work on this machine (the
-//! legacy headless-conhost launch) accepts plain UTF-8/VT input only — the
-//! `CSI Vk;Sc;Uc;Kd;Cs;Rc_` sequences sent without the flag are discarded by
-//! the inbox conhost as an unknown CSI (verified: typing via sequences has no
-//! effect and nothing is echoed).
-//!
-//! **The application should use plain UTF-8 input on this build** (verified:
-//! Chinese characters round-trip correctly with the flag off, code page 936
-//! notwithstanding). [`win32_input_mode_supported`] stays as the build-number
-//! gate for machines where the pseudoconsole transport works; on this
-//! machine `ConPty::spawn` silently ignores `SpawnSpec::win32_input_mode`.
+//! The application sends ordinary UTF-8 and VT key sequences. Only the
+//! system pseudoconsole uses the optional build-dependent Win32 flag.
+//! The bundled host negotiates input modes via VT.
 
 use std::fmt::Write as _;
 use std::sync::OnceLock;
@@ -107,11 +92,8 @@ pub fn encode_win32_input(ev: &KeyEvent) -> Vec<u8> {
 /// Windows 10 May 2020 update, build 19041, so this is
 /// `os_build_number() >= 19041`.
 ///
-/// Note for the reference machine (Windows 10, build 19044): the build check
-/// answers `true`, but the pseudoconsole transport itself is broken there
-/// (see the `crate::conpty` module docs), so win32-input-mode could not be
-/// exercised end-to-end and the flag is ignored by [`ConPty::spawn`]; use
-/// plain UTF-8 input.
+/// This reports OS support only. The bundled host and the legacy command
+/// line do not use this flag.
 pub fn win32_input_mode_supported() -> bool {
     const MIN_BUILD: u32 = 19041;
     static SUPPORTED: OnceLock<bool> = OnceLock::new();

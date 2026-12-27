@@ -1,6 +1,6 @@
 # putty-rs 状态记录
 
-更新于 2026-12-26。Windows x64 原生窗口、标签页、SSH、本地 shell、配置、终端渲染、IPC 和 CLI 已集成到 `crates` 正式工作区。首版标签为 `v0.1.0`。参见[功能实现索引](docs/README.md)、[中文使用手册](README.md)、[示例配置](config.example.toml)和[实测记录](docs/performance.md)。
+更新于 2026-12-27。Windows x64 原生窗口、标签页、SSH、本地 shell、配置、终端渲染、IPC 和 CLI 已集成到 `crates` 正式工作区。首版标签为 `v0.1.0`。参见[功能实现索引](docs/README.md)、[中文使用手册](README.md)、[示例配置](config.example.toml)和[实测记录](docs/performance.md)。
 
 开发机上的 `dist/putty-rs-0.1.0-windows-x64.zip` 内含 `putty-rs.exe`、使用手册、配置示例、四张截图、性能记录及 SHA-256 清单。已在含空格的临时路径解压并验证校验值、配置、中文命令、GUI 自动启动和 CLI 控制。发布文件保存在本地，校验值见[构建与回归验证](docs/development.md)。
 
@@ -13,7 +13,11 @@
 - GDI 渲染使用行更新检查、滚动搬运、短文本缓存、等宽字形像素复用和批量绘制，覆盖组合字符、宽字符及后备字体。VT 优化了 ASCII、中文连续输入和历史缓冲区复用。默认启用 24 位颜色、17 个内置主题和最低文字对比度。可按 profile 配置 UTF-8 和旧编码。
 - GUI 使用每页 1 MiB 的有界输出队列，每次取最多 256 KiB，约 16 ms 合并刷新，持续输出时优先处理键鼠输入。中断的同步输出帧会在约 150 ms 后解除。默认禁止 OSC 52 读取剪贴板。
 
-**测试证据**
+**2026-12-27 回归验证**
+
+Windows 10 19044，Codex CLI 0.180.0，本地窗口 140×31。恢复包含中文表格的会话，多次按 `Ctrl+T` 打开记录并返回，每次返回后 31 行文本与切换前一致。输入框无[模式查询残留](docs/features/terminal.md#模式查询与输入框)，中文输入、退格和调整尺寸通过。全工作区测试通过 448 项，失败 0 项，默认跳过 21 项。
+
+**v0.1.0 首版测试证据**
 
 `cargo test --workspace --no-fail-fast --locked` 通过 436 项，0 项失败，21 项默认跳过。主日志在 `.tmp/verified.log`，包含文档测试。各组件计数如下。
 
@@ -59,5 +63,5 @@ cargo test --workspace --no-fail-fast --locked
 **后续仍可改善**
 
 - 继续降低首次密集绘制与高频新文本的开销。现有基准不包含远程桌面、网络或显示刷新。前台实机 IME、不同 DPI 显示器间的拖动和长时间交互仍需实际桌面验证。
-- 两条本地启动路径按实际输出探测，当前输入统一使用 UTF-8 和 VT 键序列。Windows PowerShell 5.1 在部分旧式无界面 conhost 环境中会提前退出，可手动选择 cmd 或 pwsh。标准 ConPTY 路径尚缺单独的真机成功证据。
+- Windows 10 19044 已验证[内嵌 Microsoft ConPTY](docs/features/local.md) 下的 Codex 中文重绘、输入框、尺寸调整和进程退出。若内嵌组件不可用，程序回退到系统宿主，旧版 conhost 仍可能出现中文残字或 Windows PowerShell 5.1 提前退出。
 - 尚无搜索、可点击 OSC 8 超链接、DEC 双宽双高行。Emoji 形态取决于 GDI 和系统字体。部分加密 PEM 格式仍需转换。

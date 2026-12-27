@@ -12,16 +12,27 @@
 | `kind = "command"` | 按 Windows 命令行引号规则拆分 `command`，直接启动程序。需要管道或重定向时显式指定解释器。没有可用命令时退回 shell 解析 |
 | `env` 和 `cwd` | profile 的环境变量可覆盖自动添加的默认值。工作目录交给新进程 |
 
-## 首次探测
+## 本地中文重绘
 
-部分 Windows 10 环境能够创建伪控制台和进程，却读不到任何字节。`transport_mode` 用标准 ConPTY 启动一个输出固定标记的 cmd 进程，检查正常退出及标记是否真的到达。退出等待上限为 4 秒，随后读取最多等待 1.5 秒。`OnceLock` 保存进程内的探测结果。窗口将这一步放在启动线程上，避免首次探测卡住消息循环。
+在 Windows 10 19044 的本地 shell 里，Codex 用 `Ctrl+T` 打开记录再返回，表格的“标签”旁可能多出“规 模”，“作者”旁可能多出带颜色的“实 现 文 档”。这些字来自上一帧相同位置的“提交规模”和“功能实现文档”。
+
+汉字占两格。应用增量更新时，有时只向其中一格写空格。旧版系统 `conhost.exe` 重新输出这一行时带回了另一格关联的旧字和样式。直接读取宿主的输出管道即可看到错字，`capture` 和窗口会显示同样的内容。putty-rs 直连 SSH 时直接解析远端的字节流，远端运行 tmux 也不经过本机的控制台宿主。在本地 shell 中运行 `ssh.exe` 仍经过本地宿主。
+
+## 宿主选择
+
+本地会话优先使用[内嵌的 Microsoft ConPTY](../../crates/transport/src/conpty/bundled.rs)。首次打开本地标签或执行本地 `run` 时，程序在[状态目录](configuration.md)的 `conpty\<版本>\<架构>` 下准备 `conpty.dll`、`OpenConsole.exe` 和许可文件。它逐字节核对缓存，文件缺失或损坏时通过同目录临时文件替换。程序按绝对路径加载 DLL，在使用期间保持二进制文件只读共享。运行时无需下载。
+
+每个进程首次启动本地会话时，`provider` 按下表顺序尝试。前两项用 `cmd /d /c echo` 探测，要求命令正常退出、输出管道收到固定标记并到达 EOF。窗口在后台线程探测，`OnceLock` 保存选择。
 
 | 路径 | 输入和输出 | 调整行列数 |
 |---|---|---|
-| `Mode::Standard` | 通过伪控制台 API 将子进程接入管道 | `ResizePseudoConsole` |
-| `Mode::Legacy` | 由系统 `conhost.exe --headless` 托管命令，标准流接入管道 | 把 `CSI 8 ; rows ; cols t` 排进输入队列，保持操作顺序 |
+| `Provider::Bundled` | 随程序提供的 DLL 启动同版本的 OpenConsole | `ConptyResizePseudoConsole` |
+| `Provider::System` | 系统伪控制台 API | `ResizePseudoConsole` |
+| 兼容路径 | 系统 `conhost.exe --headless` 托管命令，标准流接入管道 | 把 `CSI 8 ; rows ; cols t` 排进输入队列 |
 
-当前程序在两条路径上都使用文本和 VT 键序列，`win32_input_mode` 为 false。部分旧式 conhost 环境中 Windows PowerShell 5.1 可能提前退出，可指定 cmd 或 PowerShell 7。首版实机验证主要覆盖兼容路径。
+前两项把 `HPCON` 句柄值直接交给 `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`，并显式留空客户端的标准句柄，由控制台初始化时填入，避免继承命令行工具重定向的输出。内嵌版本在客户端接入后调用 `ConptyReleasePseudoConsole`，使最后一个客户端退出时读端能收到 EOF。调整尺寸只在兼容路径使用输入队列，否则窗口大小可能变成输入文字。
+
+若状态目录不可写或系统禁止加载内嵌组件，程序会尝试系统路径。旧系统的重绘问题可能再次出现。可在任务管理器中检查 putty-rs 启动的 `OpenConsole.exe` 的路径。应用输入使用文本和 VT 键序列。输入框出现可删除的模式查询回复时，参见[模式查询与输入框](terminal.md#模式查询与输入框)。
 
 ## 输入、输出和关闭
 
@@ -31,5 +42,8 @@
 - 兼容模式尝试跟踪实际客户端的退出码。若短命进程在被跟踪前已经退出，可能只取到 conhost 的退出码。排查时一并查看输出和退出横幅。
 
 ## 回归验证
+
+- `cargo test --locked -p putty-transport --test conpty replacing_one_half` 用真实子进程写两帧，经过宿主和 VT 解析后检查两行完整文字。无需 Codex 会话。
+- 实机可在 140×31 的本地窗口恢复包含上述表格的 Codex 会话，用 `capture` 保存原始画面。按一次 `Ctrl+T` 确认切换到记录，再按一次返回。核对表格空白、输入框和原来一致。调整窗口尺寸后再次检查输入框。
 
 [传输测试](../../crates/transport/tests/conpty.rs)覆盖工作目录、环境变量、两兆字节输出、退出码、结束子进程和释放阻塞读端。[窗口测试](../../crates/app/tests/gui.rs)覆盖开页立即输入、启动中取消、同时存在两个标签和持续输出时退出。修改进程继承规则后，另检查脚本通过管道读取 `ping --json` 能否在窗口仍打开时收到 EOF。

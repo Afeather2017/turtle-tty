@@ -4,7 +4,7 @@
 
 ## 从源码构建
 
-工作区使用 [Cargo.toml](../Cargo.toml) 和 [Cargo.lock](../Cargo.lock)。在 Windows x64 上安装 Rust 的 `x86_64-pc-windows-msvc` 工具链、MSVC 和 Windows SDK。从源码根目录打开单独的 PowerShell 运行下列命令。临时文件和测试设置都放在当前仓库的忽略目录内。
+工作区使用 [Cargo.toml](../Cargo.toml) 和 [Cargo.lock](../Cargo.lock)。在 Windows x64 上安装 Rust 的 `x86_64-pc-windows-msvc` 工具链、MSVC 和 Windows SDK。完整回归还需要 PowerShell 7 和 Python。全量测试前先退出正在运行的 putty-rs，`default_start_and_connect_use_the_state_dir` 要用当前用户的默认管道，重定向状态目录不会改变管道名。从源码根目录打开单独的 PowerShell 运行下列命令。临时文件和测试设置都放在当前仓库的忽略目录内。
 
 ```powershell
 $testRoot = Join-Path -Path (Get-Location).Path -ChildPath '.tmp\dev-test'
@@ -19,6 +19,8 @@ cargo build --release --locked -p putty-app
 ```
 
 [build.rs](../crates/app/build.rs)用 Windows SDK 的 `rc.exe` 把图标和 Cargo 版本写入程序。产物默认为 `target\release\putty-rs.exe`。缺少资源编译器时检查构建警告。用户控制管道按 SID 命名，调试不同配置时可采用窗口测试里的独立管道。
+
+[本地宿主](features/local.md)由 `conpty-bin-vendored` 随程序嵌入，无需另外安装 Windows Terminal。升级依赖时固定确切版本，把 x64 文件与 [Microsoft.Windows.Console.ConPTY 1.25.261218001](https://www.nuget.org/packages/Microsoft.Windows.Console.ConPTY/1.25.261218001) 或对应新版本的 NuGet 包对照，检查微软签名和 SHA-256。包中的 `runtimes/win-x64/native/conpty.dll` 和 `build/native/runtimes/x64/OpenConsole.exe` 要配套更新，并保留两份 MIT 许可。验证新版本时运行中文重绘测试、调整行列数并检查进程退出和 EOF。
 
 ## 按改动选测试
 

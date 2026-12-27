@@ -2,10 +2,7 @@
 //! children (headless inside the console), is bounded by a hard timeout, and
 //! verifies that children it starts are gone afterwards.
 //!
-//! Client choice: on this Windows build the inbox console host cannot run
-//! `powershell.exe` (Windows PowerShell 5.1) as a headless client — it exits
-//! silently during startup — while `cmd.exe`, `pwsh.exe` (PowerShell 7) and
-//! `python.exe` work. Tests therefore use `cmd.exe` and `pwsh.exe`.
+//! Tests use cmd.exe, PowerShell 7 and Python to exercise real console I/O.
 
 use std::ffi::OsString;
 use std::path::PathBuf;
@@ -207,6 +204,33 @@ fn resize_is_visible_to_the_child() {
 }
 
 #[test]
+fn replacing_one_half_of_a_wide_cell_clears_the_old_glyph() {
+    bounded("wide cell repaint", || {
+        // A TUI diff after leaving the transcript. Some spaces replace
+        // just the leading or trailing half of a previously wide glyph.
+        // Exercise the console host as well as the receiving VT parser.
+        let script = r#"
+import ctypes
+k = ctypes.windll.kernel32
+h = k.GetStdHandle(-11)
+mode = ctypes.c_ulong()
+assert k.GetConsoleMode(h, ctypes.byref(mode))
+assert k.SetConsoleMode(h, mode.value | 4)
+print('\x1b[1;4H提交规模\x1b[1;16H167\x1b[2;3H\x1b[1;93m功能实现文档也一起提交了。\x1b[m', end='', flush=True)
+print('\x1b[1;4H标\x1b[1;6H签\x1b[1;8H \x1b[1;10H \x1b[1;16Hv0.1.0'
+      '\x1b[2;3H 作\x1b[2;6H者\x1b[2;9H \x1b[2;11H \x1b[2;13H \x1b[2;15H Demo\x1b[2;20H\x1b[K'
+      '\x1b[3;1HDONE', end='', flush=True)
+"#;
+        let mut session = ConPty::spawn(&spec("python.exe", &["-X", "utf8", "-c", script])).unwrap();
+        let output = read_until(&mut session.reader, "DONE", Instant::now() + READ_DEADLINE);
+        let mut term = putty_vt::Terminal::new(80, 24, 0);
+        term.feed(output.as_bytes(), &mut Vec::new());
+        assert_eq!(term.screen().live_line(0).text(), "   标签        v0.1.0");
+        assert_eq!(term.screen().live_line(1).text(), "   作者        Demo");
+    });
+}
+
+#[test]
 fn two_megabytes_of_output_arrive_before_eof() {
     bounded("two_megabytes_of_output_arrive_before_eof", || {
         // 25,600 lines x 80 bytes = 2,048,000 bytes the child writes.
@@ -262,10 +286,20 @@ fn terminate_kills_and_reports_exit_code() {
             wait_gone(pid, Duration::from_secs(5)),
             "child pid {pid} is still alive after terminate()"
         );
-        // The reader must be unblocked by the teardown and report EOF.
+        // OpenConsole disables focus reporting and Win32 input on exit.
+        // Those sequences may be split across reads before the clean EOF.
         let mut b = [0u8; 256];
-        let n = s.reader.read(&mut b).expect("read after terminate");
-        assert_eq!(n, 0, "expected EOF after terminate, got {n} bytes");
+        let mut tail = Vec::new();
+        loop {
+            let n = s.reader.read(&mut b).expect("read after terminate");
+            if n == 0 { break; }
+            tail.extend_from_slice(&b[..n]);
+            assert!(tail.len() <= b.len(), "unexpected output after terminate");
+        }
+        assert!(
+            tail.is_empty() || tail == b"\x1b[?1004l\x1b[?9001l",
+            "unexpected output before EOF: {tail:?}"
+        );
     });
 }
 
@@ -406,13 +440,7 @@ fn tap(writer: &mut Box<dyn Writer>, vk: u16, sc: u16, uc: u16) {
     writer.write_all(&encode_win32_input(&up)).expect("write key up");
 }
 
-/// Experiment (a), part 1. On this machine the pseudoconsole transport is
-/// broken at the OS level (every client dies with 0xC0000142 — see the module
-/// docs), so `PSEUDOCONSOLE_WIN32_INPUT_MODE` cannot be exercised at all.
-/// What this test pins down is the behaviour the CLI will actually see on
-/// this build: a session created with `win32_input_mode: true` must still be
-/// usable, and input reaches the shell as plain text/VT — the win32-input-
-/// mode sequences themselves are discarded as an unknown CSI by this conhost.
+/// Plain UTF-8 input must still work if a caller requests Win32 input.
 #[test]
 fn experiment_input_mode_falls_back_to_plain_text() {
     bounded("experiment_input_mode_falls_back_to_plain_text", || {
@@ -427,24 +455,15 @@ fn experiment_input_mode_falls_back_to_plain_text() {
         let out = read_until(&mut s.reader, "PLAIN_TEXT_OK", Instant::now() + READ_DEADLINE);
         assert!(out.contains("PLAIN_TEXT_OK"));
 
-        // The win32-input-mode sequences are NOT parsed by this conhost
-        // (win32-input-mode requires PSEUDOCONSOLE_WIN32_INPUT_MODE, which
-        // only the broken pseudoconsole transport could set): typing via
-        // sequences has no effect — the CSI is discarded as unknown.
+        // Exercise the encoded path as well without assuming every host
+        // supports Win32 input.
         tap(&mut s.writer, 0x5A, 0x2C, b'z' as u16); // 'z'
         std::thread::sleep(Duration::from_millis(400));
-        eprintln!(
-            "experiment (a): win32-input-mode sequences unusable on this build; \
-             plain UTF-8 text input works"
-        );
         s.control.terminate();
     });
 }
 
-/// Experiment (a), part 2: plain UTF-8 input of Chinese characters survives
-/// the round trip with the flag off (code page here is 936). pwsh is the
-/// client because `powershell.exe` cannot run as a headless client on this
-/// machine at all (see the module docs).
+/// UTF-8 Chinese input must survive a round trip with the flag off.
 #[test]
 fn experiment_plain_utf8_chinese_survives_with_flag_off() {
     bounded("experiment_plain_utf8_chinese_survives_with_flag_off", || {

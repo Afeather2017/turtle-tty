@@ -1,79 +1,19 @@
-//! Local shell sessions backed by a Windows console host (conhost).
+//! Local shell sessions backed by a Windows console host.
 //!
-//! [`ConPty::spawn`] starts `spec.program` under a headless console and hands
-//! it out as a [`Session`] of three independent halves:
+//! Prefer the bundled Microsoft ConPTY. On Windows 10 build 19044 the
+//! inbox host can resurrect the other half of overwritten CJK characters
+//! in its VT output. The error is already in the stream before parsing.
+//! If the bundled runtime is unavailable, probe the system pseudoconsole
+//! API, then fall back to the older headless conhost command line.
 //!
-//! * the [`Reader`](crate::Reader) blocks in `ReadFile` on the output pipe;
-//! * the [`Writer`](crate::Writer) feeds a bounded queue that a dedicated
-//!   thread drains into the input pipe;
-//! * the [`Control`](crate::Control) owns the console host process, the job
-//!   object and the resize/exit machinery.
-//!
-//! # Two transports, chosen once per process
-//!
-//! The preferred transport is the Windows pseudoconsole API
-//! (`CreatePseudoConsole` + `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE`, resize via
-//! `ResizePseudoConsole`, optional `PSEUDOCONSOLE_WIN32_INPUT_MODE`): see
-//! [`spawn_standard`]. On the reference machine for this project (Windows 10,
-//! build 19044, inbox `conhost.exe` 10.0.19041.1) that transport is broken at
-//! the OS level — *every* child dies during console initialization with
-//! `STATUS_DLL_INIT_FAILED` (0xC0000142), no matter how it is spawned:
-//! verified with this crate and with independent `ctypes` scripts, from
-//! console-attached and fully detached parents, with and without the handle
-//! list, `CREATE_SUSPENDED`+job, environment overrides and std-handle
-//! inheritance mitigations (35 orphaned `conhost.exe --headless` processes
-//! from dead sessions were also ruled out as the cause). The same script
-//! proved that the legacy headless-conhost launch *does* work on the machine,
-//! so [`ConPty::spawn`] runs a one-time canary (a `cmd /c exit 0` through the
-//! standard transport) and pins the process to
-//!
-//! * [`Mode::Standard`] — pseudoconsole API, used when it works;
-//! * [`Mode::Legacy`] — `conhost.exe --headless --width W --height H --
-//!   <client command line>` with a per-child standard handle list. The
-//!   parent keeps its original input and output while tabs launch. conhost renders the
-//!   client's console as a VT stream onto its stdout pipe and reads VT/text
-//!   input from its stdin pipe, which is exactly the byte-stream contract of
-//!   this crate. Resizes are emitted as the `CSI 8 ; rows ; cols t` sequence
-//!   on the input pipe, which the inbox conhost understands. Limitations of
-//!   the legacy transport, all machine-induced: `SpawnSpec::win32_input_mode`
-//!   is ignored (input is plain UTF-8/VT), and the exit code is taken from
-//!   the client process when a watcher catches it (polling the process table
-//!   for conhost's child), otherwise from conhost itself (which exits 0).
-//!
-//! Both transports give the same teardown guarantees.
-//!
-//! # Session teardown guarantees
-//!
-//! The spawned process is created `CREATE_SUSPENDED`, assigned to a job
-//! object with `JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE` and only then resumed, so
-//! nothing it spawns can outlive the session either (the legacy transport's
-//! client is spawned by conhost *inside* the job and inherits membership).
-//! `Control::terminate` and the `Control` half being dropped both
-//! `TerminateJobObject` the job and close the pseudoconsole (standard mode);
-//! the console host then closes its end of the output pipe, which unblocks a
-//! reader sitting in `ReadFile` with a clean `Ok(0)` EOF. The whole child
-//! tree is therefore gone once the `Session` (or at least its `control` box)
-//! is dropped — the GUI may move the `reader` box to its reader thread and
-//! drop the rest independently.
-//!
-//! # ConPTY flags (standard transport)
-//!
-//! * `PSEUDOCONSOLE_INHERIT_CURSOR` (0x1) is never used. It makes conhost
-//!   synchronously round-trip the initial cursor position, and a fresh
-//!   session has no meaningful cursor to inherit.
-//! * `PSEUDOCONSOLE_RESIZE_QUIRK` (0x2): empirical finding on 19044 (probe:
-//!   `cargo test -p putty-transport --test conpty resize_quirk_probe --
-//!   --ignored`) — the inbox conhost emits a full re-render of the visible
-//!   viewport after every resize **with or without** this flag; the flag
-//!   changes nothing observable here, so the emulator must be prepared for a
-//!   full-screen repaint after each resize regardless. We never set it.
-//! * `PSEUDOCONSOLE_WIN32_INPUT_MODE` (0x4): applied when
-//!   [`SpawnSpec::win32_input_mode`] is set and
-//!   [`win32_input_mode_supported`](crate::win32_input_mode_supported) says
-//!   the inbox conhost parses the `CSI Vk;Sc;Uc;Kd;Cs;Rc_` sequences (build
-//!   19041+; the answer on 19044 could not be validated end-to-end because
-//!   the standard transport is broken on this machine — see above — so the
-//!   CLI should keep plain UTF-8 input as the input path here).
+//! Pseudoconsole clients receive the HPCON via their attribute list. Only
+//! the host owns the client ends of our pipes. The legacy path launches the
+//! host directly with a restricted handle list and uses in-band resize.
+//! The reader blocks in ReadFile and a worker drains a bounded input queue.
+//! Each client tree runs in a kill-on-close job before its first instruction.
+//! Dropping the control half ends the job and closes the console.
+
+mod bundled;
 
 use std::collections::VecDeque;
 use std::ffi::{OsStr, OsString};
@@ -127,88 +67,63 @@ const PSEUDOCONSOLE_WIN32_INPUT_MODE: u32 = 0x4;
 const DEFAULT_COLS: u16 = 80;
 /// Grid height used when `SpawnSpec.rows` is 0 (PuTTY's default).
 const DEFAULT_ROWS: u16 = 24;
-/// Number of attributes in the standard transport's thread attribute list.
-const ATTR_COUNT: u32 = 2;
 /// Exit code reported for processes killed by [`Control::terminate`] or by
 /// dropping the session.
 const TERMINATED_EXIT_CODE: u32 = 1;
 /// How long the legacy watcher looks for conhost's client process.
 const CLIENT_WATCH_SECS: u64 = 10;
 
-/// Which transport [`ConPty::spawn`] uses in this process.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mode {
-    /// The pseudoconsole API (`CreatePseudoConsole`).
-    Standard,
-    /// The legacy headless-conhost launch.
-    Legacy,
+/// Use a pseudoconsole when its client can write and exit cleanly.
+/// Otherwise the legacy host owns the client process directly.
+#[derive(Clone, Copy)]
+enum Provider {
+    Bundled(&'static bundled::Api),
+    System,
 }
 
-/// The marker the transport probe looks for in the pseudoconsole's output.
-const PROBE_MARKER: &str = "putty-rs-conpty-probe";
-
-/// The chosen transport, decided once by probing the standard one.
-///
-/// The standard transport is accepted only if a real round trip works: the
-/// client must exit with code 0 in time *and* its output must come back
-/// through the pseudoconsole's output pipe. Checking the exit code alone is
-/// not enough — on some systems a client spawned with
-/// `PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE` exits cleanly but never attaches to
-/// the pseudoconsole, so nothing ever reaches the pipe.
-fn transport_mode() -> Mode {
-    static MODE: std::sync::OnceLock<Mode> = std::sync::OnceLock::new();
-    *MODE.get_or_init(|| {
-        let mut spec = SpawnSpec {
-            program: OsStr::new("cmd.exe").to_owned(),
-            args: vec![OsStr::new("/c").to_owned(), OsString::from(format!("echo {PROBE_MARKER}"))],
-            cols: DEFAULT_COLS,
-            rows: DEFAULT_ROWS,
-            ..SpawnSpec::default()
-        };
-        spec.win32_input_mode = false;
-        let ok = match spawn_standard(&spec, 0, false) {
-            // The client could not even be spawned.
-            Err(_) => false,
-            Ok(mut session) => {
-                let exited_cleanly =
-                    matches!(session.control.wait_exit(4000), Some(ExitStatus::Code(0)));
-                let echoed = exited_cleanly
-                    && read_for(&mut session.reader, 1500).windows(PROBE_MARKER.len()).any(
-                        |w| w == PROBE_MARKER.as_bytes(),
-                    );
-                session.control.terminate();
-                echoed
-            }
-        };
-        if ok { Mode::Standard } else { Mode::Legacy }
+fn provider() -> Option<Provider> {
+    static PROVIDER: std::sync::OnceLock<Option<Provider>> = std::sync::OnceLock::new();
+    *PROVIDER.get_or_init(|| {
+        bundled::api()
+            .map(Provider::Bundled)
+            .filter(|&api| probe(api))
+            .or_else(|| probe(Provider::System).then_some(Provider::System))
     })
 }
 
-/// Reads from `reader` for at most `ms`, on a helper thread, and returns
-/// whatever arrived (empty on a timeout or end of stream). `reader` is left
-/// unusable afterwards; the session it belongs to is being torn down.
-fn read_for(reader: &mut Box<dyn Reader>, ms: u64) -> Vec<u8> {
-    struct Finished;
-    impl Reader for Finished {
-        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
-            Ok(0)
-        }
-    }
-    let reader = mem::replace(reader, Box::new(Finished));
-    let (tx, rx) = std::sync::mpsc::channel::<Vec<u8>>();
+/// A process can exit successfully without being attached to the console.
+/// Require the marker on our own pipe and EOF without an explicit terminate.
+fn probe(provider: Provider) -> bool {
+    const MARKER: &str = "putty-rs-conpty-probe";
+    let spec = SpawnSpec {
+        program: OsStr::new("cmd.exe").to_owned(),
+        args: vec!["/d".into(), "/c".into(), format!("echo {MARKER}").into()],
+        cols: DEFAULT_COLS,
+        rows: DEFAULT_ROWS,
+        ..SpawnSpec::default()
+    };
+    let Ok(mut session) = spawn_standard(&spec, 0, provider) else {
+        return false;
+    };
+    let mut reader = session.reader;
+    let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
-        let mut reader = reader;
         let mut got = Vec::new();
         let mut buf = [0u8; 4096];
         while got.len() < 64 * 1024 {
             match reader.read(&mut buf) {
-                Ok(0) | Err(_) => break,
+                Ok(0) => {
+                    let _ = tx.send(got.windows(MARKER.len()).any(|w| w == MARKER.as_bytes()));
+                    return;
+                }
                 Ok(n) => got.extend_from_slice(&buf[..n]),
+                Err(_) => return,
             }
         }
-        let _ = tx.send(got);
     });
-    rx.recv_timeout(std::time::Duration::from_millis(ms)).unwrap_or_default()
+    matches!(session.control.wait_exit(4000), Some(ExitStatus::Code(0)))
+        && rx.recv_timeout(std::time::Duration::from_millis(1500))
+            .unwrap_or(false)
 }
 
 /// Spawns local programs under a Windows console.
@@ -226,18 +141,19 @@ impl ConPty {
     /// The transport (pseudoconsole API or legacy headless conhost, see the
     /// module docs) is picked once per process with a canary spawn.
     pub fn spawn(spec: &SpawnSpec) -> io::Result<Session> {
-        match transport_mode() {
-            Mode::Standard => {
-                let flags = if spec.win32_input_mode
+        match provider() {
+            Some(provider) => {
+                let flags = if matches!(provider, Provider::System)
+                    && spec.win32_input_mode
                     && crate::input::win32_input_mode_supported()
                 {
                     PSEUDOCONSOLE_WIN32_INPUT_MODE
                 } else {
                     0
                 };
-                spawn_standard(spec, flags, false)
+                spawn_standard(spec, flags, provider)
             }
-            Mode::Legacy => spawn_legacy(spec),
+            None => spawn_legacy(spec),
         }
     }
 
@@ -246,7 +162,7 @@ impl ConPty {
     /// stable API).
     #[doc(hidden)]
     pub fn spawn_with_flags(spec: &SpawnSpec, conpty_flags: u32) -> io::Result<Session> {
-        spawn_standard(spec, conpty_flags, false)
+        spawn_standard(spec, conpty_flags, Provider::System)
     }
 }
 
@@ -358,11 +274,80 @@ fn close_all(handles: [HANDLE; 4]) {
     }
 }
 
+/// Each pseudoconsole must use the same provider to create, resize and close it.
+struct Console {
+    handle: HPCON,
+    provider: Provider,
+}
+
+fn coord(size: COORD) -> conpty_bin_vendored::Coord {
+    conpty_bin_vendored::Coord { x: size.X, y: size.Y }
+}
+
+impl Console {
+    fn create(
+        provider: Provider,
+        size: COORD,
+        input: HANDLE,
+        output: HANDLE,
+        flags: u32,
+    ) -> io::Result<Self> {
+        // SAFETY: both pipes live through the call. The provider duplicates
+        // the handles it needs and returns an owned pseudoconsole on success.
+        let handle = unsafe {
+            match provider {
+                Provider::Bundled(api) => {
+                    let mut raw = ptr::null_mut();
+                    let hr = (api.create)(coord(size), input.0, output.0, flags, &mut raw);
+                    windows::core::HRESULT(hr).ok().map_err(win_to_io)?;
+                    HPCON(raw as isize)
+                }
+                Provider::System => CreatePseudoConsole(size, input, output, flags).map_err(win_to_io)?,
+            }
+        };
+        Ok(Self { handle, provider })
+    }
+
+    fn resize(&self, size: COORD) -> io::Result<()> {
+        // SAFETY: the caller holds the console lock throughout this call.
+        unsafe {
+            match self.provider {
+                Provider::Bundled(api) => windows::core::HRESULT(
+                    (api.resize)(self.handle.0 as _, coord(size))
+                ).ok(),
+                Provider::System => ResizePseudoConsole(self.handle, size),
+            }
+        }.map_err(win_to_io)
+    }
+
+    fn release_reference(&self) -> io::Result<()> {
+        if let Provider::Bundled(api) = self.provider {
+            // SAFETY: the child has attached. Release only the extra server
+            // reference so the last client exit sends EOF to our reader.
+            let hr = unsafe { (api.release)(self.handle.0 as _) };
+            windows::core::HRESULT(hr).ok().map_err(win_to_io)?;
+        }
+        Ok(())
+    }
+}
+
+impl Drop for Console {
+    fn drop(&mut self) {
+        // SAFETY: this is the only owner of the HPCON.
+        unsafe {
+            match self.provider {
+                Provider::Bundled(api) => (api.close)(self.handle.0 as _),
+                Provider::System => ClosePseudoConsole(self.handle),
+            }
+        }
+    }
+}
+
 /// Everything the control half owns.
 struct Child {
     /// The pseudoconsole (standard transport); `None` once closed or in the
     /// legacy transport.
-    pc: Mutex<Option<HPCON>>,
+    pc: Mutex<Option<Console>>,
     job: Option<RawHandle>,
     /// Standard: the client process. Legacy: the headless conhost process.
     process: RawHandle,
@@ -405,14 +390,7 @@ impl Child {
     /// exits, which closes its end of the output pipe and unblocks any reader
     /// with an `Ok(0)` EOF.
     fn close_console(&self) {
-        let mut guard = lock_ok(self.pc.lock());
-        if let Some(hpc) = guard.take() {
-            // SAFETY: the pseudoconsole was created by `spawn` and `take`
-            // makes this the only close.
-            unsafe {
-                ClosePseudoConsole(hpc);
-            }
-        }
+        lock_ok(self.pc.lock()).take();
     }
 
     fn kill(&self) {
@@ -678,20 +656,8 @@ impl Control for ConPtyControl {
             }
             None => {
                 let pc = lock_ok(self.child.pc.lock());
-                match *pc {
-                    Some(hpc) => {
-                        // SAFETY: valid pseudoconsole owned by the session.
-                        unsafe {
-                            ResizePseudoConsole(
-                                hpc,
-                                COORD {
-                                    X: cols as i16,
-                                    Y: rows as i16,
-                                },
-                            )
-                        }
-                        .map_err(win_to_io)
-                    }
+                match pc.as_ref() {
+                    Some(console) => console.resize(COORD { X: cols as i16, Y: rows as i16 }),
                     None => Ok(()), // session already terminated
                 }
             }
@@ -854,7 +820,7 @@ impl ProcessAttributes {
     }
 
     fn inherit_only(&mut self, handles: &[HANDLE]) -> io::Result<()> {
-        // SAFETY: both callers retain the handle array until after process creation.
+        // SAFETY: the caller retains the handle array until after process creation.
         unsafe {
             UpdateProcThreadAttribute(
                 self.list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
@@ -872,7 +838,7 @@ impl Drop for ProcessAttributes {
 }
 
 /// The standard transport: `CreatePseudoConsole` + attribute list.
-fn spawn_standard(spec: &SpawnSpec, conpty_flags: u32, legacy: bool) -> io::Result<Session> {
+fn spawn_standard(spec: &SpawnSpec, conpty_flags: u32, provider: Provider) -> io::Result<Session> {
     let cols = if spec.cols == 0 { DEFAULT_COLS } else { spec.cols };
     let rows = if spec.rows == 0 { DEFAULT_ROWS } else { spec.rows };
     let size = COORD {
@@ -889,12 +855,9 @@ fn spawn_standard(spec: &SpawnSpec, conpty_flags: u32, legacy: bool) -> io::Resu
         handles: vec![in_read, in_write, out_read, out_write],
     };
 
-    // SAFETY: `CreatePseudoConsole` duplicates both pipe ends into the
-    // conhost process it starts; the flags are validated by conhost (the
-    // win32-input-mode bit is only set when the build supports it).
-    let hpc = unsafe { CreatePseudoConsole(size, in_read, out_write, conpty_flags) }
-        .map_err(win_to_io)?;
-    guard.hpc = Some(hpc);
+    let console = Console::create(provider, size, in_read, out_write, conpty_flags)?;
+    let hpc = console.handle;
+    guard.hpc = Some(console);
 
     let (appname, cmdline) = resolve_command(spec)?;
     let env_block = win32::build_env_block(&spec.env)?;
@@ -902,33 +865,31 @@ fn spawn_standard(spec: &SpawnSpec, conpty_flags: u32, legacy: bool) -> io::Resu
     let mut cmdline_w = wide_z(&cmdline);
     let appname_w = appname.as_ref().map(|a| wide_z(a));
 
-    let inherit = [in_read, out_write];
-    let mut attrs = ProcessAttributes::new(ATTR_COUNT)?;
+    let attrs = ProcessAttributes::new(1)?;
     let list = attrs.list;
-    // SAFETY: `hpc` stays alive until after `CreateProcessW` returns. The
-    // `lpValue` form is the one that makes the attribute take effect on the
-    // reference machine (with the bare token the child is not attached at
-    // all); see the module docs — the standard transport is only used where
-    // the round-trip probe in `transport_mode` passes.
+    // SAFETY: PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE takes the opaque
+    // handle value itself. The guard keeps it alive through CreateProcessW.
     unsafe {
         UpdateProcThreadAttribute(
             list,
             0,
             PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE as usize,
-            Some(&hpc as *const HPCON as *const core::ffi::c_void),
+            Some(hpc.0 as *const core::ffi::c_void),
             mem::size_of::<HPCON>(),
             None,
             None,
         )
     }
     .map_err(win_to_io)?;
-    attrs.inherit_only(&inherit)?;
-
     let mut si = STARTUPINFOEXW {
         StartupInfo: STARTUPINFOW::default(),
         lpAttributeList: list,
     };
     si.StartupInfo.cb = mem::size_of::<STARTUPINFOEXW>() as u32;
+    // Explicit null standard handles let console initialization supply
+    // CONIN$ and CONOUT$. Otherwise Windows can copy the parent CLI's
+    // redirected stdout into the client even with inheritance disabled.
+    si.StartupInfo.dwFlags = STARTF_USESTDHANDLES;
 
     let mut pi = PROCESS_INFORMATION::default();
     let app_pcw = appname_w
@@ -948,7 +909,7 @@ fn spawn_standard(spec: &SpawnSpec, conpty_flags: u32, legacy: bool) -> io::Resu
             Some(PWSTR::from_raw(cmdline_w.as_mut_ptr())),
             None,
             None,
-            true,
+            false,
             CREATE_SUSPENDED | EXTENDED_STARTUPINFO_PRESENT | CREATE_UNICODE_ENVIRONMENT,
             Some(env_block.as_ptr() as *const core::ffi::c_void),
             cwd_pcw,
@@ -958,7 +919,7 @@ fn spawn_standard(spec: &SpawnSpec, conpty_flags: u32, legacy: bool) -> io::Resu
     }
     .map_err(win_to_io)?;
 
-    // The child owns its two ends now; drop the parent's copies right
+    // The host owns its two ends now; drop the parent's copies right
     // away so that EOF on `out_read` depends only on conhost.
     // SAFETY: both handles were created above and are no longer needed.
     unsafe {
@@ -968,7 +929,7 @@ fn spawn_standard(spec: &SpawnSpec, conpty_flags: u32, legacy: bool) -> io::Resu
     guard.release_handle(in_read);
     guard.release_handle(out_write);
 
-    finish_session(guard, pi, in_write, out_read, legacy)
+    finish_session(guard, pi, in_write, out_read, false)
 }
 
 /// The legacy transport: `conhost.exe --headless -- <client command line>`
@@ -1127,7 +1088,10 @@ fn finish_session(
     // SAFETY: valid thread handle of the suspended child.
     unsafe { ResumeThread(child.thread.get()) };
 
-    child.pc = Mutex::new(guard.take_console());
+    if let Some(console) = &guard.hpc {
+        console.release_reference()?;
+    }
+    child.pc = Mutex::new(guard.hpc.take());
 
     // Legacy transport: watch for conhost's client process so the session
     // can report the client's real exit code.
@@ -1156,9 +1120,7 @@ fn finish_session(
         let _ = writer.queue.push(b"\x1b[6n".to_vec());
     }
 
-    // Every resource the guard tracked has been handed over (console into
-    // `child`, pipe ends into reader/writer), so its Drop must not run.
-    mem::forget(guard);
+    debug_assert!(guard.hpc.is_none() && guard.handles.is_empty());
 
     let legacy_resize = legacy.then(|| Arc::clone(&queue));
 
@@ -1224,7 +1186,7 @@ fn watch_client(conhost_pid: u32, slot: Arc<Mutex<Option<ClientWatch>>>) {
 /// Error-path cleanup for everything owned between console creation and
 /// `Session` construction.
 struct SpawnGuard {
-    hpc: Option<HPCON>,
+    hpc: Option<Console>,
     handles: Vec<HANDLE>,
 }
 
@@ -1232,21 +1194,11 @@ impl SpawnGuard {
     fn release_handle(&mut self, h: HANDLE) {
         self.handles.retain(|x| x.0 != h.0);
     }
-
-    fn take_console(&mut self) -> Option<HPCON> {
-        self.hpc.take()
-    }
 }
 
 impl Drop for SpawnGuard {
     fn drop(&mut self) {
-        if let Some(hpc) = self.hpc.take() {
-            // SAFETY: the pseudoconsole was created by `spawn` and has not
-            // been handed to a session while the guard owns it.
-            unsafe {
-                ClosePseudoConsole(hpc);
-            }
-        }
+        self.hpc.take();
         for h in self.handles.drain(..) {
             if !h.is_invalid() {
                 // SAFETY: parent-owned pipe ends recorded at guard creation.

@@ -107,4 +107,4 @@ cargo build --release --locked -p putty-app
 cargo test --workspace --no-fail-fast --locked
 ```
 
-主程序生成在 `target\release\putty-rs.exe`。已验证 Windows 10 19044 和 19045。首次启动本地 shell 会探测 ConPTY，必要时自动使用系统的无界面 conhost。当前键盘输入走 VT 序列。尚无窗口内搜索和 OSC 8 链接点击，部分加密 PEM 私钥需转换为受支持的格式。
+主程序生成在 `target\release\putty-rs.exe`。本地终端优先使用随程序提供的 Microsoft ConPTY，修复 Windows 10 旧版控制台在 Codex 切换记录等操作中留下中文残字的问题。首次打开本地会话会在状态目录下准备 `conpty` 子目录，无需联网或单独安装 Windows Terminal。如果内嵌组件不可用，程序会尝试系统控制台，详见[本地终端](docs/features/local.md)。当前键盘输入走 VT 序列。尚无窗口内搜索和 OSC 8 链接点击，部分加密 PEM 私钥需转换为受支持的格式。
