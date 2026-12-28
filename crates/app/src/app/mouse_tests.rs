@@ -49,6 +49,7 @@ impl Fixture {
         let window = Box::new(Window {
             app: RefCell::new(app),
             modal: Cell::new(false),
+            taskbar: Cell::new(None),
         });
         let hwnd = App::create_window(&window, "mouse test").unwrap();
         let fixture = Self {
