@@ -131,6 +131,20 @@ $session = $opened.result.session.id
 
 默认编码为 UTF-8。老设备可按配置设置 `encoding = "gbk"`、`"gb18030"`、`"big5"` 或 `"shift_jis"`。先看 `capture` 中的文本。文字正确但窗口缺字时检查字体，优先使用有中文覆盖的 Microsoft YaHei UI 和符号字体。家庭组合、肤色修饰、VS16 和旗帜等 emoji 按字素簇占两列。GDI 以单色绘制，字形覆盖取决于本机字体。区域旗帜显示两位地区代码，复制和捕获保留原始旗帜。JSON 网格的 `ch` 字段在首格包含完整字素簇，续格为空格并标记 `spacer`。
 
+**通过 SSH 在 Windows 10 上打开 Neovim**
+
+如果首行出现 `+q4D73`，按一次 Ctrl+L 可让 Neovim 重绘。Windows 10 的 SSH 控制台有时会把 Neovim 探测剪贴板功能的查询当作文字输出，覆盖首行。即使连接的是 `localhost` 也会出现这个问题。
+
+在运行 Neovim 的 Windows 账户下，从仓库根目录用 PowerShell 安装[兼容脚本](contrib/nvim/turtle-tty-winssh.lua)，然后重新打开 Neovim。
+
+```powershell
+$pluginDir = Join-Path $env:LOCALAPPDATA 'nvim\after\plugin'
+New-Item -ItemType Directory -Path $pluginDir -Force | Out-Null
+Copy-Item -LiteralPath .\contrib\nvim\turtle-tty-winssh.lua -Destination $pluginDir
+```
+
+脚本仅在 Windows 10 的 SSH 会话中为 Neovim 0.11 及以上版本关闭 OSC 52 自动探测，保留已有的 `g:termfeatures.osc52` 设置。使用自定义配置目录时，放在 `:echo stdpath('config')` 所示目录下的 `after\plugin` 中。删除该脚本即可卸载。
+
 **SSH 和 tmux 的 Powerline 分隔符**
 
 在运行 Turtle TTY 的 Windows 上安装 [PowerlineExtraSymbols.otf](https://github.com/ryanoasis/powerline-extra-symbols)，再打开一个新窗口。保留原来的等宽主字体。默认后备列表会优先尝试 `PowerlineExtraSymbols`，避免 `Segoe UI Symbol` 把同一码位画成其他图标。自定义过 `[general].fallback_fonts` 时，请把 `"PowerlineExtraSymbols"` 放到 `"Segoe UI Symbol"` 前面，参考 [config.example.toml](config.example.toml)。
