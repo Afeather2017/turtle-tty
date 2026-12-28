@@ -1172,6 +1172,19 @@ impl App {
         }
     }
 
+    fn clear_scrollback(&mut self) {
+        let Some(pane) = self.pane.as_mut() else {
+            return;
+        };
+        let screen = pane.terminal.screen_mut();
+        if screen.history_len() == 0 {
+            return;
+        }
+        screen.clear_history();
+        self.update_search(false);
+        self.request_paint();
+    }
+
     // ---- window sizing ---------------------------------------------------
 
     fn resize_window_to(&mut self, cols: u16, rows: u16) {
@@ -2378,7 +2391,7 @@ impl Window {
     }
 
     fn show_menu(&self, hwnd: HWND, x: i32, y: i32) {
-        let (profiles, themes, current, keys) = {
+        let (profiles, themes, current, keys, has_history) = {
             let app = self.app.borrow();
             let profiles: Vec<_> = app.config.profiles.keys().cloned().collect();
             (
@@ -2386,6 +2399,9 @@ impl Window {
                 app.library.names(),
                 Some(app.current_theme().name),
                 app.config.keys.clone(),
+                app.pane
+                    .as_ref()
+                    .is_some_and(|p| p.terminal.screen().history_len() > 0),
             )
         };
         // SAFETY: child popup handles become the property of the root on success.
@@ -2421,6 +2437,16 @@ impl Window {
             item(3, "粘贴", Shortcut::Paste);
             item(4, "全选", Shortcut::SelectAll);
             item(9, "搜索", Shortcut::Search);
+            add(
+                menu,
+                10,
+                "清空回滚记录",
+                if has_history {
+                    win::MF_STRING
+                } else {
+                    win::MF_GRAYED
+                },
+            );
             add(menu, 0, "", win::MF_SEPARATOR);
             item(6, "放大字号", Shortcut::ZoomIn);
             item(7, "缩小字号", Shortcut::ZoomOut);
@@ -2468,6 +2494,7 @@ impl Window {
             1 => app.new_window(None),
             4 => app.select_all(),
             9 => app.open_search(),
+            10 => app.clear_scrollback(),
             6 => app.run_shortcut(Shortcut::ZoomIn),
             7 => app.run_shortcut(Shortcut::ZoomOut),
             8 => app.run_shortcut(Shortcut::ZoomReset),

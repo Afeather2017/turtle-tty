@@ -212,7 +212,14 @@ impl Screen {
             for slot in &mut self.history { slot.drop_images(&mut self.images); }
         }
         self.history.clear();
-        self.scroll_offset = 0;
+        self.scroll_to_bottom();
+        // After returning to the live grid, only selections with both
+        // endpoints on that grid still refer to existing rows.
+        if self.selection.is_some_and(|sel| {
+            self.row_of_line(sel.start.line).is_none() || self.row_of_line(sel.end.line).is_none()
+        }) {
+            self.selection = None;
+        }
     }
 
     /// The `n`-th oldest line of the scrollback.

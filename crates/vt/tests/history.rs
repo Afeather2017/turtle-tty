@@ -195,3 +195,20 @@ fn clear_scrollback_only() {
     assert_eq!(row(&t, 0), "c", "the screen itself is untouched");
     assert_eq!(t.screen().scroll_offset(), 0);
 }
+
+#[test]
+fn clear_history_preserves_live_selection_and_future_scrollback() {
+    use turtle_tty_vt::{Pos, Selection};
+
+    let mut t = Terminal::new(10, 3, 50);
+    feed(&mut t, b"old\r\none\r\ntwo\r\nthree");
+    let screen = t.screen_mut();
+    let selection = Selection::new(Pos::new(screen.line_id(0), 0), Pos::new(screen.line_id(1), 3));
+    screen.set_selection(Some(selection));
+    screen.clear_history();
+    assert_eq!(screen.selection(), Some(&selection));
+    assert_eq!(screen.frame_info().scroll_delta, 0);
+    assert_eq!(screen.text(), "one\ntwo\nthree");
+    feed(&mut t, b"\r\nfour");
+    assert_eq!(t.screen().history_text(), "one");
+}

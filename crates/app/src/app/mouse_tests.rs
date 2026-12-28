@@ -178,6 +178,45 @@ fn drops_on_search_bar_and_control_characters_do_not_reach_the_shell() {
 }
 
 #[test]
+fn clearing_scrollback_refreshes_search_and_returns_to_the_live_screen() {
+    use windows::core::w;
+
+    let f = Fixture::new(b"");
+    f.window.app.borrow_mut().open_search();
+    f.feed(b"match in history\r\n");
+    f.feed(&b"filler\r\n".repeat(80));
+    f.feed(b"match on screen");
+
+    // SAFETY: both search controls belong to the fixture's hidden window.
+    let control = |class: PCWSTR| unsafe {
+        win::FindWindowExW(Some(f.hwnd), None, class, PCWSTR::null()).unwrap()
+    };
+    let count = || {
+        let mut buf = [0; 32];
+        let len = unsafe { win::GetWindowTextW(control(w!("STATIC")), &mut buf) };
+        String::from_utf16_lossy(&buf[..len as usize])
+    };
+    unsafe { SetWindowTextW(control(w!("EDIT")), w!("match")).unwrap() };
+    assert_eq!(count(), "1 / 2");
+
+    let mut app = f.window.app.borrow_mut();
+    app.select_all();
+    let screen = app.pane.as_ref().unwrap().terminal.screen();
+    assert!(screen.is_scrolled_back());
+    assert!(screen.selection().is_some());
+    let cursor = screen.cursor();
+    app.clear_scrollback();
+    assert_eq!(count(), "1 / 1");
+    let screen = app.pane.as_ref().unwrap().terminal.screen();
+    assert_eq!(screen.history_len(), 0);
+    assert!(!screen.is_scrolled_back());
+    assert!(screen.selection().is_none());
+    assert!(screen.text().ends_with("match on screen"));
+    assert_eq!(screen.cursor(), cursor);
+    assert!(f.bytes().is_empty());
+}
+
+#[test]
 fn tmux_pane_status_and_scrollback() {
     let f = Fixture::new(TMUX);
     let pane = f.cell(65, 6);
