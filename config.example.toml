@@ -12,6 +12,8 @@ scrollback_lines = 10000
 copy_on_select = true
 # 默认右键打开菜单，中键粘贴。改成 "paste" 可直接右键粘贴。
 right_click = "menu"
+# 终端通知和响铃都不会让任务栏闪烁。默认响铃出声，"none" 和旧配置的 "visual" 均静音。
+# bell = "sound"
 confirm_close = "never"
 scroll_on_keystroke = true
 scroll_on_output = false

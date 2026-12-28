@@ -875,14 +875,13 @@ impl App {
                 Event::Image { id, bytes } => pane.decode_image(id, bytes, &self.inbox),
                 Event::Title(value) => title = Some(value),
                 Event::IconTitle(_) => {}
-                Event::Bell => match self.config.general.bell {
-                    BellMode::Sound => {
-                        // SAFETY: a plain system beep.
-                        let _ = unsafe { beep(win::MESSAGEBOX_STYLE(0)) };
-                    }
-                    BellMode::Visual => self.flash_taskbar(),
-                    BellMode::None => {}
-                },
+                Event::Bell if self.config.general.bell == BellMode::Sound => {
+                    // SAFETY: a plain system beep.
+                    let _ = unsafe { beep(win::MESSAGEBOX_STYLE(0)) };
+                }
+                // Shell integration can emit OSC 9 on every prompt. Neither
+                // notifications nor visual bells should demand taskbar attention.
+                Event::Notify { .. } | Event::Bell => {}
                 Event::SetClipboard(bytes) => {
                     let text = String::from_utf8_lossy(&bytes).to_string();
                     let _ = clipboard::set_text(self.hwnd, &text);
@@ -895,7 +894,6 @@ impl App {
                             .encode_clipboard_reply(text.as_bytes(), &mut replies);
                     }
                 }
-                Event::Notify { .. } => self.flash_taskbar(),
                 Event::CurrentDir(_) => {}
                 Event::PaletteColor { index: slot, color } => {
                     pane.palette.set_slot(slot, color);
@@ -939,21 +937,6 @@ impl App {
         }
         if palette_changed {
             self.update_caption_theme();
-        }
-    }
-
-    fn flash_taskbar(&self) {
-        use windows::Win32::UI::WindowsAndMessaging::{FlashWindowEx, FLASHWINFO, FLASHW_TRAY};
-        let mut info = FLASHWINFO {
-            cbSize: std::mem::size_of::<FLASHWINFO>() as u32,
-            hwnd: self.hwnd,
-            dwFlags: FLASHW_TRAY,
-            uCount: 2,
-            dwTimeout: 0,
-        };
-        // SAFETY: FLASHWINFO points at our window; all fields initialised.
-        unsafe {
-            let _ = FlashWindowEx(&mut info);
         }
     }
 
