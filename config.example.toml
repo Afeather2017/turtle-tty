@@ -4,6 +4,8 @@ default_profile = "local"
 theme = "Breeze"
 font_size = 11.0
 # font_family = "Consolas"
+# 自定义后备列表会替换默认顺序。使用 Powerline 时把已安装的符号字体放在 Segoe UI Symbol 前面。
+# fallback_fonts = ["PowerlineExtraSymbols", "Segoe UI Symbol", "Microsoft YaHei UI", "Microsoft YaHei", "NSimSun", "SimSun", "Segoe UI Emoji"]
 window_cols = 120
 window_rows = 36
 scrollback_lines = 10000

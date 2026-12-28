@@ -488,6 +488,58 @@ fn wide_char_and_fallback_do_not_disturb_the_grid() {
     assert_eq!(px(surf, r3.left + 1, r3.top + 2), 0x101020);
 }
 
+#[test]
+fn powerline_joins_tmux_segments_without_changing_colours_or_cell_width() {
+    let mut fonts = FontCache::new().unwrap();
+    if fonts.try_get_id("PowerlineExtraSymbols", 15, 400, false, TextQuality::ClearType).is_none() {
+        eprintln!("PowerlineExtraSymbols is optional, skipping installed-font checks");
+        return;
+    }
+    let fg = Color::from_packed_rgb(0x181818);
+    let bg = Color::from_packed_rgb(0x080808);
+    for (pt, spacing) in [(11.0, 1.0), (16.0, 1.35)] {
+        let opts = RenderOptions { font_size_pt: pt, line_spacing: spacing, ..Default::default() };
+        let mut r = Renderer::new(&opts).unwrap();
+        let mut palette = test_palette();
+        palette.minimum_contrast = 1.5;
+        r.set_palette(&palette);
+        let (w, h) = r.pixel_size_for(6, 1);
+        r.resize_pixels(w, h);
+        let cw = r.cell_size().0;
+        let mut screen = Screen::new(6, 1);
+        screen.put(0, 0, "\u{e0b0}\u{e0b2}", fg, bg, Attrs::EMPTY);
+        screen.put(0, 2, "\u{e0b2}", bg, bg, Attrs::EMPTY);
+        screen.put(0, 3, "\u{e0b4}\u{e0b6}", fg, bg, Attrs::BOLD);
+        screen.put(0, 5, "A", fg, bg, Attrs::EMPTY);
+        frame(&mut r, &mut screen, &view());
+        let s = r.backbuffer();
+        // The two flat edges touch the outer backgrounds. The tips face
+        // each other and the corners opposite the edges are unpainted.
+        for y in h / 4..3 * h / 4 {
+            assert_eq!(px(s, 0, y), 0x181818);
+            assert_eq!(px(s, 2 * cw - 1, y), 0x181818);
+        }
+        for x in [cw - 1, cw] {
+            assert_eq!(px(s, x, 0), 0x080808);
+            assert_ne!(px(s, x, h / 2), 0x080808);
+        }
+        assert_eq!(count_pixels(s, cell_rect(&r, 0, 2, 1), |p| p != 0x080808), 0);
+        for x in [3 * cw, 5 * cw - 1] {
+            assert_eq!(px(s, x, h / 2), 0x181818);
+            assert_ne!(px(s, x, h - 1), 0x080808);
+        }
+        // The neighbouring text still gets the theme's contrast adjustment.
+        assert!(count_pixels(s, cell_rect(&r, 0, 5, 1), |p| p > 0x181818) > 0);
+        let expected = s.pixels().to_vec();
+        screen.set_cursor(Cursor { row: 0, col: 0, ..Cursor::default() });
+        frame(&mut r, &mut screen, &ViewSettings::default());
+        assert_eq!(px(r.backbuffer(), 0, h / 2), 0x000000);
+        assert_eq!(px(r.backbuffer(), cw - 1, 0), 0x00FF00);
+        frame(&mut r, &mut screen, &view());
+        assert_eq!(r.backbuffer().pixels(), expected);
+    }
+}
+
 // ---- reverse video, blink, cursor ------------------------------------------
 
 #[test]

@@ -36,6 +36,7 @@ mod font;
 mod renderer;
 mod images;
 mod surface;
+mod symbols;
 
 pub use font::{draw_text_simple, Font, FontCache, TextQuality};
 pub use renderer::{RenderOptions, Renderer, ViewSettings};

@@ -25,6 +25,10 @@
 
 `resolve_cell` 解析前景和背景，依次处理全屏反色、选区或单元格反色、淡化、隐藏与闪烁，再为可见文字选择字体和[校正对比度](../../crates/render/src/contrast.rs)。[字体缓存](../../crates/render/src/font.rs)与后备字体决定实际字形。`ExtTextOutW` 按网格裁剪并在需要时显式指定步进。宽字符的两格、附加字符和光标需分别检查。
 
+Powerline 和 Segoe UI Symbol 的私用码位有重叠。主字体缺字时，默认先尝试已安装的 `PowerlineExtraSymbols`。该字体的分隔符用前景色衔接相邻的背景色，因此保留应用指定的颜色，跳过最小对比度校正。同色时分隔符自然消失。
+
+单独设置 GDI 步进仍可能裁掉图形。[符号绘制](../../crates/render/src/symbols.rs)从选中的字体读取灰度字形，把分隔符铺满单元格。过宽的 Powerline 图标和 Segoe UI Symbol 的单格箭头、技术符号、装饰符号按比例缩小后居中。常规绘制复用短文本缓存，块光标下使用相同的字形边界。无法读取字形时回退到原有的 `ExtTextOutW` 路径。
+
 `apply_font` 把 profile 字号与窗口缩放量相加，最终限制为 4 到 96 磅。`on_dpi_changed` 更新 DPI，重新应用外观，采用系统建议矩形后重新布局。尺寸改变同时影响本地网格、后备位图和会话行列数。
 
 ## 怎样验证优化

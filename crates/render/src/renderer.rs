@@ -18,6 +18,7 @@ use windows::Win32::Graphics::Gdi::{
 
 use crate::contrast::{blend, contrasting, ensure_contrast};
 use crate::font::{FontCache, TextQuality};
+use crate::symbols::{Fit, Glyph};
 use crate::{colorref, hash_word, Rect, Surface};
 
 /// Font id meaning "no loaded font has this glyph": draw background only.
@@ -98,6 +99,7 @@ impl Default for RenderOptions {
             font_size_pt: 12.0,
             quality: TextQuality::ClearType,
             fallback_fonts: vec![
+                "PowerlineExtraSymbols".to_string(),
                 "Microsoft YaHei UI".to_string(),
                 "Segoe UI Emoji".to_string(),
                 "Segoe UI Symbol".to_string(),
@@ -145,6 +147,7 @@ struct CellPaint {
     wide_kind: bool,
     font: u16,
     slot: u8,
+    fit: Option<Fit>,
     underline: Option<Underline>,
     overline: bool,
     strike: bool,
@@ -155,6 +158,7 @@ struct RunKey {
     fg: u32,
     bg: u32,
     font: u16,
+    fit: Option<Fit>,
     underline: Option<Underline>,
     overline: bool,
     strike: bool,
@@ -894,9 +898,19 @@ impl Renderer {
             let font = self.font_for(ch, slot);
             (font, font != NO_FONT)
         };
-        let fg = if visible { self.ensure_contrast(fg, bg) } else { fg };
+        let fit = if text && !ch.is_ascii() && !wide_start && !spacer {
+            Fit::for_glyph(ch, &self.cache.font(font).family)
+        } else {
+            None
+        };
+        // A Powerline separator joins two backgrounds. Even identical
+        // colours are intentional (e.g. an inactive tmux segment).
+        if visible && fit != Some(Fit::Separator) {
+            fg = self.ensure_contrast(fg, bg);
+        }
         CellPaint {
             ch,
+            fit,
             fg,
             bg,
             text,
@@ -934,6 +948,7 @@ impl Renderer {
                 fg: cp.fg,
                 bg: cp.bg,
                 font: cp.font,
+                fit: cp.fit,
                 underline: cp.underline,
                 overline: cp.overline,
                 strike: cp.strike,
@@ -943,7 +958,7 @@ impl Renderer {
             let advance = if cp.wide_start { 2 * cw } else { cw };
 
             match run.as_mut() {
-                Some(r) if r.key == key => r.x1 += advance,
+                Some(r) if key.fit.is_none() && r.key == key => r.x1 += advance,
                 _ => {
                     if let Some(done) = run.take() {
                         self.flush_run(&done, y, transparent);
@@ -1062,7 +1077,13 @@ impl Renderer {
                 Rect::new(run.x0, y, run.x1, y + self.cell_h),
                 run.key.bg,
             );
-        } else {
+        } else if !run.key.fit.is_some_and(|fit| {
+            self.draw_symbol(
+                fit, run.key.font, self.text_buf[run.unit_start],
+                Rect::new(run.x0, y, run.x1, y + self.cell_h),
+                run.key.fg, (!transparent).then_some(run.key.bg),
+            )
+        }) {
             if self.dc_font != run.key.font {
                 let handle = self.cache.font(run.key.font).handle;
                 // SAFETY: valid HFONT from the cache, valid DC from the
@@ -1402,6 +1423,19 @@ impl Renderer {
         self.runs_drawn += 1;
     }
 
+    /// Both the normal span and the block cursor use the same glyph bounds.
+    /// Fall back to ExtTextOutW if GDI cannot provide a coverage bitmap.
+    fn draw_symbol(
+        &mut self, fit: Fit, font: u16, ch: u16, cell: Rect, fg: u32, bg: Option<u32>,
+    ) -> bool {
+        let Some(glyph) = Glyph::read(&mut self.cache, font, ch, fit, cell.width()) else {
+            return false;
+        };
+        glyph.paint(&mut self.surface, cell, fit, self.opts.quality, fg, bg);
+        self.runs_drawn += 1;
+        true
+    }
+
     /// The glyphs under a focused block cursor, in cursor-text colour.
     fn draw_cursor_text(&mut self, cp: CellPaint, x: i32, y: i32, w: i32) {
         let mut units = [0u16; 2];
@@ -1410,6 +1444,14 @@ impl Renderer {
             return;
         }
         let font = cp.font;
+        if cp.fit.is_some_and(|fit| {
+            self.draw_symbol(
+                fit, font, units[0], Rect::new(x, y, x + w, y + self.cell_h),
+                self.palette.cursor_text, None,
+            )
+        }) {
+            return;
+        }
         if self.dc_font != font {
             let handle = self.cache.font(font).handle;
             // SAFETY: valid HFONT from the cache, valid DC from the surface.

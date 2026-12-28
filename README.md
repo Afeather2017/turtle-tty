@@ -124,6 +124,12 @@ $session = $opened.result.session.id
 
 默认编码为 UTF-8。老设备可按配置设置 `encoding = "gbk"`、`"gb18030"`、`"big5"` 或 `"shift_jis"`。先看 `capture` 中的文本。文字正确但窗口缺字时检查字体，优先使用有中文覆盖的 Microsoft YaHei UI 和符号字体。家庭组合、肤色修饰、VS16 和旗帜等 emoji 按字素簇占两列。GDI 以单色绘制，字形覆盖取决于本机字体。区域旗帜显示两位地区代码，复制和捕获保留原始旗帜。JSON 网格的 `ch` 字段在首格包含完整字素簇，续格为空格并标记 `spacer`。
 
+**SSH 和 tmux 的 Powerline 分隔符**
+
+在运行 Turtle TTY 的 Windows 上安装 [PowerlineExtraSymbols.otf](https://github.com/ryanoasis/powerline-extra-symbols)，再打开一个新窗口。保留原来的等宽主字体。默认后备列表会优先尝试 `PowerlineExtraSymbols`，避免 `Segoe UI Symbol` 把同一码位画成其他图标。自定义过 `[general].fallback_fonts` 时，请把 `"PowerlineExtraSymbols"` 放到 `"Segoe UI Symbol"` 前面，参考 [config.example.toml](config.example.toml)。
+
+在远端 Bash 或 zsh 中运行 `printf '\uE0B0 \uE0B2 \uE0B4 \uE0B6\n'`，应依次看到向右和向左的实心三角、向右和向左的半圆。状态栏使用哪组符号由远端主题决定。
+
 **性能和构建**
 
 开发时可从[功能实现索引](docs/README.md)查找各模块的代码入口、数据流和回归测试。[构建与验证](docs/development.md)列出了分组件测试命令和首版发布文件校验值。

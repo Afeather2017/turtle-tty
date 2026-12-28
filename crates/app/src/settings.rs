@@ -11,8 +11,10 @@ use crate::paths::AppPaths;
 /// Fonts tried, in order, when `general.font_family` is unset.
 pub const FONT_SEARCH_ORDER: &[&str] = &["Cascadia Mono", "Consolas", "Courier New"];
 
-/// Default fallback families (symbol coverage first, then CJK, then emoji).
+/// Segoe UI Symbol maps Powerline's private-use codes to unrelated glyphs.
+/// Try the optional separator font first. Missing families are skipped by GDI probing.
 pub const DEFAULT_FALLBACK_FONTS: &[&str] = &[
+    "PowerlineExtraSymbols",
     "Segoe UI Symbol",
     "Microsoft YaHei UI",
     "Microsoft YaHei",
@@ -176,6 +178,7 @@ mod tests {
         assert_eq!(
             opts.fallback_fonts,
             vec![
+                "PowerlineExtraSymbols".to_string(),
                 "Segoe UI Symbol".to_string(),
                 "Microsoft YaHei UI".to_string(),
                 "Microsoft YaHei".to_string(),
