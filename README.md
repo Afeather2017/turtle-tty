@@ -72,17 +72,30 @@ nu 本身不依赖 `TERM`。为了让 ssh、vim、less 等子程序识别终端�
 
 `img` 向标准输出写一条 OSC 1337 序列。PowerShell 中使用上面的管道可等待 GUI 子系统程序退出并显示错误。脚本转发原始字节时请单独保留标准错误。`--width` 以单元格为单位，可设 1 到 1024。不指定时按原始像素宽度折算为整列，最多使用光标右侧的可用宽度。图片按比例占用若干行，之后缩窄窗口只裁剪。光标停在最后一行的图后，在右边界时下个可打印字符换行。
 
-远端只需向终端写 `OSC 1337;File=inline=1;width=64:BASE64`，以 BEL 或 ST 结束。下面的 Bash 函数用 ImageMagick 和 GNU base64 生成缩略图，在远端执行 `imgthumb $HOME/wallpaper.jpg` 即可。
+**通过 SSH 预览 Linux 上的图片**
 
-```bash
-imgthumb() {
-    printf '\033]1337;File=inline=1:'
-    magick "$1" -thumbnail 640x400 jpeg:- | base64 -w0
-    printf '\007\n'
-}
+在 Turtle TTY 中按上文开启 `images = true`。从仓库根目录把 [img.bash](scripts/img.bash) 复制到 Linux 主机，将 `user@host` 换成自己的 SSH 登录地址。
+
+```powershell
+scp ./scripts/img.bash user@host:~/img.bash
+ssh user@host
 ```
 
-仅支持静态 PNG 和 JPEG。单文件最多 8 MiB，Base64 载荷最多 12 MiB，单边最多 4096 像素，总计最多 800 万像素，解码像素缓冲区最多 32 MiB。`img` 拒绝超限文件并返回非零状态。接收端忽略超限数据，异步解码失败可能留下空行。每个窗口最多保留 256 张、合计 128 MiB 的图片像素预算，达到上限时先移除最早的图片。集中发送过快时，解码队列满会丢弃新图。
+在远端 Bash 或 zsh 中运行下面的命令。要在每次打开终端时都能使用 `img`，可把第一行加入远端的 `~/.bashrc` 或 `~/.zshrc`。zsh 会调用 Bash 运行脚本。只预览一次时也可以直接执行 `bash ~/img.bash ~/wallpaper.jpg`。
+
+```bash
+source ~/img.bash
+img ~/wallpaper.jpg
+img "my photo.webp" --width 40
+```
+
+脚本默认显示 64 列，宽度可设为 1 到 1024 列，也可简写为 `img photo.jpg 40`。符合下列限制的 PNG 和 JPEG 用 Bash 和 GNU coreutils 即可原样发送。其他格式或超限文件依次尝试 FFmpeg（`ffmpeg`）、ImageMagick（`magick`）和装有 Pillow 的 Python 3（`python3`）。缺少工具或转换失败时会尝试下一项。只需其中一个工具能读取该文件。转换时取第一帧，按比例缩小到 1280 × 1280 像素以内，生成临时 PNG。
+
+在远端 tmux 的活动窗格中使用相同的命令。交互预览会等到按 **Enter** 或 **q** 后再返回提示符，避免分屏滚动时立刻擦掉图片。切换窗格或重绘后，如果图片消失，可按 **r** 重新显示。脚本会按窗格大小缩小显示宽度，直接把图片写到 tmux 选中的客户端。多个客户端同时连接时，tmux 通常选用最近活动的客户端。窗格尺寸或客户端改变后，请重新运行命令。tmux 回滚记录只保留文字。
+
+**图片协议与限制**
+
+终端接收 `OSC 1337;File=inline=1;width=64:BASE64`，以 BEL 或 ST 结束。仅支持静态 PNG 和 JPEG。单文件最多 8 MiB，Base64 载荷最多 12 MiB，单边最多 4096 像素，总计最多 800 万像素，解码像素缓冲区最多 32 MiB。`turtle-tty.exe img` 拒绝超限文件并返回非零状态。接收端忽略超限数据，异步解码失败可能留下空行。每个窗口最多保留 256 张、合计 128 MiB 的图片像素预算，达到上限时先移除最早的图片。集中发送过快时，解码队列满会丢弃新图。
 
 图片跟随所在行滚入历史，覆盖或擦除任一相交单元格会移除整张图片。ED2 清除与当前屏幕相交的图片，ED3 还清除历史。复制、搜索和文本捕获只处理文字。备用屏有自己的图片位置。
 
