@@ -90,6 +90,40 @@ impl Fixture {
         }
     }
 
+    fn drop_files(&self, pt: POINT, paths: &[&str]) {
+        use windows::Win32::System::Memory::{
+            GlobalAlloc, GlobalLock, GlobalUnlock, GMEM_MOVEABLE,
+        };
+        use windows::Win32::UI::Shell::DROPFILES;
+
+        let header = DROPFILES {
+            pFiles: size_of::<DROPFILES>() as u32,
+            pt,
+            fWide: true.into(),
+            ..Default::default()
+        };
+        let names: Vec<u16> = paths
+            .iter()
+            .flat_map(|path| path.encode_utf16().chain([0]))
+            .chain([0])
+            .collect();
+        // SAFETY: the allocation holds the header and double-NUL-terminated
+        // UTF-16 list. WM_DROPFILES transfers ownership to the window.
+        unsafe {
+            let size = size_of::<DROPFILES>() + names.len() * size_of::<u16>();
+            let mem = GlobalAlloc(GMEM_MOVEABLE, size).unwrap();
+            let ptr = GlobalLock(mem).cast::<DROPFILES>();
+            assert!(!ptr.is_null());
+            ptr.write(header);
+            ptr.add(1)
+                .cast::<u16>()
+                .copy_from_nonoverlapping(names.as_ptr(), names.len());
+            let _ = GlobalUnlock(mem);
+            let handle = WPARAM(mem.0 as usize);
+            win::SendMessageW(self.hwnd, win::WM_DROPFILES, Some(handle), None);
+        }
+    }
+
     fn wheel(&self, mut pt: POINT, delta: i16, keys: u32) {
         // SAFETY: WM_MOUSEWHEEL uniquely carries screen coordinates.
         assert!(unsafe { ClientToScreen(self.hwnd, &mut pt) }.as_bool());
@@ -113,6 +147,35 @@ impl Drop for Fixture {
 
 const TMUX: &[u8] =
     b"\x1b[?1049h\x1b[?1006l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006h\x1b[?1000h\x1b[?1002h";
+
+#[test]
+fn dropped_paths_are_one_paste_without_enter() {
+    let f = Fixture::new(b"");
+    // SAFETY: the fixture owns the window.
+    let style = unsafe { GetWindowLongPtrW(f.hwnd, win::GWL_EXSTYLE) } as u32;
+    assert_ne!(style & win::WS_EX_ACCEPTFILES.0, 0);
+    let pt = f.cell(1, 1);
+    let long = format!(r"C:\{}笔记📁.txt", r"资料\".repeat(100));
+    f.drop_files(pt, &[&long]);
+    assert_eq!(f.bytes(), long.as_bytes());
+
+    f.feed(b"\x1b[?2004h");
+    f.drop_files(pt, &[r"C:\新 建\图.png", r"D:\src", r"D:\a&b"]);
+    assert_eq!(
+        f.bytes(),
+        "\x1b[200~\"C:\\新 建\\图.png\" D:\\src \"D:\\a&b\"\x1b[201~".as_bytes()
+    );
+}
+
+#[test]
+fn drops_on_search_bar_and_control_characters_do_not_reach_the_shell() {
+    let f = Fixture::new(b"\x1b[?2004h");
+    f.window.app.borrow_mut().open_search();
+    let y = f.window.app.borrow().terminal_area().bottom + 5;
+    f.drop_files(POINT { x: 10, y }, &[r"C:\test.txt"]);
+    f.drop_files(f.cell(1, 1), &["C:\\a\r\nb", "D:\\a\x1b"]);
+    assert!(f.bytes().is_empty());
+}
 
 #[test]
 fn tmux_pane_status_and_scrollback() {

@@ -19,7 +19,7 @@ use turtle_tty_vt::{Event, Mods, MouseEvent, MouseKind, MouseMode, Pos, Selectio
 use windows::core::PCWSTR;
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, ClientToScreen, CreateSolidBrush, EndPaint, FillRect, InvalidateRect,
+    BeginPaint, ClientToScreen, CreateSolidBrush, EndPaint, FillRect, InvalidateRect, PtInRect,
     ScreenToClient, HBRUSH, HDC, HGDIOBJ,
 };
 use windows::Win32::System::Diagnostics::Debug::MessageBeep as beep;
@@ -28,6 +28,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
     GetCapture, GetDoubleClickTime, GetKeyState, GetKeyboardState, ReleaseCapture, SetCapture,
     SetFocus, ToUnicode, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
+use windows::Win32::UI::Shell::{DragFinish, DragQueryFileW, DragQueryPoint, HDROP};
 use windows::Win32::UI::WindowsAndMessaging as win;
 use windows::Win32::UI::WindowsAndMessaging::{
     AppendMenuW, CreatePopupMenu, CreateWindowExW, DefWindowProcW, DestroyMenu, DestroyWindow,
@@ -106,6 +107,27 @@ fn loword(lparam: LPARAM) -> i32 {
 
 fn hiword(lparam: LPARAM) -> i32 {
     ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32
+}
+
+fn dropped_path(hdrop: HDROP, index: u32) -> Option<String> {
+    // SAFETY: hdrop is live until DragFinish. The length excludes the trailing NUL.
+    let path = unsafe {
+        let len = DragQueryFileW(hdrop, index, None) as usize;
+        let mut buf = vec![0; len + 1];
+        if len == 0 || DragQueryFileW(hdrop, index, Some(&mut buf)) as usize != len {
+            return None;
+        }
+        String::from_utf16(&buf[..len]).ok()?
+    };
+    // A drop must never send Enter or terminal control sequences.
+    if path.contains(char::is_control) || path.contains('"') {
+        return None;
+    }
+    if path.contains(char::is_whitespace) || path.contains(['&', ';', '(', ')', '^', '\'']) {
+        Some(format!("\"{path}\""))
+    } else {
+        Some(path)
+    }
 }
 
 const MK_SHIFT: u32 = 0x0004;
@@ -346,7 +368,7 @@ impl App {
         // SAFETY: the Window outlives the message loop, including WM_NCDESTROY.
         let created = unsafe {
             CreateWindowExW(
-                win::WINDOW_EX_STYLE(0),
+                win::WS_EX_ACCEPTFILES,
                 PCWSTR::from_raw(class_name.as_ptr()),
                 PCWSTR::from_raw(wide_title.as_ptr()),
                 WS_OVERLAPPEDWINDOW | win::WS_CLIPCHILDREN,
@@ -1106,19 +1128,39 @@ impl App {
     }
 
     fn paste(&mut self) {
-        let Some(text) = clipboard::get_text(self.hwnd) else {
-            return;
-        };
-        if let Some(pane) = self.pane.as_mut() {
-            if self.config.general.scroll_on_keystroke && pane.terminal.screen().is_scrolled_back()
-            {
-                pane.terminal.screen_mut().scroll_to_bottom();
-            }
-            let mut bytes = Vec::new();
-            pane.terminal.encode_paste(&text, &mut bytes);
-            let _ = pane.write_input(&bytes);
+        if let Some(text) = clipboard::get_text(self.hwnd) {
+            self.paste_text(&text);
         }
-        self.request_paint();
+    }
+
+    fn paste_text(&mut self, text: &str) {
+        if let Some(pane) = &self.pane {
+            let mut bytes = Vec::new();
+            pane.terminal.encode_paste(text, &mut bytes);
+            self.send_bytes(&bytes);
+        }
+    }
+
+    fn on_drop_files(&mut self, hdrop: HDROP) {
+        let mut point = POINT::default();
+        // SAFETY: WM_DROPFILES transfers this handle to us. Release it even
+        // when the drop missed the terminal or contained no usable paths.
+        let paths = unsafe {
+            let mut paths = Vec::new();
+            if DragQueryPoint(hdrop, &mut point).as_bool()
+                && PtInRect(&self.terminal_area(), point).as_bool()
+            {
+                let count = DragQueryFileW(hdrop, u32::MAX, None);
+                paths.extend((0..count).filter_map(|i| dropped_path(hdrop, i)));
+            }
+            DragFinish(hdrop);
+            paths
+        };
+        if !paths.is_empty() {
+            // SAFETY: direct subsequent keystrokes to the same terminal.
+            let _ = unsafe { SetFocus(Some(self.hwnd)) };
+            self.paste_text(&paths.join(" "));
+        }
     }
 
     // ---- scroll ----------------------------------------------------------
@@ -2153,6 +2195,10 @@ impl App {
                 Some(LRESULT(0))
             }
             WM_SYSCHAR => Some(LRESULT(0)), // no menu mnemonics
+            win::WM_DROPFILES => {
+                self.on_drop_files(HDROP(wparam.0 as *mut _));
+                Some(LRESULT(0))
+            }
             WM_MOUSEMOVE => {
                 self.on_mouse_move(loword(lparam), hiword(lparam), wparam.0 as u32);
                 Some(LRESULT(0))
