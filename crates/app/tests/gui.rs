@@ -280,6 +280,37 @@ fn send_immediately_after_open_and_cancel_startup() {
 }
 
 #[test]
+fn shell_exit_keeps_output_available_by_default() {
+    let gui = Gui::start();
+    let id = gui.sessions().remove(0).id;
+    gui.wait(&id, "Microsoft");
+    gui.send(&id, "echo final-output & exit 7");
+    let deadline = std::time::Instant::now() + Duration::from_secs(6);
+    while gui.sessions()[0].exit.is_none() {
+        assert!(std::time::Instant::now() < deadline, "shell did not exit");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    gui.wait(&id, r"(?m)^final-output\s*$");
+    gui.stop(false);
+}
+
+#[test]
+fn reloading_close_on_exit_applies_to_the_running_session() {
+    let gui = Gui::profile("second");
+    let id = gui.sessions().remove(0).id;
+    gui.wait(&id, "Microsoft");
+    turtle_tty_config::ConfigStore::set_general_value(
+        &gui.dir.join("config.toml"),
+        "close_on_exit",
+        "true",
+    )
+    .unwrap();
+    gui.request(Request::ReloadConfig);
+    gui.send(&id, "exit");
+    gui.stop(true);
+}
+
+#[test]
 fn closing_the_last_chatty_window_exits() {
     let gui = Gui::start();
     let id = gui.sessions().remove(0).id;

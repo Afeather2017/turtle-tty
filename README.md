@@ -12,6 +12,7 @@ Turtle TTY —— 一个不吹速度的 Windows 终端 / The terminal that never
 - 旧版配置不会自动迁移。要保留旧版的 `config.toml`，首次启动并退出后，在旧配置目录打开命令提示符，执行 `copy /-Y config.toml "%APPDATA%\turtle-tty\config.toml"`，确认后覆盖默认配置。
 - [config.example.toml](config.example.toml) 包含三种本地配置。程序不会自动加载示例。已有配置时只复制需要的段落，手动修改后从 **右键菜单 → 重新加载配置** 应用。启动程序、编码等参数在下次开窗时生效。
 - `kind = "local"` 可用 `shell = "cmd.exe /d"` 固定 shell。`kind = "command"` 用 `command = "wsl.exe ~"` 启动指定本地程序。
+- shell 或命令退出后默认保留窗口，按 Enter 关闭。要自动关窗，在 `[general]` 中设置 `close_on_exit = true`，再从右键菜单重新加载配置。程序启动失败时仍会保留窗口显示错误。
 - 可以用 `TURTLE_TTY_CONFIG_DIR` 指定配置目录，用 `TURTLE_TTY_STATE_DIR` 指定运行状态目录。默认状态目录是 `%LOCALAPPDATA%\turtle-tty`。只重定向配置目录时，状态也会跟到该目录。命令行通过状态目录发现当前用户的各个窗口。
 
 **使用 Nushell**

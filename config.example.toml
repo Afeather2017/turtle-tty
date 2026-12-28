@@ -15,6 +15,8 @@ right_click = "menu"
 # 终端通知和响铃都不会让任务栏闪烁。默认响铃出声，"none" 和旧配置的 "visual" 均静音。
 # bell = "sound"
 confirm_close = "never"
+# shell 或命令退出后默认保留窗口，设为 true 可自动关闭。
+close_on_exit = false
 scroll_on_keystroke = true
 scroll_on_output = false
 allow_clipboard_read = false

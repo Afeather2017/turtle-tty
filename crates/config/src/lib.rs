@@ -162,6 +162,8 @@ pub struct General {
     pub images: bool,
     pub right_click: RightClick,
     pub confirm_close: ConfirmClose,
+    /// Close the window when a successfully started session ends. Default false.
+    pub close_on_exit: bool,
     /// Blink the cursor (when the application asks for a blinking cursor). Default true.
     pub cursor_blink: bool,
     /// Force a cursor shape; `None` follows the application (DECSCUSR).
@@ -206,6 +208,7 @@ impl Default for General {
             images: false,
             right_click: RightClick::Menu,
             confirm_close: ConfirmClose::Never,
+            close_on_exit: false,
             cursor_blink: true,
             cursor: None,
             bell: BellMode::Sound,
@@ -430,7 +433,8 @@ pub(crate) const KNOWN_TOP: &[&str] = &["general", "keys", "profiles"];
 pub(crate) const KNOWN_GENERAL: &[&str] = &[
     "default_profile", "theme", "font_family", "bold_font", "italic_font", "bold_italic_font",
     "font_size", "font_quality", "fallback_fonts", "line_spacing", "pad_x", "pad_y",
-    "scrollback_lines", "copy_on_select", "allow_clipboard_read", "images", "right_click", "confirm_close", "cursor_blink",
+    "scrollback_lines", "copy_on_select", "allow_clipboard_read", "images", "right_click", "confirm_close",
+    "close_on_exit", "cursor_blink",
     "cursor", "bell", "scroll_on_keystroke", "scroll_on_output", "mouse_wheel_lines",
     "alt_screen_scroll", "win32_input_mode", "default_shell", "window_cols", "window_rows",
 ];
@@ -614,6 +618,7 @@ mod tests {
         config.general.copy_on_select = false;
         config.general.right_click = RightClick::Menu;
         config.general.confirm_close = ConfirmClose::Always;
+        config.general.close_on_exit = true;
         config.general.cursor_blink = false;
         config.general.cursor = Some(CursorShapeSetting::Bar);
         config.general.bell = BellMode::Visual;

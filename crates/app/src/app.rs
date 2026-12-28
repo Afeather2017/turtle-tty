@@ -989,6 +989,12 @@ impl App {
                     let Some(pane) = self.pane.as_mut().filter(|p| p.id == id) else {
                         continue;
                     };
+                    // Only attached sessions send Exited. Keep startup errors
+                    // visible even when the user wants automatic close.
+                    if self.config.general.close_on_exit {
+                        self.request_quit();
+                        return;
+                    }
                     let status = pane
                         .control
                         .as_ref()
