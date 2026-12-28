@@ -158,7 +158,7 @@ pub struct General {
     pub copy_on_select: bool,
     /// Permit terminal applications to retrieve clipboard text via OSC 52.
     pub allow_clipboard_read: bool,
-    /// Accept OSC 1337 inline PNG/JPEG on bundled ConPTY only.
+    /// Accept OSC 1337 inline PNG/JPEG on bundled ConPTY only. Default true.
     pub images: bool,
     pub right_click: RightClick,
     pub confirm_close: ConfirmClose,
@@ -205,7 +205,7 @@ impl Default for General {
             scrollback_lines: 10_000,
             copy_on_select: true,
             allow_clipboard_read: false,
-            images: false,
+            images: true,
             right_click: RightClick::Menu,
             confirm_close: ConfirmClose::Never,
             close_on_exit: false,

@@ -19,7 +19,7 @@
 - ↑ 和 ↓ 可切换历史记录。Ctrl+C 可取消当前输入，但实测未能提前结束 nu 内置的 `sleep`。空行按 Ctrl+D 退出时横幅显示退出码 0，`exit 7` 显示 7。按 Enter 关窗。
 - 即使 `$env.config.bracketed_paste` 为 `true`，用中键粘贴两行命令时，第一行也会立即执行，第二行留在编辑区。LF 和 CRLF 都有这一现象。请逐行粘贴，或先在编辑器里检查脚本。
 - `capture ID --last-command` 使用 OSC 133 的输出标记。此版本默认发送标记。需要恢复时可在 nu 的 `config.nu` 中设置 `$env.config.shell_integration.osc133 = true`。捕获范围内没有输出标记时，返回与普通 `capture` 相同的内容。
-- OSC 1337 用于[内联图片](../../README.md)。在 `[general]` 中开启 `images = true` 后，可在仓库根目录用 `^target\release\turtle-tty.exe img photo.png --width 10` 预览图片。
+- 随包 ConPTY 默认支持通过 OSC 1337 显示[内联图片](../../README.md)。可在仓库根目录用 `^target\release\turtle-tty.exe img photo.png --width 10` 预览图片。
 
 ## 本地中文重绘
 

@@ -63,7 +63,7 @@ nu 本身不依赖 `TERM`。为了让 ssh、vim、less 等子程序识别终端�
 
 **静态图片预览**
 
-在配置文件的 `[general]` 段添加 `images = true` 并重新加载。默认关闭。仅当本次会话实际使用随包 ConPTY 时才会接收图片。系统 ConPTY 可能改写控制序列，回退时程序会忽略图片请求，并通过 `OutputDebugStringW` 记录原因。
+使用随包 ConPTY 的会话默认开启图片预览。要关闭预览，在配置文件的 `[general]` 段设置 `images = false` 并重新加载。系统 ConPTY 可能改写控制序列，回退时程序会忽略图片请求，并通过 `OutputDebugStringW` 记录原因。
 
 ```powershell
 .\turtle-tty.exe img .\photo.jpg --width 64 2>&1 | Out-Host
@@ -74,7 +74,7 @@ nu 本身不依赖 `TERM`。为了让 ssh、vim、less 等子程序识别终端�
 
 **通过 SSH 预览 Linux 上的图片**
 
-在 Turtle TTY 中按上文开启 `images = true`。从仓库根目录把 [img.bash](scripts/img.bash) 复制到 Linux 主机，将 `user@host` 换成自己的 SSH 登录地址。
+从仓库根目录把 [img.bash](scripts/img.bash) 复制到 Linux 主机，将 `user@host` 换成自己的 SSH 登录地址。
 
 ```powershell
 scp ./scripts/img.bash user@host:~/img.bash
