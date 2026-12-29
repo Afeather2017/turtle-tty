@@ -146,9 +146,9 @@ $session = $opened.result.session.id
 
 **通过 SSH 在 Windows 10 上打开 Neovim**
 
-如果首行出现 `+q4D73`，按一次 Ctrl+L 可让 Neovim 重绘。Windows 10 的 SSH 控制台有时会把 Neovim 探测剪贴板功能的查询当作文字输出，覆盖首行。即使连接的是 `localhost` 也会出现这个问题。
+通过 SSH 连接 Windows 10 时，即使连接的是 `localhost`，Neovim 也可能在首行显示 `+q4D73`，或在删除自动换行的行尾文字时出现多余空格、相邻行错位。按 Ctrl+L 可临时恢复显示。已打开的会话可先执行 `:set redrawdebug+=nodelta`，再按 Ctrl+L。
 
-在运行 Neovim 的 Windows 账户下，从仓库根目录用 PowerShell 安装[兼容脚本](contrib/nvim/turtle-tty-winssh.lua)，然后重新打开 Neovim。
+在运行 Neovim 的 Windows 账户下，从仓库根目录用 PowerShell 安装或更新[兼容脚本](contrib/nvim/turtle-tty-winssh.lua)，然后重新打开 Neovim。
 
 ```powershell
 $pluginDir = Join-Path $env:LOCALAPPDATA 'nvim\after\plugin'
@@ -156,7 +156,9 @@ New-Item -ItemType Directory -Path $pluginDir -Force | Out-Null
 Copy-Item -LiteralPath .\contrib\nvim\turtle-tty-winssh.lua -Destination $pluginDir
 ```
 
-脚本仅在 Windows 10 的 SSH 会话中为 Neovim 0.11 及以上版本关闭 OSC 52 自动探测，保留已有的 `g:termfeatures.osc52` 设置。使用自定义配置目录时，放在 `:echo stdpath('config')` 所示目录下的 `after\plugin` 中。删除该脚本即可卸载。
+脚本仅对 Windows 10 上通过 SSH 启动的 Neovim 0.11 及以上版本生效。它关闭 OSC 52 自动探测，保留已有的 `g:termfeatures.osc52` 设置。它还会在 `redrawdebug` 中加入 `nodelta`，让 Neovim 发送重绘行中未变化的单元格，避免旧版控制台从双宽字符的后半格开始重绘。这会增加部分编辑操作的 SSH 输出量。
+
+使用自定义配置目录时，放在 `:echo stdpath('config')` 所示目录下的 `after\plugin` 中。删除该脚本即可卸载。
 
 **SSH 和 tmux 的 Powerline 分隔符**
 
