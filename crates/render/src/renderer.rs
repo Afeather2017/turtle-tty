@@ -771,7 +771,8 @@ impl Renderer {
                 for (p, offset) in screen.image_strips(row) {
                     if let Some(data) = &p.data {
                         self.surface.image_strip(data, grid_x + i32::from(p.col)*self.cell_w, y,
-                            i32::from(p.cols)*self.cell_w, i32::from(offset)*self.cell_h,
+                            i32::from(p.cols)*self.cell_w, p.target_rows.map(|n| i32::from(n)*self.cell_h),
+                            i32::from(offset)*self.cell_h,
                             self.cell_h, grid_x + i32::from(cols)*self.cell_w);
                     }
                 }

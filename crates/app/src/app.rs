@@ -951,6 +951,7 @@ impl App {
                 SessionEvent::Image { pane: id, id: image, data } => {
                     if let Some(pane) = self.pane.as_mut().filter(|p| p.id == id) {
                         pane.terminal.screen_mut().complete_image(image, data);
+                        pane.resume_image_decode(&self.inbox);
                         self.request_paint();
                     }
                 }

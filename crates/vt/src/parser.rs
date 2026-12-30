@@ -17,15 +17,27 @@ impl Terminal {
 
     /// Feeds one decoded scalar value to the parser.
     pub(crate) fn process_char(&mut self, c: u32) {
-        if self.state == State::ImageEscape {
+        if matches!(self.state, State::ImageEscape | State::ApcEscape) {
             if c == u32::from(b'\\') {
-                self.finish_image();
+                if self.state == State::ApcEscape {
+                    self.finish_apc();
+                } else {
+                    self.finish_image();
+                }
                 return;
             }
             // ESC was not ST. Cancel the image and parse this as a new escape.
             self.image = None;
+            self.kitty_upload = None;
             self.clear_seq();
             self.state = State::Escape;
+        } else if self.state == State::Apc {
+            match c {
+                0x9c => { self.finish_apc(); return; }
+                0x1b => { self.state = State::ApcEscape; return; }
+                0x18 | 0x1a | 0x90 | 0x98 | 0x9b | 0x9d..=0x9f => self.kitty_upload = None,
+                _ => { self.apc_put(c); return; }
+            }
         } else if self.state == State::Image {
             match c {
                 0x07 | 0x9c => { self.finish_image(); return; }
@@ -49,6 +61,7 @@ impl Terminal {
             }
             0x18 | 0x1A => {
                 self.leave_string();
+                self.kitty_upload = None;
                 self.state = State::Ground;
                 return;
             }
@@ -69,7 +82,12 @@ impl Terminal {
                 self.state = State::Dcs;
                 return;
             }
-            0x98 | 0x9E | 0x9F => {
+            0x9F => {
+                self.leave_string();
+                self.apc_start();
+                return;
+            }
+            0x98 | 0x9E => {
                 self.leave_string();
                 self.state = State::SosPmApc;
                 return;
@@ -116,7 +134,8 @@ impl Terminal {
                     self.osc_start();
                 }
                 0x50 => self.state = State::Dcs,
-                0x58 | 0x5E | 0x5F => self.state = State::SosPmApc,
+                0x5F => self.apc_start(),
+                0x58 | 0x5E => self.state = State::SosPmApc,
                 0x30..=0x4F | 0x51..=0x57 | 0x59..=0x5A | 0x5C | 0x60..=0x7E => {
                     self.esc_dispatch(c as u8);
                     self.state = State::Ground;
@@ -189,7 +208,7 @@ impl Terminal {
                 _ if control => self.control(c as u8),
                 _ => {}
             },
-            State::Image | State::ImageEscape => unreachable!(),
+            State::Image | State::ImageEscape | State::Apc | State::ApcEscape => unreachable!(),
             State::OscString => match c {
                 // BEL ends an OSC string too (xterm).
                 0x07 => {
@@ -201,8 +220,7 @@ impl Terminal {
                 _ if !control => self.osc_put(c),
                 _ => {}
             },
-            // DCS, SOS, PM and APC carry nothing this terminal acts on: they
-            // are dropped up to ST, CAN, SUB or ESC.
+            // Drop unhandled control strings up to ST, CAN, SUB or ESC.
             State::Dcs | State::SosPmApc => {}
         }
     }
@@ -450,6 +468,9 @@ impl Terminal {
                 _ => {}
             }
             return;
+        }
+        if matches!(m, 47 | 1047 | 1049) && self.screen.is_alternate() != on {
+            self.kitty_upload = None;
         }
         match m {
             1 => self.modes.application_cursor_keys = on,

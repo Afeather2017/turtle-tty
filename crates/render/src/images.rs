@@ -11,14 +11,16 @@ impl Surface {
         x: i32,
         y: i32,
         width: i32,
+        target_height: Option<i32>,
         offset: i32,
         row_h: i32,
         right: i32,
     ) {
         let sw = image.width() as i32;
         let sh = image.height() as i32;
-        let height =
-            ((i64::from(width) * i64::from(sh) + i64::from(sw) - 1) / i64::from(sw)) as i32;
+        let height = target_height.unwrap_or_else(|| {
+            ((i64::from(width) * i64::from(sh) + i64::from(sw) - 1) / i64::from(sw)) as i32
+        });
         let right = right.min(x + width).min(self.width());
         let bottom = (y + row_h.min(height - offset)).min(self.height());
         if x < 0 || y < 0 || x >= right || y >= bottom {

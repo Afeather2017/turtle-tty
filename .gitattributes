@@ -1,1 +1,2 @@
 *.bash text eol=lf
+scripts/codex-ssh.py text eol=lf

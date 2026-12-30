@@ -20,7 +20,7 @@ close_on_exit = false
 scroll_on_keystroke = true
 scroll_on_output = false
 allow_clipboard_read = false
-# 仅随包 ConPTY 支持 OSC 1337 静态 PNG/JPEG 预览。
+# 随包 ConPTY 支持 OSC 1337 静态 PNG/JPEG 和 Kitty 直接传输的 PNG。
 images = true
 
 # 每项覆盖该操作的全部默认键。多个组合用英文逗号分隔。

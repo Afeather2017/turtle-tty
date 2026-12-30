@@ -33,6 +33,7 @@ pub struct Pane {
     /// Buffer keystrokes until the child is ready.
     pending_input: Vec<u8>,
     decoder: Option<std::sync::mpsc::SyncSender<(u64, Vec<u8>)>>,
+    pending_image: Option<(u64, Vec<u8>)>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -52,18 +53,25 @@ impl Pane {
             // SAFETY: static nul-terminated string.
             unsafe {
                 windows::Win32::System::Diagnostics::Debug::OutputDebugStringW(
-                    windows::core::w!("turtle-tty: images disabled, system ConPTY may rewrite OSC 1337\n")
+                    windows::core::w!("turtle-tty: images disabled, system ConPTY may rewrite graphics sequences\n")
                 );
             }
         }
         self.terminal.set_images_enabled(requested && bundled);
+        if !requested || !bundled {
+            self.pending_image = None;
+        }
     }
 
     /// One lazy worker per pane. Never wait for codec work on the window thread.
     pub fn decode_image(&mut self, id: u64, bytes: Vec<u8>, inbox: &Arc<Inbox>) {
+        use std::sync::mpsc::TrySendError;
+        if !self.terminal.screen().needs_image(id) {
+            return;
+        }
         let pane = self.id;
         let sender = self.decoder.get_or_insert_with(|| {
-            let (tx,rx) = std::sync::mpsc::sync_channel::<(u64,Vec<u8>)>(2);
+            let (tx,rx) = std::sync::mpsc::sync_channel::<(u64,Vec<u8>)>(1);
             let inbox = Arc::clone(inbox);
             let _ = std::thread::Builder::new().name("turtle-tty-image".into()).spawn(move || {
                 for (id, bytes) in rx {
@@ -73,8 +81,22 @@ impl Pane {
             });
             tx
         });
-        if sender.try_send((id,bytes)).is_err() {
-            self.terminal.screen_mut().complete_image(id,None);
+        // Reserve the second queue slot for the newest frame. During a
+        // sidebar animation the last upload is the one that must survive.
+        match sender.try_send((id, bytes)) {
+            Ok(()) => {}
+            Err(TrySendError::Full(job)) => {
+                if let Some((old, _)) = self.pending_image.replace(job) {
+                    self.terminal.screen_mut().complete_image(old, None);
+                }
+            }
+            Err(TrySendError::Disconnected(_)) => self.terminal.screen_mut().complete_image(id, None),
+        }
+    }
+
+    pub fn resume_image_decode(&mut self, inbox: &Arc<Inbox>) {
+        if let Some((id, bytes)) = self.pending_image.take() {
+            self.decode_image(id, bytes, inbox);
         }
     }
 
@@ -216,6 +238,7 @@ pub fn new_pane(
         },
         pending_input: Vec::new(),
         decoder: None,
+        pending_image: None,
         banner_hidden: false,
     }
 }
@@ -294,4 +317,47 @@ pub fn open_session(
                 })
                 .map_err(|e| format!("cannot start terminal worker: {e}"))?;
             Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use turtle_tty_vt::Event;
+
+    #[test]
+    fn busy_decoder_keeps_final_sidebar_frame() {
+        let mut pane = new_pane(
+            1, "test", &Profile::default(), &General::default(), 80, 24,
+            &turtle_tty_theme::Theme::default(), SendHwnd(0),
+        );
+        pane.terminal.set_images_enabled(true);
+        let inbox = Arc::new(Inbox::new());
+        // Hold the worker so a burst deterministically fills the queue.
+        let (tx, rx) = std::sync::mpsc::sync_channel(1);
+        pane.decoder = Some(tx);
+        let mut last = 0;
+        for width in 1..=16 {
+            let cmd = format!(concat!(
+                "\x1b_Ga=d,d=I,i=49408,q=2;\x1b\\",
+                "\x1b_Ga=T,t=d,f=100,i=49408,q=2,c={},r=3,C=1;",
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC\x1b\\"
+            ), width);
+            pane.terminal.feed(cmd.as_bytes(), &mut vec![]);
+            let Event::Image { id, bytes } = pane.terminal.drain_events().pop().unwrap() else {
+                panic!()
+            };
+            pane.decode_image(id, bytes, &inbox);
+            last = id;
+        }
+        let (first, _) = rx.try_recv().unwrap();
+        assert_ne!(first, last);
+        pane.terminal.screen_mut().complete_image(first, None);
+        pane.resume_image_decode(&inbox);
+        let (id, bytes) = rx.try_recv().unwrap();
+        assert_eq!(id, last);
+        pane.terminal.screen_mut().complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
+        let (p, _) = pane.terminal.screen().image_strips(2).next().unwrap();
+        assert_eq!(p.cols, 16);
+        assert!(p.data.is_some());
+    }
 }

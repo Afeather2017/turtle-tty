@@ -1215,3 +1215,32 @@ fn async_image_invalidates_a_blank_row_and_erase_restores_it() {
     assert!(r.render(t.screen_mut(), &view()).unwrap().is_some());
     assert_eq!(px(r.backbuffer(),0,0),0x101020);
 }
+
+#[test]
+fn kitty_preview_scales_to_the_requested_rectangle_and_leaves_no_ghosts() {
+    let mut r = make_renderer(&[], 11.0, (0, 0));
+    let (cw, ch) = r.cell_size();
+    r.resize_pixels(cw * 10, ch * 5);
+    let mut t = turtle_tty_vt::Terminal::new(10, 5, 0);
+    t.set_cell_pixel_size(cw as u16, ch as u16);
+    t.set_images_enabled(true);
+    t.feed(concat!(
+        "\x1b[2;2H\x1b_Ga=T,t=d,f=100,c=2,r=3,i=7,q=2,C=1;",
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC\x1b\\"
+    ).as_bytes(), &mut vec![]);
+    let turtle_tty_vt::Event::Image { id, bytes } = t.drain_events().pop().unwrap() else {
+        panic!()
+    };
+    t.screen_mut().complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
+    r.render(t.screen_mut(), &view()).unwrap();
+    assert_eq!(px(r.backbuffer(), 3 * cw - 1, 4 * ch - 1), 0xff0000);
+    assert_eq!(px(r.backbuffer(), 3 * cw, 4 * ch - 1), 0x101020);
+    assert_eq!(px(r.backbuffer(), cw, 4 * ch), 0x101020);
+    t.feed(b"\x1b[2;6H\x1b_Ga=d,d=i,i=7,q=2;\x1b\\\x1b_Ga=p,i=7,c=2,r=3,C=1,q=2;\x1b\\", &mut vec![]);
+    r.render(t.screen_mut(), &view()).unwrap();
+    assert_eq!(px(r.backbuffer(), cw, ch), 0x101020);
+    assert_eq!(px(r.backbuffer(), 5 * cw, ch), 0xff0000);
+    t.feed(b"\x1b_Ga=d,d=I,i=7,q=2;\x1b\\", &mut vec![]);
+    r.render(t.screen_mut(), &view()).unwrap();
+    assert_eq!(px(r.backbuffer(), 5 * cw, ch), 0x101020);
+}

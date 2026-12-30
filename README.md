@@ -93,13 +93,46 @@ img "my photo.webp" --width 40
 
 在远端 tmux 的活动窗格中使用相同的命令。交互预览会等到按 **Enter** 或 **q** 后再返回提示符，避免分屏滚动时立刻擦掉图片。切换窗格或重绘后，如果图片消失，可按 **r** 重新显示。脚本会按窗格大小缩小显示宽度，直接把图片写到 tmux 选中的客户端。多个客户端同时连接时，tmux 通常选用最近活动的客户端。窗格尺寸或客户端改变后，请重新运行命令。tmux 回滚记录只保留文字。
 
+### 通过 SSH 在 Codex 中打开图片
+
+Codex CLI 0.180.0 通过 SSH 打开侧栏图片时会根据终端名称选择协议。普通的 `TERM=xterm-256color` 会显示 “Image preview unavailable in this terminal”。在启用图片的新版 Turtle TTY 中，直接 SSH 到 Linux 主机，在启动 Codex 前运行下列命令即可试用。它只为这次运行启用 Kitty 图片传输。
+
+```bash
+TERM_PROGRAM=turtle-tty+kitty codex resume
+```
+
+Windows OpenSSH 可能把窗口像素大小固定为 640 × 480，导致预览模糊或变形。需要自动识别终端并校正尺寸时，可在本机仓库根目录执行以下命令，上传 [启动脚本](scripts/codex-ssh.py)。远端需要 Python 3.7 或更新版本。
+
+```powershell
+ssh user@host 'mkdir -p ~/.config/turtle-tty'
+scp ./scripts/codex-ssh.py user@host:~/.config/turtle-tty/
+```
+
+在远端 `~/.zshrc` 或 `~/.bashrc` 末尾加入以下内容，重新登录后照常使用 `codex` 或 `codex resume`，点击对话中的图片链接即可在侧栏预览。已有同名别名或函数时，可直接执行 `python3 -I ~/.config/turtle-tty/codex-ssh.py resume`。
+
+```bash
+# Turtle TTY image previews for Codex over SSH
+if [[ -n ${SSH_TTY-} && -r "$HOME/.config/turtle-tty/codex-ssh.py" ]] &&
+   command -v python3 >/dev/null && ! alias codex >/dev/null 2>&1 && ! typeset -f codex >/dev/null 2>&1
+then
+    function codex {
+        case "${1-}" in
+            ""|resume|fork) python3 -I "$HOME/.config/turtle-tty/codex-ssh.py" "$@" ;;
+            *) command codex "$@" ;;
+        esac
+    }
+fi
+```
+
+脚本只在直连 SSH 的交互终端中探测 Turtle TTY 版本和 PNG 支持。收到确认后为 Codex 设置 `TERM_PROGRAM=turtle-tty+kitty`，保留现有的 `TERM`。旧版、关闭图片、tmux 和已有 `TERM_PROGRAM` 的会话沿用 Codex 自身检测。可用 `command codex resume` 跳过脚本。Windows 本地的 `view_image` 工具记录可能只显示路径，可通过上面的 `img` 命令查看。
+
 **图片协议与限制**
 
-终端接收 `OSC 1337;File=inline=1;width=64:BASE64`，以 BEL 或 ST 结束。仅支持静态 PNG 和 JPEG。单文件最多 8 MiB，Base64 载荷最多 12 MiB，单边最多 4096 像素，总计最多 800 万像素，解码像素缓冲区最多 32 MiB。`turtle-tty.exe img` 拒绝超限文件并返回非零状态。接收端忽略超限数据，异步解码失败可能留下空行。每个窗口最多保留 256 张、合计 128 MiB 的图片像素预算，达到上限时先移除最早的图片。集中发送过快时，解码队列满会丢弃新图。
+终端接收 `OSC 1337;File=inline=1;width=64:BASE64`，以 BEL 或 ST 结束，支持静态 PNG 和 JPEG。还支持 Codex 使用的 Kitty 图形协议子集，包括直接传输 PNG（`t=d,f=100`，每块最多 4096 个 Base64 字符）、按编号显示、移动和删除。每个编号保留一个位置。文件路径、共享内存、动画和虚拟占位符不受支持。
+
+单文件最多 8 MiB，Base64 载荷最多 12 MiB，单边最多 4096 像素，总计最多 800 万像素，解码像素缓冲区最多 32 MiB。`turtle-tty.exe img` 拒绝超限文件并返回非零状态。接收端忽略超限数据，异步解码失败可能留下空行。每个窗口最多保留 256 张、合计 128 MiB 的图片像素预算，达到上限时先移除最早的图片。集中发送过快时，解码队列优先保留最新的预览。
 
 图片跟随所在行滚入历史，覆盖或擦除任一相交单元格会移除整张图片。ED2 清除与当前屏幕相交的图片，ED3 还清除历史。复制、搜索和文本捕获只处理文字。备用屏有自己的图片位置。
-
-在 Windows 上实测 Codex CLI 0.180.0，`view_image` 的工具记录只显示文件名或路径。将 `TERM_PROGRAM` 设为 `iTerm.app` 也未让这条记录出图。可在 Turtle TTY 的 PowerShell 中直接对该路径执行上面的 `img` 命令。程序不会代替用户设置 `TERM_PROGRAM`。
 
 **在 Vim 中使用鼠标**
 

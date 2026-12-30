@@ -112,6 +112,8 @@ pub struct Screen {
     pub(crate) history_cap: usize,
     pub(crate) next_id: u64,
     pub(crate) images: std::collections::BTreeMap<u64,crate::ImagePlacement>,
+    /// Named Kitty uploads can outlive their placements.
+    pub(crate) kitty_images: std::collections::BTreeMap<u64, crate::images::StoredImage>,
     /// The cursor of the active buffer.
     pub(crate) cursor: Cursor,
     /// The cursor of the inactive buffer.
@@ -142,6 +144,7 @@ impl Screen {
             history_cap: history_lines,
             next_id: rows as u64,
             images: Default::default(),
+            kitty_images: Default::default(),
             cursor: Cursor::default(),
             inactive_cursor: Cursor::default(),
             selection: None,
@@ -523,6 +526,7 @@ impl Screen {
     /// Erases every row of both buffers and the scrollback, keeping line ids.
     pub(crate) fn clear_everything(&mut self) {
         self.images.clear();
+        self.kitty_images.clear();
         for slot in self.lines.iter_mut().chain(self.inactive.iter_mut()) {
             slot.strips.clear();
             slot.line.set_flags(LineFlags::EMPTY);

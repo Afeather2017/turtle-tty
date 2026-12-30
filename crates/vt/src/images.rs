@@ -1,8 +1,11 @@
-//! OSC 1337 File. Reserve cells synchronously so later bytes in the same
+//! OSC 1337 File and Kitty graphics. Reserve cells synchronously so later bytes in the same
 //! read can already scroll or erase the image. Only the owner decodes pixels.
 use crate::{base64, screen::Slot, terminal::State, Event, ImageData, Screen, Terminal, MAX_COLS};
-use turtle_tty_image::{dimensions, MAX_FILE};
 use std::{collections::BTreeMap, ops::Range, sync::Arc};
+use turtle_tty_image::{dimensions, MAX_FILE};
+
+mod kitty;
+pub(crate) use kitty::Upload;
 
 const MAX_PAYLOAD: usize = 12 * 1024 * 1024;
 const MAX_RESIDENT: usize = 128 * 1024 * 1024;
@@ -94,8 +97,27 @@ pub struct ImagePlacement {
     pub col: u16,
     pub cols: u16,
     pub rows: u16,
+    /// With explicit Kitty rows, scale to the full cell rectangle, even if clipped.
+    pub target_rows: Option<u16>,
     pub data: Option<Arc<ImageData>>,
+    /// Stable internal upload id. A move creates a fresh placement id.
+    source: Option<u64>,
     size: usize,
+}
+
+#[derive(Clone, Debug)]
+pub(crate) struct StoredImage {
+    number: u32,
+    alternate: bool,
+    dimensions: (u32, u32),
+    data: Option<Arc<ImageData>>,
+}
+
+#[derive(Default, Debug)]
+struct Layout {
+    cols: Option<u16>,
+    rows: Option<u16>,
+    keep_cursor: bool,
 }
 
 impl Slot {
@@ -107,6 +129,14 @@ impl Slot {
 }
 
 impl Screen {
+    /// An erase, deletion or newer upload can supersede a queued decode.
+    pub fn needs_image(&self, id: u64) -> bool {
+        self.images
+            .get(&id)
+            .is_some_and(|p| p.source.is_none() && p.data.is_none())
+            || self.kitty_images.get(&id).is_some_and(|p| p.data.is_none())
+    }
+
     pub fn image_strips(&self, row: u16) -> impl Iterator<Item = (&ImagePlacement, u16)> {
         self.visible_slot(row)
             .into_iter()
@@ -116,13 +146,65 @@ impl Screen {
 
     /// A late decoder cannot recreate an erased placement.
     pub fn complete_image(&mut self, id: u64, result: Option<ImageData>) {
-        if let Some(data) = result {
-            if let Some(p) = self.images.get_mut(&id) {
-                p.data = Some(Arc::new(data));
+        let data = result.map(Arc::new);
+        if let Some(stored) = self.kitty_images.get_mut(&id) {
+            stored.data = data.clone();
+            for p in self.images.values_mut().filter(|p| p.source == Some(id)) {
+                p.data = data.clone();
             }
-        } else {
+            if data.is_none() {
+                self.remove_upload(id);
+            }
+        } else if data.is_none() {
             self.images.remove(&id);
+        } else if let Some(p) = self.images.get_mut(&id) {
+            p.data = data;
         }
+    }
+
+    fn remove_upload(&mut self, id: u64) {
+        self.kitty_images.remove(&id);
+        self.images.retain(|_, p| p.source != Some(id));
+    }
+
+    // Count a named upload once, even while it has no placement. A named
+    // placement always has a newer id than the corresponding upload.
+    fn reserve_image(&mut self, size: usize) {
+        let mut total = self.images.values().map(|p| p.size).sum::<usize>();
+        let mut count = self.images.values().filter(|p| p.source.is_none()).count();
+        for stored in self.kitty_images.values() {
+            let (w, h) = stored.dimensions;
+            total += (w * h * 4) as usize;
+            count += 1;
+        }
+        while count >= MAX_PLACEMENTS || total + size > MAX_RESIDENT {
+            let first = self.images.keys().next().copied().unwrap_or(u64::MAX);
+            if let Some((&id, stored)) = self
+                .kitty_images
+                .first_key_value()
+                .filter(|(&id, _)| id < first)
+            {
+                let (w, h) = stored.dimensions;
+                total -= (w * h * 4) as usize;
+                self.remove_upload(id);
+            } else if let Some((_, old)) = self.images.pop_first() {
+                total -= old.size;
+            } else {
+                break;
+            }
+            count -= 1;
+        }
+    }
+
+    fn upload_id(&self, number: u32) -> Option<u64> {
+        self.kitty_images.iter().find_map(|(&id, stored)| {
+            (stored.number == number && stored.alternate == self.alternate).then_some(id)
+        })
+    }
+
+    fn attach_strip(&mut self, id: u64, row: u16, offset: u16, range: Range<u16>) {
+        self.touch_images(row, range);
+        self.lines[row as usize].strips.push((id, offset));
     }
 
     #[inline]
@@ -156,7 +238,9 @@ impl Terminal {
         self.images_enabled = enabled;
         if !enabled {
             self.image = None;
+            self.kitty_upload = None;
             self.screen.images.clear();
+            self.screen.kitty_images.clear();
         }
     }
 
@@ -178,38 +262,67 @@ impl Terminal {
         let Ok((w, h)) = dimensions(&image.bytes) else {
             return;
         };
+        let layout = Layout {
+            cols: image.width,
+            ..Layout::default()
+        };
+        if let Some(id) = self.place_image((w, h), &layout, None) {
+            self.push_event(Event::Image {
+                id,
+                bytes: image.bytes,
+            });
+        }
+    }
+
+    fn place_image(
+        &mut self,
+        (w, h): (u32, u32),
+        layout: &Layout,
+        source: Option<u64>,
+    ) -> Option<u64> {
         let (cw, ch) = match self.cell_px {
             (0, _) | (_, 0) => (8, 16),
             (x, y) => (x as u64, y as u64),
         };
-        let wrap = self.pending_wrap && self.modes.autowrap;
+        let wrap = !layout.keep_cursor && self.pending_wrap && self.modes.autowrap;
         let col = if wrap { 0 } else { self.screen.cursor.col };
-        let cols = image
-            .width
-            .unwrap_or_else(|| (u64::from(w).div_ceil(cw) as u16).min(self.screen.cols - col));
-        let rows = (u64::from(cols) * cw * u64::from(h)).div_ceil(ch * u64::from(w));
+        let cols = match (layout.cols, layout.rows) {
+            (Some(n), _) => n,
+            (None, Some(n)) => (u64::from(n) * ch * u64::from(w))
+                .div_ceil(cw * u64::from(h))
+                .min(u64::from(MAX_COLS)) as u16,
+            (None, None) => (u64::from(w).div_ceil(cw) as u16).min(self.screen.cols - col),
+        };
+        let rows = layout
+            .rows
+            .map(u64::from)
+            .unwrap_or_else(|| (u64::from(cols) * cw * u64::from(h)).div_ceil(ch * u64::from(w)));
         // Bound layout work even for an extremely tall, narrow thumbnail.
         if rows > 4096 {
-            return;
+            return None;
         }
-        let rows = rows as u16;
+        let rows = if layout.keep_cursor {
+            (rows as u16).min(self.screen.rows - self.screen.cursor.row)
+        } else {
+            rows as u16
+        };
         if wrap {
             self.screen_mut_col0();
             self.index();
         }
-        self.pending_wrap = false;
+        let (size, data) = if let Some(upload) = source {
+            let stored = self.screen.kitty_images.get(&upload)?;
+            self.screen.images.retain(|_, p| p.source != source);
+            (0, stored.data.clone())
+        } else {
+            let size = (w * h * 4) as usize;
+            self.screen.reserve_image(size);
+            (size, None)
+        };
         let id = self.screen.fresh_id();
-        let anchor = self.screen.lines[self.screen.cursor.row as usize].id;
-        let size = (w * h * 4) as usize;
-        let images = &mut self.screen.images;
-        let mut total: usize = images.values().map(|p| p.size).sum();
-        while images.len() >= MAX_PLACEMENTS || total + size > MAX_RESIDENT {
-            let Some((_, old)) = images.pop_first() else {
-                break;
-            };
-            total -= old.size;
-        }
-        images.insert(
+        let top = self.screen.cursor.row;
+        let anchor = self.screen.lines[top as usize].id;
+        self.screen.images.insert(
             id,
             ImagePlacement {
                 id,
@@ -217,27 +330,29 @@ impl Terminal {
                 col,
                 cols,
                 rows,
-                data: None,
+                target_rows: layout.rows,
+                data,
+                source,
                 size,
             },
         );
         for offset in 0..rows {
-            if offset != 0 {
-                self.index();
-            }
-            if !self.screen.images.contains_key(&id) {
-                return;
-            }
-            let row = self.screen.cursor.row;
-            self.screen.touch_images(row, col..col + cols);
-            self.screen.lines[row as usize].strips.push((id, offset));
+            let row = if layout.keep_cursor {
+                top + offset
+            } else {
+                if offset != 0 {
+                    self.index();
+                }
+                self.screen.cursor.row
+            };
+            self.screen.images.get(&id)?;
+            self.screen.attach_strip(id, row, offset, col..col + cols);
         }
-        let end = col + cols;
-        self.screen.cursor.col = end.min(self.screen.cols - 1);
-        self.pending_wrap = end >= self.screen.cols;
-        self.push_event(Event::Image {
-            id,
-            bytes: image.bytes,
-        });
+        if !layout.keep_cursor {
+            let end = col + cols;
+            self.screen.cursor.col = end.min(self.screen.cols - 1);
+            self.pending_wrap = end >= self.screen.cols;
+        }
+        Some(id)
     }
 }

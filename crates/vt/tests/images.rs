@@ -155,3 +155,144 @@ fn raw_st_and_padded_base64() {
         matches!(t.drain_events().as_slice(),[Event::Image{bytes,..}] if bytes.ends_with(b"f"))
     );
 }
+
+fn kitty(header: &str, payload: &str) -> String {
+    format!("\x1b_G{header};{payload}\x1b\\")
+}
+
+#[test]
+fn codex_chunked_png_preserves_cursor_and_moves_during_decode() {
+    let mut t = term();
+    let mut replies = Vec::new();
+    let first = kitty("a=T,t=d,f=100,c=4,r=2,q=2,i=49408,m=1,C=1", &PNG[..48]);
+    let last = kitty("m=0,q=2", &PNG[48..]);
+    for byte in format!("AB\x1b7\x1b[2;3H{first}").bytes() {
+        t.feed(&[byte], &mut replies);
+    }
+    assert!(t.drain_events().is_empty());
+    for byte in last.bytes() {
+        t.feed(&[byte], &mut replies);
+    }
+    assert!(replies.is_empty());
+    assert_eq!((t.cursor().row, t.cursor().col), (1, 2));
+    let (p, offset) = t.screen().image_strips(2).next().unwrap();
+    assert_eq!((p.col, p.cols, p.rows, offset), (2, 4, 2, 1));
+    let Event::Image { id, bytes } = t.drain_events().pop().unwrap() else {
+        panic!()
+    };
+
+    // Codex removes a placement, then reuses its upload at another position.
+    feed(&mut t, "\x1b8!\x1b7\x1b[3;5H");
+    feed(&mut t, &kitty("a=d,d=i,i=49408,q=2", ""));
+    assert!(t.screen().image_strips(2).next().is_none());
+    feed(&mut t, &kitty("a=p,i=49408,c=3,r=2,C=1,q=2", ""));
+    feed(&mut t, "\x1b8.");
+    assert_eq!(t.screen().live_line(0).text(), "AB!.");
+    assert!(t.drain_events().is_empty());
+    t.screen_mut()
+        .complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
+    let (p, offset) = t.screen().image_strips(3).next().unwrap();
+    assert_eq!((p.col, p.cols, p.rows, offset), (4, 3, 2, 1));
+    assert_eq!(p.data.as_ref().unwrap().pixels(), [0, 0, 255, 255]);
+    assert_eq!(t.screen().history_len(), 0);
+
+    feed(&mut t, &kitty("a=d,d=I,i=49408,q=2", ""));
+    feed(&mut t, &kitty("a=p,i=49408,c=3,r=2,C=1,q=2", ""));
+    assert!(!t.screen().needs_image(id));
+    assert!((0..4).all(|r| t.screen().image_strips(r).next().is_none()));
+}
+
+#[test]
+fn kitty_queries_are_conditional_and_never_draw() {
+    let mut t = term();
+    let query = kitty("a=q,t=d,i=31,f=100", PNG);
+    for enabled in [false, true] {
+        t.set_images_enabled(enabled);
+        let mut reply = vec![];
+        t.feed(format!("{query}\x1b[c").as_bytes(), &mut reply);
+        let expected = if enabled { "\x1b_Gi=31;OK\x1b\\" } else { "" };
+        assert_eq!(reply, format!("{expected}\x1b[?62;22c").as_bytes());
+        assert!(t.drain_events().is_empty());
+        assert!(t.screen().image_strips(0).next().is_none());
+        assert_eq!(t.cursor().col, 0);
+    }
+}
+
+#[test]
+fn kitty_id_replacement_and_alternate_screen_isolate_late_results() {
+    let mut t = term();
+    let send = kitty("a=T,f=100,i=7,c=2,r=1,C=1,q=2", PNG);
+    feed(&mut t, &send);
+    let Event::Image { id: old, bytes } = t.drain_events().pop().unwrap() else {
+        panic!()
+    };
+    feed(&mut t, &send);
+    let Event::Image { id, .. } = t.drain_events().pop().unwrap() else {
+        panic!()
+    };
+    assert!(!t.screen().needs_image(old));
+    t.screen_mut()
+        .complete_image(old, Some(turtle_tty_image::decode(&bytes).unwrap()));
+    assert!(t.screen().image_strips(0).next().unwrap().0.data.is_none());
+    feed(&mut t, "\x1b[?1049h");
+    feed(&mut t, &send);
+    feed(&mut t, &kitty("a=d,d=I,i=7,q=2", ""));
+    assert!(t.screen().image_strips(0).next().is_none());
+    t.screen_mut()
+        .complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
+    feed(&mut t, "\x1b[?1049l");
+    assert!(t.screen().image_strips(0).next().unwrap().0.data.is_some());
+    t.set_images_enabled(false);
+    t.set_images_enabled(true);
+    feed(&mut t, &kitty("a=p,i=7,C=1,q=2", ""));
+    assert!(t.screen().image_strips(0).next().is_none());
+}
+
+#[test]
+fn kitty_rejects_incomplete_unsupported_and_oversized_transfers() {
+    let header = "a=T,t=d,f=100,i=7,c=2,r=1,C=1";
+    let continuation = kitty("m=0,q=2", &PNG[48..]);
+    for invalid in [
+        kitty("a=T,t=f,f=100,i=7", PNG),
+        kitty("a=T,t=s,f=100,i=7", PNG),
+        kitty("a=T,t=d,f=100,i=7,U=1", PNG),
+        kitty("a=T,t=d,f=100,i=7,c=1025", PNG),
+        kitty("a=T,t=d,f=100,i=7,r=4097", PNG),
+        kitty("a=T,t=d,f=100,i=7,r=0", PNG),
+        kitty(header, &format!("{PNG}=")),
+        kitty(header, &format!("{PNG}{}", "A".repeat(4096))),
+        format!("\x1b_G{header};{PNG}\x18"),
+        format!("\x1b_G{header};{PNG}\x1b[0m"),
+        format!(
+            "\x1b_G{header},m=1;{}\x1b\\\x1b_Gm=1;x\x1a{continuation}",
+            &PNG[..48]
+        ),
+        continuation,
+    ] {
+        let mut t = term();
+        let mut replies = vec![];
+        t.feed(format!("a{invalid}b").as_bytes(), &mut replies);
+        assert!(replies.is_empty());
+        assert!(t.drain_events().is_empty());
+        assert_eq!(t.screen().text(), "ab");
+    }
+}
+
+#[test]
+fn kitty_keeps_only_bounded_uploads_and_resets_partial_packets() {
+    let mut t = term();
+    for i in 1..=257 {
+        feed(&mut t, &kitty(&format!("a=t,f=100,i={i},q=2"), PNG));
+    }
+    feed(&mut t, &kitty("a=p,i=1,C=1,q=2", ""));
+    assert!(t.screen().image_strips(0).next().is_none());
+    feed(&mut t, &kitty("a=p,i=257,C=1,q=2", ""));
+    assert!(t.screen().image_strips(0).next().is_some());
+    t.drain_events();
+    feed(&mut t, &kitty("a=T,f=100,i=42,m=1", &PNG[..48]));
+    t.reset_full();
+    feed(&mut t, &kitty("m=0", &PNG[48..]));
+    feed(&mut t, &kitty("a=p,i=257,C=1,q=2", ""));
+    assert!(t.drain_events().is_empty());
+    assert!(t.screen().image_strips(0).next().is_none());
+}

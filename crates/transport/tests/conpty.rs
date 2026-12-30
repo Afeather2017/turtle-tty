@@ -597,6 +597,8 @@ fn bundled_passthrough_sixel_and_osc1337() {
         let sample = concat!(
             "ZSX\x1bP0;1;0q\"1;1;3;6#0;2;100;0;0#0!3~\x1b\\ZsX",
             "ZBX\x1b]1337;File=inline=1:YWJj\x07ZbX",
+            "ZKX\x1b_Ga=T,t=d,f=100,c=2,r=1,q=2,i=49408,m=1,C=1;YWJj\x1b\\",
+            "\x1b_Gm=0,q=2;ZA==\x1b\\ZkX",
             "ZTX\x1b]1337;File=inline=1;width=8:YQ==\x1b\\ZtXEND"
         );
         let script = format!("import sys; sys.stdout.buffer.write(bytes.fromhex('{}'))",

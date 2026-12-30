@@ -120,9 +120,12 @@ pub(crate) enum State {
     OscString,
     Image,
     ImageEscape,
+    /// Application program command, possibly a Kitty graphics packet.
+    Apc,
+    ApcEscape,
     /// Inside a DCS: discarded up to ST.
     Dcs,
-    /// Inside SOS, PM or APC: discarded up to ST.
+    /// Inside SOS, PM or an ignored APC: discarded up to ST.
     SosPmApc,
 }
 
@@ -318,13 +321,14 @@ pub struct Terminal {
     pub(crate) state: State,
     pub(crate) images_enabled: bool,
     pub(crate) image: Option<crate::images::Payload>,
+    pub(crate) kitty_upload: Option<crate::images::Upload>,
     pub(crate) params: Params,
     /// Private marker byte (`?`, `>`, `=`, `<`) or 0.
     pub(crate) private: u8,
     /// Intermediate bytes 0x20..=0x2F, in order.
     pub(crate) inter: [u8; 2],
     pub(crate) n_inter: u8,
-    /// Body of the OSC string being collected.
+    /// Body of the OSC string or bounded APC packet being collected.
     pub(crate) osc: Vec<u8>,
     pub(crate) osc_truncated: bool,
     /// The last OSC string ended with BEL rather than ST; replies use the same.
@@ -477,6 +481,7 @@ impl Terminal {
             state: State::Ground,
             images_enabled: false,
             image: None,
+            kitty_upload: None,
             params: Params::default(),
             private: 0,
             inter: [0; 2],
@@ -676,6 +681,7 @@ impl Terminal {
         self.private = 0;
         self.n_inter = 0;
         self.image = None;
+        self.kitty_upload = None;
         self.osc.clear();
         self.osc_truncated = false;
         self.decoder = Decoder::default();
@@ -905,8 +911,8 @@ impl Terminal {
                 }
             }
             // Inside an ASCII image payload accept the 8-bit ST spelling too.
-            if !dec.pending() && b == 0x9c && self.state == State::Image {
-                self.finish_image();
+            if !dec.pending() && b == 0x9c && matches!(self.state, State::Image | State::Apc | State::SosPmApc) {
+                self.process_char(0x9c);
                 i += 1;
                 continue;
             }
