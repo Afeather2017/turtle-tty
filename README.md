@@ -44,6 +44,7 @@ nu 本身不依赖 `TERM`。为了让 ssh、vim、less 等子程序识别终端�
 | 复制 | `copy` | Ctrl+Shift+C 或 Ctrl+Insert |
 | 粘贴 | `paste` | Ctrl+Shift+V 或 Shift+Insert |
 | 全选 | `select_all` | Ctrl+Shift+A |
+| 用系统查看器打开最近的图片 | `open_image` | Ctrl+Shift+O |
 | 放大、缩小、恢复字号 | `zoom_in`、`zoom_out`、`zoom_reset` | Ctrl+=、Ctrl+-、Ctrl+0 |
 | 上下翻阅历史 | `page_up`、`page_down` | Shift+PageUp、Shift+PageDown |
 | 新建窗口 | `new_window` | Ctrl+Shift+N |
@@ -64,6 +65,10 @@ nu 本身不依赖 `TERM`。为了让 ssh、vim、less 等子程序识别终端�
 **静态图片预览**
 
 使用随包 ConPTY 的会话默认开启图片预览。要关闭预览，在配置文件的 `[general]` 段设置 `images = false` 并重新加载。系统 ConPTY 可能改写控制序列，回退时程序会忽略图片请求，并通过 `OutputDebugStringW` 记录原因。
+
+按 **Ctrl+Shift+O** 用 Windows 默认 PNG 查看器打开当前窗口最近显示的图片。要查看指定图片，在图片上按住 **Shift** 右击，选择 **打开此图片**。在空白处右击可选择 **打开最近的图片**。tmux 重绘后即使图片已消失，仍可用快捷键或菜单查看。使用右键粘贴时请用快捷键。
+
+打开时才会把终端收到的预览像素写入本地临时 PNG。预览分辨率由发送程序决定。每个窗口最多保留最近 8 个临时文件，关窗时清理。
 
 ```powershell
 .\turtle-tty.exe img .\photo.jpg --width 64 2>&1 | Out-Host
@@ -123,7 +128,7 @@ fi
 
 脚本在交互式 SSH 直连或 tmux 活动窗格中探测 Turtle TTY 版本和 PNG 支持。确认后为 Codex 设置 `TERM_PROGRAM=turtle-tty+kitty`，保留现有的 `TERM`。探测失败或直连时已有 `TERM_PROGRAM` 则沿用 Codex 自身检测。可用 `command codex resume` 跳过脚本。
 
-在 tmux 中，脚本从 Codex 子进程的环境中移除 `TMUX` 和 `TMUX_PANE`，让它发送 PNG，再逐块透传并按窗格位置显示。tmux 2.8 可直接使用。提供 `allow-passthrough` 选项的新版 tmux 需要先在目标窗格执行 `tmux set-option -p allow-passthrough on`。启动脚本不会修改 tmux 设置。**tmux 重绘可能清除图片**，按 Esc 关闭侧栏后重新点击图片链接即可。Windows 本地的 `view_image` 工具记录可能只显示路径，可通过上面的 `img` 命令查看。
+在 tmux 中，脚本从 Codex 子进程的环境中移除 `TMUX` 和 `TMUX_PANE`，让它发送 PNG，再逐块透传并按窗格位置显示。tmux 2.8 可直接使用。提供 `allow-passthrough` 选项的新版 tmux 需要先在目标窗格执行 `tmux set-option -p allow-passthrough on`。启动脚本不会修改 tmux 设置。**tmux 重绘可能清除图片**，此时可按 **Ctrl+Shift+O** 在 Windows 中打开最近的预览，或按 Esc 关闭侧栏后重新点击图片链接。Windows 本地的 `view_image` 工具记录可能只显示路径，可通过上面的 `img` 命令查看。
 
 **图片协议与限制**
 

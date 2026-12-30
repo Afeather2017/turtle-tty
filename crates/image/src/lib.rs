@@ -30,6 +30,25 @@ impl ImageData {
     pub fn pixels(&self) -> &[u8] {
         &self.pixels
     }
+
+    /// Export only the decoded pixels. PNG uses straight RGBA, the renderer
+    /// uses premultiplied BGRA. Transparent pixels have no recoverable colour.
+    pub fn write_png(&self, out: impl std::io::Write) -> Result<(), String> {
+        use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
+        let mut rgba = self.pixels.clone();
+        for pixel in rgba.chunks_exact_mut(4) {
+            pixel.swap(0, 2);
+            let alpha = u16::from(pixel[3]);
+            if (1..255).contains(&alpha) {
+                for channel in &mut pixel[..3] {
+                    *channel = ((u16::from(*channel) * 255 + alpha / 2) / alpha) as u8;
+                }
+            }
+        }
+        PngEncoder::new(out)
+            .write_image(&rgba, self.width, self.height, ExtendedColorType::Rgba8)
+            .map_err(|e| e.to_string())
+    }
 }
 
 fn jpeg_size(mut bytes: &[u8]) -> Option<(u32, u32)> {
@@ -175,6 +194,25 @@ mod tests {
                 .unwrap();
             assert_eq!(decode(&bytes).unwrap().pixels(), expected);
         }
+    }
+
+    #[test]
+    fn viewer_export_preserves_alpha_and_colour_without_source_metadata() {
+        let mut bytes = Vec::new();
+        PngEncoder::new(&mut bytes)
+            .write_image(
+                &[255, 64, 0, 128, 255, 0, 0, 0, 17, 33, 49, 255],
+                3,
+                1,
+                ExtendedColorType::Rgba8,
+            )
+            .unwrap();
+        bytes.extend_from_slice(b"trailing source bytes");
+        let source = decode(&bytes).unwrap();
+        let mut png = Vec::new();
+        source.write_png(&mut png).unwrap();
+        assert!(png.ends_with(b"IEND\xaeB\x60\x82"));
+        assert_eq!(decode(&png).unwrap().pixels(), source.pixels());
     }
 
     #[test]

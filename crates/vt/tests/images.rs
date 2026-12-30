@@ -161,6 +161,62 @@ fn kitty(header: &str, payload: &str) -> String {
 }
 
 #[test]
+fn viewer_uses_placed_pixels_and_survives_a_tmux_redraw() {
+    use std::sync::Arc;
+    let mut t = term();
+    feed(&mut t, &kitty("a=t,t=d,f=100,i=49408,q=2", PNG));
+    let Event::Image { id, bytes } = t.drain_events().pop().unwrap() else {
+        panic!()
+    };
+    t.screen_mut()
+        .complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
+    assert!(t.screen().recent_image().is_none());
+    feed(&mut t, "\x1b[2;3H");
+    feed(&mut t, &kitty("a=p,i=49408,c=4,r=2,C=1,q=2", ""));
+    let image = t.screen().recent_image().unwrap();
+    for (col, row) in [(2, 1), (5, 2)] {
+        assert!(Arc::ptr_eq(&image, &t.screen().image_at(col, row).unwrap()));
+    }
+    for (col, row) in [(1, 1), (6, 1), (2, 0), (2, 3)] {
+        assert!(t.screen().image_at(col, row).is_none());
+    }
+    feed(&mut t, "\x1b[H\x1b[2J");
+    assert!(t.screen().image_at(2, 1).is_none());
+    assert!(Arc::ptr_eq(&image, &t.screen().recent_image().unwrap()));
+    t.set_images_enabled(false);
+    assert!(t.screen().recent_image().is_none());
+}
+
+#[test]
+fn viewer_uses_placement_order_and_ignores_deleted_uploads() {
+    use std::sync::Arc;
+    let mut t = term();
+    feed(&mut t, &kitty("a=T,f=100,i=7,c=2,r=1,C=1,q=2", PNG));
+    feed(&mut t, "\x1b[3;4H");
+    feed(&mut t, &img(2));
+    let mut events = t.drain_events();
+    for event in events.drain(..).rev() {
+        let Event::Image { id, bytes } = event else { panic!() };
+        t.screen_mut()
+            .complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
+    }
+    let first = t.screen().image_at(0, 0).unwrap();
+    let second = t.screen().image_at(3, 2).unwrap();
+    assert!(!Arc::ptr_eq(&first, &second));
+    assert!(Arc::ptr_eq(&second, &t.screen().recent_image().unwrap()));
+    feed(&mut t, &kitty("a=p,i=7,c=2,r=1,C=1,q=2", ""));
+    assert!(Arc::ptr_eq(&first, &t.screen().recent_image().unwrap()));
+    feed(&mut t, &kitty("a=T,f=100,i=8,c=2,r=1,C=1,q=2", PNG));
+    feed(&mut t, &kitty("a=d,d=I,i=8,q=2", ""));
+    let Event::Image { id, bytes } = t.drain_events().pop().unwrap() else { panic!() };
+    t.screen_mut()
+        .complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
+    assert!(Arc::ptr_eq(&first, &t.screen().recent_image().unwrap()));
+    feed(&mut t, "\x1b[3J");
+    assert!(t.screen().recent_image().is_none());
+}
+
+#[test]
 fn codex_chunked_png_preserves_cursor_and_moves_during_decode() {
     let mut t = term();
     let mut replies = Vec::new();

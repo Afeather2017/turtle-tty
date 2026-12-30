@@ -150,6 +150,51 @@ const TMUX: &[u8] =
     b"\x1b[?1049h\x1b[?1006l\x1b[?1000l\x1b[?1002l\x1b[?1003l\x1b[?1006h\x1b[?1000h\x1b[?1002h";
 
 #[test]
+fn open_recent_image_after_tmux_repaint_stays_local() {
+    let f = Fixture::new(TMUX);
+    let pt = f.cell(10, 3);
+    let mut app = f.window.app.borrow_mut();
+    let terminal = &mut app.pane.as_mut().unwrap().terminal;
+    terminal.set_images_enabled(true);
+    terminal.feed(concat!(
+        "\x1b[3;10H\x1b_Ga=T,t=d,f=100,i=49408,c=4,r=2,q=2,C=1;",
+        "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC\x1b\\"
+    ).as_bytes(), &mut vec![]);
+    let Event::Image { id, bytes } = terminal.drain_events().pop().unwrap() else { panic!() };
+    terminal.screen_mut().complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
+    let target = app.image_at(pt.x, pt.y).unwrap();
+    assert!(app.image_at(pt.x - 100, pt.y).is_none());
+    assert!(!app.viewer.busy && app.actions.is_empty());
+    drop(app);
+    f.message(win::WM_RBUTTONDOWN, MK_SHIFT as usize, pt);
+    f.message(win::WM_RBUTTONUP, MK_SHIFT as usize, pt);
+    let mut app = f.window.app.borrow_mut();
+    assert!(matches!(app.actions.pop_front(), Some(Action::Menu(x, y)) if (x, y) == (pt.x, pt.y)));
+    drop(app);
+    f.feed(b"\x1b[2J\x1b[H");
+    let mut app = f.window.app.borrow_mut();
+    assert!(app.image_at(pt.x, pt.y).is_none());
+    assert!(Arc::ptr_eq(&target, &app.recent_image().unwrap()));
+    let shortcut = app.config.keys.lookup(b'O' as u32, true, true, false).unwrap();
+    app.run_shortcut(shortcut);
+    let until = Instant::now() + Duration::from_secs(5);
+    while app.actions.is_empty() && Instant::now() < until {
+        app.handle_events();
+        std::thread::yield_now();
+    }
+    let Some(Action::OpenImage(path)) = app.actions.pop_front() else {
+        panic!("preview was not exported")
+    };
+    assert_eq!(path.extension().unwrap(), "png");
+    let file = path.to_path_buf();
+    let png = std::fs::read(&file).unwrap();
+    assert_eq!(turtle_tty_image::decode(&png).unwrap().pixels(), target.pixels());
+    drop(path);
+    assert!(!file.exists());
+    assert!(f.bytes().is_empty());
+}
+
+#[test]
 fn dropped_paths_are_one_paste_without_enter() {
     let f = Fixture::new(b"");
     // SAFETY: the fixture owns the window.

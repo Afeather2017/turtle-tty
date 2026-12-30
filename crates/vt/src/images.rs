@@ -144,13 +144,37 @@ impl Screen {
             .filter_map(|&(id, offset)| Some((self.images.get(&id)?, offset)))
     }
 
+    /// Return the whole image, including when only part of it is on screen.
+    pub fn image_at(&self, col: u16, row: u16) -> Option<Arc<ImageData>> {
+        self.image_strips(row)
+            .find(|(p, _)| (p.col..p.col + p.cols).contains(&col))?
+            .0.data.clone()
+    }
+
+    pub fn recent_image(&self) -> Option<Arc<ImageData>> {
+        self.recent_image.as_ref().map(|(_, data)| Arc::clone(data))
+    }
+
+    // A Kitty upload can precede its placement, or finish decoding after it.
+    // Order by placement so a slow decode cannot replace a newer preview.
+    fn remember_placement(&mut self, id: u64) {
+        if self.recent_image.as_ref().is_some_and(|(last, _)| *last >= id) {
+            return;
+        }
+        if let Some(data) = self.images.get(&id).and_then(|p| p.data.as_ref()) {
+            self.recent_image = Some((id, Arc::clone(data)));
+        }
+    }
+
     /// A late decoder cannot recreate an erased placement.
     pub fn complete_image(&mut self, id: u64, result: Option<ImageData>) {
         let data = result.map(Arc::new);
         if let Some(stored) = self.kitty_images.get_mut(&id) {
             stored.data = data.clone();
-            for p in self.images.values_mut().filter(|p| p.source == Some(id)) {
+            if let Some(p) = self.images.values_mut().find(|p| p.source == Some(id)) {
                 p.data = data.clone();
+                let placement = p.id;
+                self.remember_placement(placement);
             }
             if data.is_none() {
                 self.remove_upload(id);
@@ -159,6 +183,7 @@ impl Screen {
             self.images.remove(&id);
         } else if let Some(p) = self.images.get_mut(&id) {
             p.data = data;
+            self.remember_placement(id);
         }
     }
 
@@ -193,6 +218,16 @@ impl Screen {
                 break;
             }
             count -= 1;
+        }
+        // The last placement can outlive its upload. Drop that extra reference
+        // under cache pressure unless its pixels are still accounted for.
+        if let Some((_, last)) = &self.recent_image {
+            if (count + 1 >= MAX_PLACEMENTS || total + size + last.pixels().len() > MAX_RESIDENT)
+                && !self.images.values().any(|p| p.data.as_ref().is_some_and(|d| Arc::ptr_eq(d, last)))
+                && !self.kitty_images.values().any(|p| p.data.as_ref().is_some_and(|d| Arc::ptr_eq(d, last)))
+            {
+                self.recent_image = None;
+            }
         }
     }
 
@@ -241,6 +276,7 @@ impl Terminal {
             self.kitty_upload = None;
             self.screen.images.clear();
             self.screen.kitty_images.clear();
+            self.screen.recent_image = None;
         }
     }
 
@@ -348,6 +384,7 @@ impl Terminal {
             self.screen.images.get(&id)?;
             self.screen.attach_strip(id, row, offset, col..col + cols);
         }
+        self.screen.remember_placement(id);
         if !layout.keep_cursor {
             let end = col + cols;
             self.screen.cursor.col = end.min(self.screen.cols - 1);

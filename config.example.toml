@@ -28,6 +28,7 @@ images = true
 copy = "Ctrl+Shift+C, Ctrl+Insert"
 paste = "Ctrl+Shift+V, Shift+Insert"
 select_all = "Ctrl+Shift+A"
+open_image = "Ctrl+Shift+O"
 search = "Ctrl+Shift+F"
 find_next = "F3"
 find_previous = "Shift+F3"

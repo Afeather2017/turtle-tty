@@ -65,6 +65,7 @@ const WM_APP_ACTION: u32 = win::WM_APP + 5;
 enum Action {
     ConfirmWindow,
     Menu(i32, i32),
+    OpenImage(tempfile::TempPath),
     Error(String),
 }
 
@@ -173,6 +174,7 @@ pub struct App {
     server: Option<IpcServer>,
     quit_requested: bool,
     actions: std::collections::VecDeque<Action>,
+    viewer: viewer::Viewer,
     next_frame: Instant,
     frame_pending: bool,
     sync_pending: bool,
@@ -238,6 +240,7 @@ impl App {
             server: None,
             quit_requested: false,
             actions: Default::default(),
+            viewer: viewer::Viewer::default(),
             next_frame: Instant::now(),
             frame_pending: false,
             sync_pending: false,
@@ -948,6 +951,13 @@ impl App {
     fn handle_events(&mut self) {
         for event in self.inbox.drain() {
             match event {
+                SessionEvent::ImageFile(result) => match result {
+                    Ok(path) => self.schedule(Action::OpenImage(path)),
+                    Err(message) => {
+                        self.viewer.busy = false;
+                        self.schedule(Action::Error(format!("无法导出图片。\n{message}")));
+                    }
+                },
                 SessionEvent::Image { pane: id, id: image, data } => {
                     if let Some(pane) = self.pane.as_mut().filter(|p| p.id == id) {
                         pane.terminal.screen_mut().complete_image(image, data);
@@ -1445,13 +1455,14 @@ impl App {
                         return LRESULT(0);
                     }
                     (Shortcut::FindNext | Shortcut::FindPrevious, _) if self.search.is_none() => {}
+                    (Shortcut::OpenImage, _) if self.recent_image().is_none() => {}
                     (Shortcut::Dismiss, Some(PaneState::Running)) => {}
                     (
                         Shortcut::CloseExited,
                         Some(PaneState::Running | PaneState::Connecting { .. }),
                     ) => {}
                     _ => {
-                        if !matches!(action, Shortcut::NewWindow | Shortcut::Fullscreen)
+                        if !matches!(action, Shortcut::NewWindow | Shortcut::Fullscreen | Shortcut::OpenImage)
                             || lparam.0 & (1 << 30) == 0
                         {
                             self.run_shortcut(action);
@@ -1524,6 +1535,11 @@ impl App {
             Shortcut::FindNext => self.step_search(false),
             Shortcut::FindPrevious => self.step_search(true),
             Shortcut::SelectAll => self.select_all(),
+            Shortcut::OpenImage => {
+                if let Some(image) = self.recent_image() {
+                    self.open_image(image);
+                }
+            }
             Shortcut::NewWindow => self.new_window(None),
             Shortcut::CloseExited => self.request_quit(),
             Shortcut::Dismiss => {
@@ -2384,7 +2400,7 @@ impl Window {
     }
 
     fn show_menu(&self, hwnd: HWND, x: i32, y: i32) {
-        let (profiles, themes, current, keys, has_history) = {
+        let (profiles, themes, current, keys, has_history, image, recent) = {
             let app = self.app.borrow();
             let profiles: Vec<_> = app.config.profiles.keys().cloned().collect();
             (
@@ -2395,6 +2411,8 @@ impl Window {
                 app.pane
                     .as_ref()
                     .is_some_and(|p| p.terminal.screen().history_len() > 0),
+                app.image_at(x, y),
+                app.recent_image(),
             )
         };
         // SAFETY: child popup handles become the property of the root on success.
@@ -2430,6 +2448,17 @@ impl Window {
             item(3, "粘贴", Shortcut::Paste);
             item(4, "全选", Shortcut::SelectAll);
             item(9, "搜索", Shortcut::Search);
+            if let Some(target) = &image {
+                // The shortcut always opens the most recent image, even when
+                // the user points at an older picture in scrollback.
+                if recent.as_ref().is_some_and(|last| Arc::ptr_eq(target, last)) {
+                    item(11, "打开此图片", Shortcut::OpenImage);
+                } else {
+                    add(menu, 11, "打开此图片", win::MF_STRING);
+                }
+            } else if recent.is_some() {
+                item(11, "打开最近的图片", Shortcut::OpenImage);
+            }
             add(
                 menu,
                 10,
@@ -2488,6 +2517,12 @@ impl Window {
             4 => app.select_all(),
             9 => app.open_search(),
             10 => app.clear_scrollback(),
+            11 => {
+                // Keep the same target if output arrives while the menu is up.
+                if let Some(target) = image.or(recent) {
+                    app.open_image(target);
+                }
+            }
             6 => app.run_shortcut(Shortcut::ZoomIn),
             7 => app.run_shortcut(Shortcut::ZoomOut),
             8 => app.run_shortcut(Shortcut::ZoomReset),
@@ -2528,6 +2563,16 @@ impl Window {
             }
             Some(Action::Menu(x, y)) => {
                 self.show_menu(hwnd, x, y);
+            }
+            Some(Action::OpenImage(path)) => {
+                // Shell activation can re-enter our window procedure.
+                let result = viewer::launch(hwnd, &path);
+                let mut app = self.app.borrow_mut();
+                app.viewer.busy = false;
+                match result {
+                    Ok(()) => app.viewer.retain(path),
+                    Err(error) => app.schedule(Action::Error(format!("无法打开图片。\n{error}"))),
+                }
             }
             Some(Action::Error(message)) => prompt::show_error(Some(hwnd), &message),
             None => {}
@@ -2781,6 +2826,7 @@ pub fn run_app(options: AppOptions, ready: Option<mpsc::Sender<isize>>) -> i32 {
 mod mouse_tests;
 mod search;
 mod taskbar;
+mod viewer;
 
 #[cfg(test)]
 mod tests {

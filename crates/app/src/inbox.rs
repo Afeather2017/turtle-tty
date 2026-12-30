@@ -139,6 +139,8 @@ impl OutputPipe {
 
 /// Session-level events from the per-pane threads.
 pub enum SessionEvent {
+    /// A locally requested image has finished encoding on a worker.
+    ImageFile(Result<tempfile::TempPath, String>),
     Image { pane:u32, id:u64, data:Option<turtle_tty_image::ImageData> },
     /// The local startup worker finished.
     Connected {

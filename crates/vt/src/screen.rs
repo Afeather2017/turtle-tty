@@ -114,6 +114,8 @@ pub struct Screen {
     pub(crate) images: std::collections::BTreeMap<u64,crate::ImagePlacement>,
     /// Named Kitty uploads can outlive their placements.
     pub(crate) kitty_images: std::collections::BTreeMap<u64, crate::images::StoredImage>,
+    /// Last decoded placement, shared with the renderer even if tmux redraws the grid.
+    pub(crate) recent_image: Option<(u64, std::sync::Arc<crate::ImageData>)>,
     /// The cursor of the active buffer.
     pub(crate) cursor: Cursor,
     /// The cursor of the inactive buffer.
@@ -145,6 +147,7 @@ impl Screen {
             next_id: rows as u64,
             images: Default::default(),
             kitty_images: Default::default(),
+            recent_image: None,
             cursor: Cursor::default(),
             inactive_cursor: Cursor::default(),
             selection: None,
@@ -211,6 +214,7 @@ impl Screen {
 
     /// Empties the scrollback (`CSI 3 J`).
     pub fn clear_history(&mut self) {
+        self.recent_image = None;
         if !self.images.is_empty() {
             for slot in &mut self.history { slot.drop_images(&mut self.images); }
         }
@@ -525,6 +529,7 @@ impl Screen {
 
     /// Erases every row of both buffers and the scrollback, keeping line ids.
     pub(crate) fn clear_everything(&mut self) {
+        self.recent_image = None;
         self.images.clear();
         self.kitty_images.clear();
         for slot in self.lines.iter_mut().chain(self.inactive.iter_mut()) {
