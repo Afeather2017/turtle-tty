@@ -101,7 +101,7 @@ Codex CLI 0.180.0 通过 SSH 打开侧栏图片时会根据终端名称选择协
 TERM_PROGRAM=turtle-tty+kitty codex resume
 ```
 
-Windows OpenSSH 可能把窗口像素大小固定为 640 × 480，导致预览模糊或变形。需要自动识别终端并校正尺寸时，可在本机仓库根目录执行以下命令，上传 [启动脚本](scripts/codex-ssh.py)。远端需要 Python 3.7 或更新版本。
+在 tmux 中，Codex 0.180.0 还会检查虚拟图片占位符支持，单独设置 `TERM_PROGRAM` 无法启用预览。可在本机仓库根目录执行以下命令，上传 [启动脚本](scripts/codex-ssh.py)。它也能校正 Windows OpenSSH 报告的 640 × 480 和旧版 tmux 报告的零像素尺寸。远端需要 Python 3.7 或更新版本。
 
 ```powershell
 ssh user@host 'mkdir -p ~/.config/turtle-tty'
@@ -112,19 +112,18 @@ scp ./scripts/codex-ssh.py user@host:~/.config/turtle-tty/
 
 ```bash
 # Turtle TTY image previews for Codex over SSH
-if [[ -n ${SSH_TTY-} && -r "$HOME/.config/turtle-tty/codex-ssh.py" ]] &&
+if [[ -n ${SSH_TTY-}${TMUX-} && -r "$HOME/.config/turtle-tty/codex-ssh.py" ]] &&
    command -v python3 >/dev/null && ! alias codex >/dev/null 2>&1 && ! typeset -f codex >/dev/null 2>&1
 then
     function codex {
-        case "${1-}" in
-            ""|resume|fork) python3 -I "$HOME/.config/turtle-tty/codex-ssh.py" "$@" ;;
-            *) command codex "$@" ;;
-        esac
+        python3 -I "$HOME/.config/turtle-tty/codex-ssh.py" "$@"
     }
 fi
 ```
 
-脚本只在直连 SSH 的交互终端中探测 Turtle TTY 版本和 PNG 支持。收到确认后为 Codex 设置 `TERM_PROGRAM=turtle-tty+kitty`，保留现有的 `TERM`。旧版、关闭图片、tmux 和已有 `TERM_PROGRAM` 的会话沿用 Codex 自身检测。可用 `command codex resume` 跳过脚本。Windows 本地的 `view_image` 工具记录可能只显示路径，可通过上面的 `img` 命令查看。
+脚本在交互式 SSH 直连或 tmux 活动窗格中探测 Turtle TTY 版本和 PNG 支持。确认后为 Codex 设置 `TERM_PROGRAM=turtle-tty+kitty`，保留现有的 `TERM`。探测失败或直连时已有 `TERM_PROGRAM` 则沿用 Codex 自身检测。可用 `command codex resume` 跳过脚本。
+
+在 tmux 中，脚本从 Codex 子进程的环境中移除 `TMUX` 和 `TMUX_PANE`，让它发送 PNG，再逐块透传并按窗格位置显示。tmux 2.8 可直接使用。提供 `allow-passthrough` 选项的新版 tmux 需要先在目标窗格执行 `tmux set-option -p allow-passthrough on`。启动脚本不会修改 tmux 设置。**tmux 重绘可能清除图片**，按 Esc 关闭侧栏后重新点击图片链接即可。Windows 本地的 `view_image` 工具记录可能只显示路径，可通过上面的 `img` 命令查看。
 
 **图片协议与限制**
 
