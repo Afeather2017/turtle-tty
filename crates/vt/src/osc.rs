@@ -78,7 +78,9 @@ impl Terminal {
         let Some(rest) = rest else { return };
         let mut parts = rest.split(';');
         while let (Some(idx), Some(spec)) = (parts.next(), parts.next()) {
-            let Ok(index) = idx.trim().parse::<u8>() else { continue };
+            let Ok(index) = idx.trim().parse::<u8>() else {
+                continue;
+            };
             let spec = spec.trim();
             if spec == "?" {
                 let current = self.palette_color(index);
@@ -99,7 +101,10 @@ impl Terminal {
         if rest.starts_with("4;") {
             return; // progress state: consumed
         }
-        self.push_event(Event::Notify { title: String::new(), body: rest.to_string() });
+        self.push_event(Event::Notify {
+            title: String::new(),
+            body: rest.to_string(),
+        });
     }
 
     /// OSC 10/11: query (`?`) or set the default foreground/background.
@@ -115,7 +120,9 @@ impl Terminal {
             }
             return;
         }
-        let Some(color) = parse_osc_color(spec) else { return };
+        let Some(color) = parse_osc_color(spec) else {
+            return;
+        };
         if fg {
             self.fg = Some(color);
             self.push_event(Event::DefaultForeground(Some(color)));
@@ -151,7 +158,10 @@ impl Terminal {
             Some(rest) => {
                 for idx in rest.split(';') {
                     if let Ok(index) = idx.trim().parse::<u8>() {
-                        self.set_palette_color(index, crate::terminal::DEFAULT_PALETTE[index as usize]);
+                        self.set_palette_color(
+                            index,
+                            crate::terminal::DEFAULT_PALETTE[index as usize],
+                        );
                     }
                 }
             }

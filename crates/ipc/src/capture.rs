@@ -2,7 +2,7 @@
 //! capture`, `turtle-tty run` and `turtle-tty bench`.
 
 use turtle_tty_model::mark;
-use turtle_tty_vt::{Color, Cursor, DEFAULT_PALETTE, Screen};
+use turtle_tty_vt::{Color, Cursor, Screen, DEFAULT_PALETTE};
 
 use crate::schema::{CaptureData, CaptureFormat, CellDto, CursorPos};
 
@@ -38,7 +38,12 @@ pub fn color_hex(color: Color, is_foreground: bool) -> String {
         },
     };
     match resolved.packed_rgb() {
-        Some(rgb) => format!("#{:02x}{:02x}{:02x}", rgb >> 16, (rgb >> 8) & 0xFF, rgb & 0xFF),
+        Some(rgb) => format!(
+            "#{:02x}{:02x}{:02x}",
+            rgb >> 16,
+            (rgb >> 8) & 0xFF,
+            rgb & 0xFF
+        ),
         None => "#000000".to_string(),
     }
 }
@@ -83,8 +88,7 @@ pub fn capture_screen(screen: &Screen, opts: &CaptureOptions) -> CaptureData {
             (Some(lines.join("\n")), None)
         }
         CaptureFormat::Json => {
-            let mut table: Vec<Vec<CellDto>> =
-                rows.iter().map(|line| line_cells(line)).collect();
+            let mut table: Vec<Vec<CellDto>> = rows.iter().map(|line| line_cells(line)).collect();
             if !opts.trailing_blank_rows {
                 while table.last().is_some_and(Vec::is_empty) {
                     table.pop();
@@ -120,7 +124,9 @@ fn line_cells(line: &turtle_tty_vt::Line) -> Vec<CellDto> {
         .map(|(col, cell)| CellDto {
             ch: {
                 let mut text = if cell.ch == '\0' { ' ' } else { cell.ch }.to_string();
-                if let Some(tail) = line.extra(col as u16) { text.push_str(tail); }
+                if let Some(tail) = line.extra(col as u16) {
+                    text.push_str(tail);
+                }
                 text
             },
             fg: color_hex(cell.fg, true),
@@ -131,5 +137,8 @@ fn line_cells(line: &turtle_tty_vt::Line) -> Vec<CellDto> {
 }
 
 fn cursor_pos(cursor: Cursor) -> CursorPos {
-    CursorPos { row: cursor.row, col: cursor.col }
+    CursorPos {
+        row: cursor.row,
+        col: cursor.col,
+    }
 }

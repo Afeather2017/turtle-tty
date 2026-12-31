@@ -8,8 +8,8 @@ use super::{Color, Theme, ThemeError, DEFAULT_MINIMUM_CONTRAST};
 /// `settings.json` is JSONC, so `//` and `/* */` comments are stripped
 /// before parsing (outside string literals).
 pub(super) fn parse(text: &str) -> Result<Vec<Theme>, ThemeError> {
-    let value: serde_json::Value = serde_json::from_str(&strip_comments(text))
-        .map_err(|e| ThemeError::Json(e.to_string()))?;
+    let value: serde_json::Value =
+        serde_json::from_str(&strip_comments(text)).map_err(|e| ThemeError::Json(e.to_string()))?;
     let obj = value
         .as_object()
         .ok_or_else(|| ThemeError::Json("expected a JSON object".into()))?;
@@ -118,7 +118,9 @@ fn parse_scheme(obj: &serde_json::Map<String, serde_json::Value>) -> Result<Them
     theme.selection_foreground = None;
 
     // black…white -> slots 0–7; brightBlack…brightWhite -> slots 8–15.
-    const NORMAL: [&str; 8] = ["black", "red", "green", "yellow", "blue", "purple", "cyan", "white"];
+    const NORMAL: [&str; 8] = [
+        "black", "red", "green", "yellow", "blue", "purple", "cyan", "white",
+    ];
     const BRIGHT: [&str; 8] = [
         "brightBlack",
         "brightRed",
@@ -207,7 +209,10 @@ mod tests {
         assert_eq!(campbell.background, Color::rgb(0x0C, 0x0C, 0x0C));
         assert_eq!(campbell.foreground, Color::rgb(0xCC, 0xCC, 0xCC));
         assert_eq!(campbell.cursor, Some(Color::rgb(0xFF, 0xFF, 0xFF)));
-        assert_eq!(campbell.selection_background, Some(Color::rgb(0xFF, 0xFF, 0xFF)));
+        assert_eq!(
+            campbell.selection_background,
+            Some(Color::rgb(0xFF, 0xFF, 0xFF))
+        );
         assert_eq!(campbell.ansi.len(), 16);
         assert_eq!(campbell.ansi[1], Color::rgb(0xC5, 0x0F, 0x1F));
         assert_eq!(campbell.ansi[8], Color::rgb(0x76, 0x76, 0x76));
@@ -233,8 +238,8 @@ mod tests {
 
     #[test]
     fn accepts_rgba_and_short_hex() {
-        let themes =
-            parse(r##"{"schemes":[{"name":"A","background":"#1e1e2eff","red":"#f38"}]}"##).expect("parse");
+        let themes = parse(r##"{"schemes":[{"name":"A","background":"#1e1e2eff","red":"#f38"}]}"##)
+            .expect("parse");
         assert_eq!(themes[0].background, Color::rgb(0x1E, 0x1E, 0x2E));
         assert_eq!(themes[0].ansi[1], Color::rgb(0xFF, 0x33, 0x88));
     }

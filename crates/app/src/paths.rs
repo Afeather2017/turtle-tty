@@ -25,7 +25,8 @@ impl AppPaths {
         let config_dir = turtle_tty_config::config_dir();
         let state_dir = turtle_tty_config::state_dir();
         let themes_dir = turtle_tty_config::themes_dir();
-        let (pipe_name, token_path) = turtle_tty_ipc::window_endpoint(std::process::id()).unwrap_or_default();
+        let (pipe_name, token_path) =
+            turtle_tty_ipc::window_endpoint(std::process::id()).unwrap_or_default();
         AppPaths {
             config_dir,
             state_dir,

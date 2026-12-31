@@ -9,12 +9,11 @@ use std::collections::HashMap;
 
 use windows::core::PCWSTR;
 use windows::Win32::Graphics::Gdi::{
-    CreateCompatibleDC, CreateFontW, DeleteDC, DeleteObject, ExtTextOutW,
-    GetCharABCWidthsFloatW, GetGlyphIndicesW, GetTextFaceW, GetTextMetricsW, SelectObject,
-    SetBkMode, SetTextColor, ABCFLOAT, ANTIALIASED_QUALITY, CLEARTYPE_QUALITY,
-    CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET, ETO_OPTIONS, FONT_QUALITY, HDC, HGDIOBJ, HFONT,
-    NONANTIALIASED_QUALITY, OUT_DEFAULT_PRECIS, TEXTMETRICW, TMPF_FLAGS, TMPF_FIXED_PITCH,
-    TRANSPARENT,
+    CreateCompatibleDC, CreateFontW, DeleteDC, DeleteObject, ExtTextOutW, GetCharABCWidthsFloatW,
+    GetGlyphIndicesW, GetTextFaceW, GetTextMetricsW, SelectObject, SetBkMode, SetTextColor,
+    ABCFLOAT, ANTIALIASED_QUALITY, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, DEFAULT_CHARSET,
+    ETO_OPTIONS, FONT_QUALITY, HDC, HFONT, HGDIOBJ, NONANTIALIASED_QUALITY, OUT_DEFAULT_PRECIS,
+    TEXTMETRICW, TMPF_FIXED_PITCH, TMPF_FLAGS, TRANSPARENT,
 };
 
 use crate::colorref;
@@ -92,7 +91,12 @@ impl FontCache {
         if dc.is_invalid() {
             return Err("CreateCompatibleDC failed (no usable display session?)".to_string());
         }
-        Ok(FontCache { dc, fonts: Vec::new(), keys: HashMap::new(), selected: u16::MAX })
+        Ok(FontCache {
+            dc,
+            fonts: Vec::new(),
+            keys: HashMap::new(),
+            selected: u16::MAX,
+        })
     }
 
     /// Number of fonts in the cache.
@@ -120,8 +124,13 @@ impl FontCache {
         italic: bool,
         quality: TextQuality,
     ) -> Result<u16, String> {
-        let key =
-            FontKey { family: family.into(), em_height, weight, italic, quality: quality as u8 };
+        let key = FontKey {
+            family: family.into(),
+            em_height,
+            weight,
+            italic,
+            quality: quality as u8,
+        };
         if let Some(&id) = self.keys.get(&key) {
             return Ok(id);
         }
@@ -183,8 +192,7 @@ impl FontCache {
                 1, // GGI_MARK_NONEXISTING_GLYPHS
             )
         };
-        got == text.len() as u32
-            && indices[..text.len()].iter().all(|&g| g != 0xFFFF)
+        got == text.len() as u32 && indices[..text.len()].iter().all(|&g| g != 0xFFFF)
     }
 
     /// Cell width for this font: `tmAveCharWidth` for fixed-pitch fonts, otherwise
@@ -272,14 +280,18 @@ impl FontCache {
         unsafe { SelectObject(self.dc, old) };
         if !ok.as_bool() || tm.tmHeight <= 0 || face_len <= 0 {
             // SAFETY: owned handle that will not be stored.
-            unsafe { let _ = DeleteObject(HGDIOBJ(handle.0)); }
+            unsafe {
+                let _ = DeleteObject(HGDIOBJ(handle.0));
+            }
             return Err(format!("font '{family}' could not be initialised"));
         }
         let nul = face.iter().position(|&c| c == 0).unwrap_or(face.len());
         let actual = String::from_utf16_lossy(&face[..nul]);
         if !faces_match(family, &actual) {
             // SAFETY: owned handle that will not be stored.
-            unsafe { let _ = DeleteObject(HGDIOBJ(handle.0)); }
+            unsafe {
+                let _ = DeleteObject(HGDIOBJ(handle.0));
+            }
             return Err(format!(
                 "font family '{family}' not found (GDI would substitute '{actual}')"
             ));
@@ -340,7 +352,10 @@ fn faces_match(requested: &str, actual: &str) -> bool {
         return true;
     }
     let ascii = |s: &str| -> String {
-        s.chars().filter(|c| c.is_ascii_alphanumeric()).map(|c| c.to_ascii_lowercase()).collect()
+        s.chars()
+            .filter(|c| c.is_ascii_alphanumeric())
+            .map(|c| c.to_ascii_lowercase())
+            .collect()
     };
     let (r, a) = (ascii(requested), ascii(actual));
     !r.is_empty() && r == a

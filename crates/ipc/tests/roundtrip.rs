@@ -354,8 +354,9 @@ fn stop_removes_the_token_and_closes_the_pipe() {
     assert!(client.is_err(), "no client can connect after stop");
     // Recreating the server on the same name must work (old instances closed).
     let dir = token_path.parent().unwrap().to_path_buf();
-    let server2 = turtle_tty_ipc::IpcServer::start_on(&pipe, &token_path, Box::new(FakeBackend::new()))
-        .expect("the name is free again");
+    let server2 =
+        turtle_tty_ipc::IpcServer::start_on(&pipe, &token_path, Box::new(FakeBackend::new()))
+            .expect("the name is free again");
     let client2 = IpcClient::connect_to(&pipe, &token_path).expect("reconnect");
     assert!(client2.request(&Request::Ping).expect("ping").ok);
     drop(client2);

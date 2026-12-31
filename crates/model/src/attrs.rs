@@ -122,7 +122,9 @@ impl Attrs {
             (14, "wide"),
             (15, "spacer"),
         ];
-        ALL.into_iter().filter(move |&(bit, _)| self.0 & (1 << bit) != 0).map(|(_, name)| name)
+        ALL.into_iter()
+            .filter(move |&(bit, _)| self.0 & (1 << bit) != 0)
+            .map(|(_, name)| name)
     }
 }
 
@@ -131,7 +133,9 @@ impl fmt::Debug for Attrs {
         if self.is_empty() {
             f.write_str("Attrs()")
         } else {
-            f.debug_tuple("Attrs").field(&self.names().collect::<Vec<_>>()).finish()
+            f.debug_tuple("Attrs")
+                .field(&self.names().collect::<Vec<_>>())
+                .finish()
         }
     }
 }
@@ -147,7 +151,10 @@ mod tests {
         assert!(!a.contains(Attrs::ITALIC));
         assert!(a.intersects(Attrs::ANY_UNDERLINE));
         assert!(!a.intersects(Attrs::BLINK));
-        assert_eq!(a.without(Attrs::ANY_UNDERLINE), Attrs(Attrs::BOLD.0 | Attrs::SPACER.0));
+        assert_eq!(
+            a.without(Attrs::ANY_UNDERLINE),
+            Attrs(Attrs::BOLD.0 | Attrs::SPACER.0)
+        );
         assert_eq!(a.union(Attrs::ITALIC).without(a), Attrs::ITALIC);
         assert!(Attrs::EMPTY.is_empty());
     }
@@ -164,7 +171,12 @@ mod tests {
         ] {
             assert_eq!(style.attrs().underline(), Some(style));
             assert!(Attrs::ANY_UNDERLINE.contains(style.attrs()));
-            assert_eq!(Attrs::BOLD.union(style.attrs()).without(Attrs::ANY_UNDERLINE), Attrs::BOLD);
+            assert_eq!(
+                Attrs::BOLD
+                    .union(style.attrs())
+                    .without(Attrs::ANY_UNDERLINE),
+                Attrs::BOLD
+            );
         }
         assert_eq!(
             Attrs::from_bits(Underline::Single.attrs().0 | Underline::Curly.attrs().0).underline(),

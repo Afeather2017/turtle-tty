@@ -93,11 +93,11 @@ pub use client::IpcClient;
 pub use dispatch::{handle_request, poll_wait, VERSION};
 pub use dispatcher::{UiBackend, UiDispatcher, UiHandler, WAKE_MESSAGE};
 pub use keys::{key_notation_help, parse_key_stroke, parse_key_strokes, KeyStroke};
-pub use pipe::{window_endpoint, window_clients, default_token_path, new_session_id, pipe_name};
+pub use pipe::{default_token_path, new_session_id, pipe_name, window_clients, window_endpoint};
 pub use schema::{
     normalize_send_text, ApiError, CaptureData, CaptureFormat, CaptureResult, CellDto, CursorPos,
-    Envelope, ErrorCode, GUI_NOT_RUNNING_HINT, IpcError, PingResult, PROTOCOL_VERSION,
-    Request, Response, SendInput, SessionInfo, SessionKind, SessionsResult, ThemeInfo,
+    Envelope, ErrorCode, IpcError, PingResult, Request, Response, SendInput, SessionInfo,
+    SessionKind, SessionsResult, ThemeInfo, GUI_NOT_RUNNING_HINT, PROTOCOL_VERSION,
 };
 pub use server::IpcServer;
 

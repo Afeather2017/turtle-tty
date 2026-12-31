@@ -59,7 +59,11 @@ pub enum Request {
         absent: bool,
     },
     /// Resizes the grid of a session.
-    Resize { session: String, cols: u16, rows: u16 },
+    Resize {
+        session: String,
+        cols: u16,
+        rows: u16,
+    },
     /// Closes a session.
     Close { session: String },
     /// Quits the GUI.
@@ -125,7 +129,11 @@ impl Response {
 
     /// A failure response.
     pub fn err(error: &IpcError) -> Response {
-        Response { ok: false, result: None, error: Some(ApiError::from_error(error)) }
+        Response {
+            ok: false,
+            result: None,
+            error: Some(ApiError::from_error(error)),
+        }
     }
 
     /// Unwraps into the raw result value, or the [`IpcError`] it encodes.
@@ -135,7 +143,9 @@ impl Response {
         } else {
             match self.error {
                 Some(err) => Err(err.into_error()),
-                None => Err(IpcError::internal("the GUI returned an error without details")),
+                None => Err(IpcError::internal(
+                    "the GUI returned an error without details",
+                )),
             }
         }
     }
@@ -231,7 +241,11 @@ pub struct IpcError {
 impl IpcError {
     /// Builds an error of `code` with `message`.
     pub fn new(code: ErrorCode, message: impl Into<String>) -> IpcError {
-        IpcError { code, message: message.into(), payload: None }
+        IpcError {
+            code,
+            message: message.into(),
+            payload: None,
+        }
     }
 
     /// `bad_request`.

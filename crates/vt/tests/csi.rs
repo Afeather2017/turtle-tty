@@ -10,7 +10,14 @@ fn cup_omitted_and_zero_params_mean_one() {
     let mut t = sized(20, 10);
     feed(&mut t, b"\x1b[5;7H"); // move somewhere
     assert_eq!((t.screen().cursor().row, t.screen().cursor().col), (4, 6));
-    for seq in ["\x1b[H", "\x1b[;H", "\x1b[0;0H", "\x1b[1;1H", "\x1b[0;H", "\x1b[;0H"] {
+    for seq in [
+        "\x1b[H",
+        "\x1b[;H",
+        "\x1b[0;0H",
+        "\x1b[1;1H",
+        "\x1b[0;H",
+        "\x1b[;0H",
+    ] {
         feed(&mut t, seq.as_bytes());
         let c = t.screen().cursor();
         assert_eq!((c.row, c.col), (0, 0), "seq {seq}");
@@ -137,7 +144,7 @@ fn il_dl_move_within_the_region() {
     feed(&mut t, b"1\r\n2\r\n3\r\n4\r\n5");
     feed(&mut t, b"\x1b[2;3r");
     feed(&mut t, b"\x1b[1;1H\x1b[1L");
-    assert_screen(&t, &["1", "2", "3", "4", "5"], );
+    assert_screen(&t, &["1", "2", "3", "4", "5"]);
     feed(&mut t, b"\x1b[1;1H\x1b[1M");
     assert_screen(&t, &["1", "2", "3", "4", "5"]);
 }
@@ -199,7 +206,11 @@ fn origin_mode_addresses_within_the_region() {
     feed(&mut t, b"\x1b[1;1H");
     assert_eq!(t.screen().cursor().row, 2);
     feed(&mut t, b"\x1b[99;99H");
-    assert_eq!((t.screen().cursor().row, t.screen().cursor().col), (5, 9), "clamped to the region");
+    assert_eq!(
+        (t.screen().cursor().row, t.screen().cursor().col),
+        (5, 9),
+        "clamped to the region"
+    );
     // Printing is unaffected in columns; VPA is region-relative.
     feed(&mut t, b"\x1b[1d");
     assert_eq!(t.screen().cursor().row, 2);
@@ -218,7 +229,11 @@ fn lf_at_region_bottom_scrolls_only_the_region() {
     feed(&mut t, b"\x1b[4;1H"); // bottom of region
     feed(&mut t, b"\r\nX");
     assert_screen(&t, &["1", "3", "4", "X", "5"]);
-    assert_eq!(t.screen().history_len(), 0, "region scrolls do not reach the scrollback");
+    assert_eq!(
+        t.screen().history_len(),
+        0,
+        "region scrolls do not reach the scrollback"
+    );
 }
 
 #[test]
@@ -273,9 +288,16 @@ fn decstr_soft_reset() {
 #[test]
 fn unknown_csi_and_esc_are_consumed() {
     let mut t = sized(10, 5);
-    feed(&mut t, b"a\x1b[?999999$}zb\x1b[=1!2wc\x1bT d\x1b[3\x1b[1;1He");
+    feed(
+        &mut t,
+        b"a\x1b[?999999$}zb\x1b[=1!2wc\x1bT d\x1b[3\x1b[1;1He",
+    );
     // The trailing CUP homes the cursor, so the last 'e' overwrites the 'a'.
-    assert_eq!(row(&t, 0), "ezbc d", "unknown finals consume silently; nothing leaks");
+    assert_eq!(
+        row(&t, 0),
+        "ezbc d",
+        "unknown finals consume silently; nothing leaks"
+    );
     let c = t.screen().cursor();
     assert_eq!((c.row, c.col), (0, 1), "the final H executed");
 }
@@ -293,7 +315,11 @@ fn long_param_lists_are_tolerated() {
     let c = t.screen().cursor();
     // CUP reads the first two params (0 and 1) and homes; the other 62 are
     // consumed without losing sync.
-    assert_eq!((c.row, c.col), (0, 0), "extra params ignored, sequence in sync");
+    assert_eq!(
+        (c.row, c.col),
+        (0, 0),
+        "extra params ignored, sequence in sync"
+    );
 }
 
 #[test]
@@ -332,7 +358,11 @@ fn can_sub_abort_sequences() {
     feed(&mut t, b"\x1b[3;5\x18H");
     assert_ne!(t.screen().cursor().col, 4, "CAN aborted the sequence");
     feed(&mut t, b"H");
-    assert_eq!((t.screen().cursor().row, t.screen().cursor().col), (0, 2), "both Hs printed after CAN");
+    assert_eq!(
+        (t.screen().cursor().row, t.screen().cursor().col),
+        (0, 2),
+        "both Hs printed after CAN"
+    );
 }
 
 #[test]

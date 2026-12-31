@@ -26,7 +26,12 @@ pub struct KeyStroke {
 impl KeyStroke {
     /// A plain key without modifiers.
     pub fn plain(key: impl Into<String>) -> KeyStroke {
-        KeyStroke { key: key.into(), ctrl: false, shift: false, alt: false }
+        KeyStroke {
+            key: key.into(),
+            ctrl: false,
+            shift: false,
+            alt: false,
+        }
     }
 
     /// The canonical notation (`Display`): modifiers in `ctrl+shift+alt`
@@ -96,7 +101,12 @@ pub fn parse_key_stroke(text: &str) -> Result<KeyStroke, String> {
     if text.is_empty() {
         return Err("empty key stroke".to_string());
     }
-    let mut stroke = KeyStroke { key: String::new(), ctrl: false, shift: false, alt: false };
+    let mut stroke = KeyStroke {
+        key: String::new(),
+        ctrl: false,
+        shift: false,
+        alt: false,
+    };
     let parts: Vec<&str> = text.split('+').collect();
     for (i, part) in parts.iter().enumerate() {
         let part = part.trim();

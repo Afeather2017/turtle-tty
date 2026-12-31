@@ -170,8 +170,7 @@ impl Serialize for Color {
 impl<'de> Deserialize<'de> for Color {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Color, D::Error> {
         let s = String::deserialize(deserializer)?;
-        Color::parse(&s)
-            .ok_or_else(|| serde::de::Error::custom(format!("invalid colour {s:?}")))
+        Color::parse(&s).ok_or_else(|| serde::de::Error::custom(format!("invalid colour {s:?}")))
     }
 }
 
@@ -213,14 +212,26 @@ mod tests {
         assert_eq!(Color::parse("#fff"), Some(Color::rgb(255, 255, 255)));
         assert_eq!(Color::parse("256:17"), Some(Color::indexed(17)));
         assert_eq!(Color::parse(" default "), Some(Color::DEFAULT));
-        for bad in ["", "nope", "#12345", "#gggggg", "rgb:1/2", "1,2", "rgb:12345/1/1"] {
+        for bad in [
+            "",
+            "nope",
+            "#12345",
+            "#gggggg",
+            "rgb:1/2",
+            "1,2",
+            "rgb:12345/1/1",
+        ] {
             assert_eq!(Color::parse(bad), None, "{bad}");
         }
     }
 
     #[test]
     fn display_and_serde_roundtrip() {
-        for c in [Color::DEFAULT, Color::indexed(9), Color::rgb(0xAB, 0xCD, 0xEF)] {
+        for c in [
+            Color::DEFAULT,
+            Color::indexed(9),
+            Color::rgb(0xAB, 0xCD, 0xEF),
+        ] {
             let s = c.to_string();
             assert_eq!(Color::parse(&s), Some(c));
             let json = serde_json::to_string(&c).unwrap();

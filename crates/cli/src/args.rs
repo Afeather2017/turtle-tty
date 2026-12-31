@@ -30,7 +30,10 @@ impl Args {
             let text = arg.to_string_lossy().into_owned();
             if let Some(rest) = text.strip_prefix("--") {
                 if let Some((name, value)) = rest.split_once('=') {
-                    out.flags.entry(name.to_string()).or_default().push(value.to_string());
+                    out.flags
+                        .entry(name.to_string())
+                        .or_default()
+                        .push(value.to_string());
                 } else {
                     // A following non-flag argument is this flag's value.
                     let next = iter.clone().next();
@@ -39,9 +42,11 @@ impl Args {
                         .unwrap_or(false);
                     if takes_value {
                         match iter.next() {
-                            Some(value) => out.flags.entry(rest.to_string()).or_default().push(
-                                value.to_string_lossy().into_owned(),
-                            ),
+                            Some(value) => out
+                                .flags
+                                .entry(rest.to_string())
+                                .or_default()
+                                .push(value.to_string_lossy().into_owned()),
                             // A trailing `--flag` with no value is a bare flag.
                             None => {
                                 out.flags.entry(rest.to_string()).or_default();
@@ -65,7 +70,10 @@ impl Args {
 
     /// The first value of `--name` (or `--name=value`).
     pub fn value(&self, name: &str) -> Option<&str> {
-        self.flags.get(name).and_then(|values| values.first()).map(String::as_str)
+        self.flags
+            .get(name)
+            .and_then(|values| values.first())
+            .map(String::as_str)
     }
 
     /// All values given for `--name` (repeatable flags, e.g. `--key K`).
@@ -101,7 +109,14 @@ mod tests {
 
     #[test]
     fn scans_flags_and_positionals() {
-        let args = Args::parse(&os(&["capture", "s1", "--scrollback", "5", "--json", "--no-trim"]));
+        let args = Args::parse(&os(&[
+            "capture",
+            "s1",
+            "--scrollback",
+            "5",
+            "--json",
+            "--no-trim",
+        ]));
         assert_eq!(args.positional, vec!["capture", "s1"]);
         assert_eq!(args.value("scrollback"), Some("5"));
         assert!(args.has("json"));

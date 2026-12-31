@@ -18,14 +18,19 @@ fn request(
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> Result<serde_json::Value, i32> {
-output_response(link.request(req), args,out,err)
+    output_response(link.request(req), args, out, err)
 }
-fn output_response(response:Result<turtle_tty_ipc::Response,turtle_tty_ipc::IpcError>,args:&Args,out:&mut dyn Write,err:&mut dyn Write)->Result<serde_json::Value,i32>{
-match response {
+fn output_response(
+    response: Result<turtle_tty_ipc::Response, turtle_tty_ipc::IpcError>,
+    args: &Args,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<serde_json::Value, i32> {
+    match response {
         Ok(resp) => {
             if args.has("json") {
-                let json = serde_json::to_string(&resp)
-                    .unwrap_or_else(|_| "{\"ok\":false}".to_string());
+                let json =
+                    serde_json::to_string(&resp).unwrap_or_else(|_| "{\"ok\":false}".to_string());
                 let _ = writeln!(out, "{json}");
                 if resp.ok {
                     Ok(resp.result.unwrap_or(serde_json::Value::Null))
@@ -59,7 +64,10 @@ fn exit_code_of_response(resp: &Response, err: &mut dyn Write) -> i32 {
 /// `turtle-tty ping`
 pub fn ping(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     if args.positional_from(1).len() > 1 {
-        let _ = writeln!(err, "turtle-tty: ping takes no arguments (see `turtle-tty help ping`)");
+        let _ = writeln!(
+            err,
+            "turtle-tty: ping takes no arguments (see `turtle-tty help ping`)"
+        );
         return exit::USAGE;
     }
     match request(link, &Request::Ping, args, out, err) {
@@ -156,7 +164,7 @@ pub fn open(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut 
             return exit::USAGE;
         }
     };
-match output_response(link.open_window(&rest[0],cols,rows),args,out,err){
+    match output_response(link.open_window(&rest[0], cols, rows), args, out, err) {
         Ok(value) => {
             if !args.has("json") {
                 let session = &value["session"];
@@ -203,7 +211,11 @@ pub fn capture(
         Ok(session) => session.id,
         Err(e) => return e.report(err),
     };
-    let format = if args.has("json") { CaptureFormat::Json } else { CaptureFormat::Text };
+    let format = if args.has("json") {
+        CaptureFormat::Json
+    } else {
+        CaptureFormat::Text
+    };
     let opts = match capture_options(args, format) {
         Ok(opts) => opts,
         Err(message) => {
@@ -271,7 +283,12 @@ pub fn send(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut 
 
     let mut keys: Vec<String> = Vec::new();
     if let Some(list) = args.value("keys") {
-        keys.extend(list.split(',').map(str::trim).filter(|k| !k.is_empty()).map(str::to_string));
+        keys.extend(
+            list.split(',')
+                .map(str::trim)
+                .filter(|k| !k.is_empty())
+                .map(str::to_string),
+        );
     }
     for key in args.values("key") {
         keys.push(key.clone());
@@ -287,11 +304,19 @@ pub fn send(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut 
 
     let enter = args.has("enter");
     if text.is_none() && keys.is_empty() && !enter {
-        let _ = writeln!(err, "turtle-tty: nothing to send (need --text, --file, --keys or --enter)");
+        let _ = writeln!(
+            err,
+            "turtle-tty: nothing to send (need --text, --file, --keys or --enter)"
+        );
         return exit::USAGE;
     }
 
-    let req = Request::Send { session, text, keys: if keys.is_empty() { None } else { Some(keys) }, enter };
+    let req = Request::Send {
+        session,
+        text,
+        keys: if keys.is_empty() { None } else { Some(keys) },
+        enter,
+    };
     match request(link, &req, args, out, err) {
         Ok(_) => exit::OK,
         Err(code) => code,
@@ -308,10 +333,13 @@ pub fn wait(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut 
         );
         return exit::USAGE;
     }
-    let (pattern, session) = (rest[1].clone(), match resolve_session(link, &rest[0], err) {
-        Ok(session) => session.id,
-        Err(e) => return e.report(err),
-    });
+    let (pattern, session) = (
+        rest[1].clone(),
+        match resolve_session(link, &rest[0], err) {
+            Ok(session) => session.id,
+            Err(e) => return e.report(err),
+        },
+    );
     let timeout_secs = match args.int_value("timeout") {
         Ok(Some(v)) if v >= 0 => v as u64,
         Ok(Some(v)) => {
@@ -346,10 +374,14 @@ pub fn wait(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write, err: &mut 
     match link.request(&req) {
         Ok(resp) => {
             if args.has("json") {
-                let json = serde_json::to_string(&resp)
-                    .unwrap_or_else(|_| "{\"ok\":false}".to_string());
+                let json =
+                    serde_json::to_string(&resp).unwrap_or_else(|_| "{\"ok\":false}".to_string());
                 let _ = writeln!(out, "{json}");
-                return if resp.ok { exit::OK } else { exit_code_of_response(&resp, err) };
+                return if resp.ok {
+                    exit::OK
+                } else {
+                    exit_code_of_response(&resp, err)
+                };
             }
             match resp.into_result() {
                 Ok(value) => {
@@ -395,7 +427,10 @@ pub fn resize(
             (c as u16, r as u16)
         }
         (Ok(Some(_)), Ok(Some(_))) => {
-            let _ = writeln!(err, "turtle-tty: --cols must be 1..=1000 and --rows 1..=500");
+            let _ = writeln!(
+                err,
+                "turtle-tty: --cols must be 1..=1000 and --rows 1..=500"
+            );
             return exit::USAGE;
         }
         (Ok(None), Ok(None)) => {
@@ -415,7 +450,11 @@ pub fn resize(
         Ok(session) => session.id,
         Err(e) => return e.report(err),
     };
-    let req = Request::Resize { session, cols, rows };
+    let req = Request::Resize {
+        session,
+        cols,
+        rows,
+    };
     match request(link, &req, args, out, err) {
         Ok(_) => exit::OK,
         Err(code) => code,
@@ -456,12 +495,14 @@ pub fn resolve_session(
     arg: &str,
     _err: &mut dyn Write,
 ) -> Result<SessionInfo, CliError> {
-    let resp = link
-        .request(&Request::Sessions)
-        .map_err(|e| CliError { code: crate::exit_code_for(e.code), message: e.message })?;
-    let value = resp
-        .into_result()
-        .map_err(|e| CliError { code: crate::exit_code_for(e.code), message: e.message })?;
+    let resp = link.request(&Request::Sessions).map_err(|e| CliError {
+        code: crate::exit_code_for(e.code),
+        message: e.message,
+    })?;
+    let value = resp.into_result().map_err(|e| CliError {
+        code: crate::exit_code_for(e.code),
+        message: e.message,
+    })?;
     let sessions: Vec<SessionInfo> = serde_json::from_value(value["sessions"].clone())
         .map_err(|e| CliError::error(format!("the GUI sent a malformed session list: {e}")))?;
 
@@ -469,8 +510,10 @@ pub fn resolve_session(
         return Ok(hit.clone());
     }
     let by_title: Vec<&SessionInfo> = sessions.iter().filter(|s| s.title == arg).collect();
-    let by_profile: Vec<&SessionInfo> =
-        sessions.iter().filter(|s| s.profile.as_deref() == Some(arg)).collect();
+    let by_profile: Vec<&SessionInfo> = sessions
+        .iter()
+        .filter(|s| s.profile.as_deref() == Some(arg))
+        .collect();
     let mut matches: Vec<&SessionInfo> = by_title;
     for profile_match in by_profile {
         if !matches.iter().any(|m| m.id == profile_match.id) {
@@ -484,7 +527,11 @@ pub fn resolve_session(
         ))),
         n => Err(CliError::usage(format!(
             "{arg:?} matches {n} sessions ({}); be more specific",
-            matches.iter().map(|s| s.id.as_str()).collect::<Vec<_>>().join(", ")
+            matches
+                .iter()
+                .map(|s| s.id.as_str())
+                .collect::<Vec<_>>()
+                .join(", ")
         ))),
     }
 }
@@ -498,7 +545,9 @@ pub fn with_session(
 ) -> Result<serde_json::Value, i32> {
     match resolve_session(link, arg, err) {
         Ok(session) => match link.request(&build(&session.id)) {
-            Ok(resp) => resp.into_result().map_err(|e| fail(err, e.code, &e.message)),
+            Ok(resp) => resp
+                .into_result()
+                .map_err(|e| fail(err, e.code, &e.message)),
             Err(e) => Err(fail(err, e.code, &e.message)),
         },
         Err(e) => Err(e.report(err)),

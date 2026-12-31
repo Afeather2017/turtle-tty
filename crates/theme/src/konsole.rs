@@ -176,7 +176,10 @@ Wallpaper=
 
     #[test]
     fn sparse_ansi_keeps_gaps() {
-        let t = parse("[Color2]\nColor=1,2,3\n[Color2Intense]\nColor=4,5,6\n[Background]\nColor=0,0,0\n").expect("parse");
+        let t = parse(
+            "[Color2]\nColor=1,2,3\n[Color2Intense]\nColor=4,5,6\n[Background]\nColor=0,0,0\n",
+        )
+        .expect("parse");
         assert_eq!(t.ansi.len(), 11);
         assert_eq!(t.ansi[0], Color::DEFAULT);
         assert_eq!(t.ansi[2], Color::rgb(1, 2, 3));

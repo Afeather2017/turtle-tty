@@ -5,13 +5,13 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use crate::spawn_local;
 use turtle_tty_config::{Config, Profile};
 use turtle_tty_ipc::{
     capture_screen, normalize_send_text, parse_key_stroke, CaptureData, CaptureFormat,
     CaptureOptions, KeyStroke,
 };
 use turtle_tty_transport::{Control, Reader, Session, Writer};
-use crate::spawn_local;
 use turtle_tty_vt::Terminal;
 
 use crate::args::Args;
@@ -33,12 +33,14 @@ pub fn run(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
 fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i32, CliError> {
     let rest = args.positional_from(1);
     if rest.len() != 1 {
-        return Err(CliError::usage("usage: turtle-tty run <profile> [options] (see `turtle-tty help run`)"));
+        return Err(CliError::usage(
+            "usage: turtle-tty run <profile> [options] (see `turtle-tty help run`)",
+        ));
     }
     let profile_name = &rest[0];
 
-    let loaded =
-        Config::load_from(&turtle_tty_config::config_file()).map_err(|e| CliError::error(format!("{e}")))?;
+    let loaded = Config::load_from(&turtle_tty_config::config_file())
+        .map_err(|e| CliError::error(format!("{e}")))?;
     let general = loaded.config.general.clone();
     let profile = loaded
         .config
@@ -62,7 +64,11 @@ fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i
     };
     let scrollback = match args.int_value("scrollback") {
         Ok(Some(v)) if v >= 0 => v as usize,
-        Ok(Some(v)) => return Err(CliError::usage(format!("--scrollback must be >= 0, got {v}"))),
+        Ok(Some(v)) => {
+            return Err(CliError::usage(format!(
+                "--scrollback must be >= 0, got {v}"
+            )))
+        }
         Ok(None) => 0,
         Err(m) => return Err(CliError::usage(m)),
     };
@@ -93,8 +99,7 @@ fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i
     }
     if let Some(keys) = args.value("keys") {
         for notation in keys.split(',').map(str::trim).filter(|k| !k.is_empty()) {
-            let stroke =
-                parse_key_stroke(notation).map_err(|e| CliError::usage(format!("{e}")))?;
+            let stroke = parse_key_stroke(notation).map_err(|e| CliError::usage(format!("{e}")))?;
             match stroke_to_bytes(&stroke) {
                 Some(bytes) => input.extend_from_slice(&bytes),
                 None => {
@@ -124,7 +129,11 @@ fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i
     let capture_opts = CaptureOptions {
         scrollback,
         last_command: args.has("last-command"),
-        format: if cells { CaptureFormat::Json } else { CaptureFormat::Text },
+        format: if cells {
+            CaptureFormat::Json
+        } else {
+            CaptureFormat::Text
+        },
         trailing_blank_rows: false,
     };
 
@@ -136,10 +145,17 @@ fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i
             .terminal
             .lock()
             .map_err(|_| CliError::error("the terminal lock died"))?;
-        (terminal.cursor().col as usize, terminal.screen().cols() as usize)
+        (
+            terminal.cursor().col as usize,
+            terminal.screen().cols() as usize,
+        )
     };
     if !input.is_empty() {
-        let encoding = profile.encoding.as_deref().and_then(turtle_tty_vt::Encoding::from_name).unwrap_or_default();
+        let encoding = profile
+            .encoding
+            .as_deref()
+            .and_then(turtle_tty_vt::Encoding::from_name)
+            .unwrap_or_default();
         send_bytes(&session, &encoding.encode_input(&input))?;
     }
     let mut matched = true;
@@ -152,14 +168,20 @@ fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i
     // ---- capture + print -------------------------------------------------
     let exit_status = session.control.exit_status().map(|s| s.to_string());
     let data = {
-        let terminal = session.terminal.lock().map_err(|_| CliError::error("the terminal lock died"))?;
+        let terminal = session
+            .terminal
+            .lock()
+            .map_err(|_| CliError::error("the terminal lock died"))?;
         capture_screen(&terminal.screen(), &capture_opts)
     };
-    let data = CaptureData { exit: exit_status, ..data };
+    let data = CaptureData {
+        exit: exit_status,
+        ..data
+    };
     if cells {
         // The full cell grid (`--cells` beats `--json`).
-        let json = serde_json::to_string_pretty(&data)
-            .map_err(|e| CliError::error(format!("{e}")))?;
+        let json =
+            serde_json::to_string_pretty(&data).map_err(|e| CliError::error(format!("{e}")))?;
         let _ = writeln!(out, "{json}");
     } else if args.has("json") {
         // Compact document: the text capture, not a 120x36 grid of cells.
@@ -171,8 +193,8 @@ fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i
             "exit": data.exit,
             "text": data.text.clone().unwrap_or_default(),
         });
-        let json = serde_json::to_string_pretty(&doc)
-            .map_err(|e| CliError::error(format!("{e}")))?;
+        let json =
+            serde_json::to_string_pretty(&doc).map_err(|e| CliError::error(format!("{e}")))?;
         let _ = writeln!(out, "{json}");
     } else {
         match data.text.clone() {
@@ -197,7 +219,10 @@ fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i
 }
 
 /// Initial grid size: `--cols/--rows`, else the general defaults.
-fn size_from_args(general: &turtle_tty_config::General, args: &Args) -> Result<(u16, u16), CliError> {
+fn size_from_args(
+    general: &turtle_tty_config::General,
+    args: &Args,
+) -> Result<(u16, u16), CliError> {
     let cols = match args.int_value("cols") {
         Ok(Some(v)) if (1..=1000).contains(&v) => v as u16,
         Ok(Some(v)) => return Err(CliError::usage(format!("--cols must be 1..=1000, got {v}"))),
@@ -231,9 +256,17 @@ fn wire_up(
     profile: &Profile,
     general: &turtle_tty_config::General,
 ) -> Result<HeadlessSession, CliError> {
-    let Session { reader, writer, control } = session;
+    let Session {
+        reader,
+        writer,
+        control,
+    } = session;
     let mut term = Terminal::new(cols, rows, general.scrollback_lines);
-    if let Some(encoding) = profile.encoding.as_deref().and_then(turtle_tty_vt::Encoding::from_name) {
+    if let Some(encoding) = profile
+        .encoding
+        .as_deref()
+        .and_then(turtle_tty_vt::Encoding::from_name)
+    {
         term.set_encoding(encoding);
     }
     let terminal = Arc::new(Mutex::new(term));
@@ -266,14 +299,26 @@ fn wire_up(
             done_tx.send(()).ok();
         });
     match spawned {
-        Ok(_) => Ok(HeadlessSession { terminal, writer, control, done: done_rx }),
-        Err(e) => Err(CliError::error(format!("cannot spawn the reader thread: {e}"))),
+        Ok(_) => Ok(HeadlessSession {
+            terminal,
+            writer,
+            control,
+            done: done_rx,
+        }),
+        Err(e) => Err(CliError::error(format!(
+            "cannot spawn the reader thread: {e}"
+        ))),
     }
 }
 
 fn send_bytes(session: &HeadlessSession, bytes: &[u8]) -> Result<(), CliError> {
-    let mut writer = session.writer.lock().map_err(|_| CliError::error("the writer lock died"))?;
-    writer.write_all(bytes).map_err(|e| CliError::error(format!("cannot send: {e}")))
+    let mut writer = session
+        .writer
+        .lock()
+        .map_err(|_| CliError::error("the writer lock died"))?;
+    writer
+        .write_all(bytes)
+        .map_err(|e| CliError::error(format!("cannot send: {e}")))
 }
 
 /// Polls the emulator's screen until `regex` matches the capture text.
@@ -297,7 +342,8 @@ fn wait_for(
         trailing_blank_rows: false,
     };
     let tail = echo_tail(typed, send_col, cols);
-    let deadline = Instant::now().checked_add(Duration::from_millis(timeout_ms.max(1)))
+    let deadline = Instant::now()
+        .checked_add(Duration::from_millis(timeout_ms.max(1)))
         .ok_or_else(|| CliError::usage("--timeout is too large"))?;
     loop {
         let text = {
@@ -305,7 +351,9 @@ fn wait_for(
                 .terminal
                 .lock()
                 .map_err(|_| CliError::error("the terminal lock died"))?;
-            capture_screen(&terminal.screen(), &opts).text.unwrap_or_default()
+            capture_screen(&terminal.screen(), &opts)
+                .text
+                .unwrap_or_default()
         };
         if matches_after_echo(&text, regex, &tail) {
             return Ok(true);
@@ -383,7 +431,11 @@ impl Drop for HeadlessSession {
 /// (same mapping a GUI would use; here with the default modes).
 pub fn stroke_to_bytes(stroke: &KeyStroke) -> Option<Vec<u8>> {
     use turtle_tty_vt::{encode_key, Key, Mods};
-    let mods = Mods { shift: stroke.shift, ctrl: stroke.ctrl, alt: stroke.alt };
+    let mods = Mods {
+        shift: stroke.shift,
+        ctrl: stroke.ctrl,
+        alt: stroke.alt,
+    };
     let key = match stroke.key.as_str() {
         "enter" => Key::Enter,
         "tab" => Key::Tab,
@@ -401,9 +453,12 @@ pub fn stroke_to_bytes(stroke: &KeyStroke) -> Option<Vec<u8>> {
         "down" => Key::Down,
         "space" => Key::Char(' '),
         "+" => Key::Char('+'),
-        name if name.len() >= 2 && name.starts_with('f') => {
-            Key::F(name[1..].parse::<u8>().ok().filter(|n| (1..=12).contains(n))?)
-        }
+        name if name.len() >= 2 && name.starts_with('f') => Key::F(
+            name[1..]
+                .parse::<u8>()
+                .ok()
+                .filter(|n| (1..=12).contains(n))?,
+        ),
         other if other.chars().count() == 1 => Key::Char(other.chars().next()?),
         _ => return None,
     };
@@ -464,10 +519,19 @@ mod tests {
         let echo_re = regex::Regex::new("xxxxx").expect("re");
         let out_re = regex::Regex::new("OUTPUT_LINE").expect("re");
         let tail = echo_tail(&typed, 2, 80);
-        assert!(tail.len() < typed.len(), "the tail is only the last row: {tail:?}");
-        assert!(matches_after_echo(&text, &out_re, &tail), "output matched after the wrap");
+        assert!(
+            tail.len() < typed.len(),
+            "the tail is only the last row: {tail:?}"
+        );
+        assert!(
+            matches_after_echo(&text, &out_re, &tail),
+            "output matched after the wrap"
+        );
         // The echoed input's own x-run is on screen but must not count.
-        assert!(!matches_after_echo(&text, &echo_re, &tail), "echo content excluded");
+        assert!(
+            !matches_after_echo(&text, &echo_re, &tail),
+            "echo content excluded"
+        );
         // Only the echo (no output): neither matches.
         let echo_only = screen_text(80, 24, "> ", &typed, "");
         assert!(!matches_after_echo(&echo_only, &out_re, &tail));
@@ -479,7 +543,11 @@ mod tests {
         let text = "some output\nmore";
         let re = regex::Regex::new("more").expect("re");
         assert!(matches_after_echo(text, &re, ""));
-        assert!(!matches_after_echo(text, &regex::Regex::new("zzz").expect("re"), ""));
+        assert!(!matches_after_echo(
+            text,
+            &regex::Regex::new("zzz").expect("re"),
+            ""
+        ));
     }
 
     #[test]

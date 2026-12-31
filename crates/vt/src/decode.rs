@@ -127,7 +127,9 @@ pub(crate) fn decode_chunk(dec: &mut encoding_rs::Decoder, bytes: &[u8], out: &m
             return;
         }
         // `decode_to_string` never grows the String: give it the room it asks for.
-        let max = dec.max_utf8_buffer_length(rest.len()).unwrap_or_else(|| rest.len() * 4);
+        let max = dec
+            .max_utf8_buffer_length(rest.len())
+            .unwrap_or_else(|| rest.len() * 4);
         let spare = out.capacity() - out.len();
         out.reserve(max.saturating_sub(spare));
         let (result, used, _) = dec.decode_to_string(rest, out, false);
@@ -190,7 +192,10 @@ mod tests {
         }
         for cut1 in 0..=bytes.len() {
             for cut2 in cut1..=bytes.len() {
-                assert_eq!(run(&[&bytes[..cut1], &bytes[cut1..cut2], &bytes[cut2..]]), "a中😀z");
+                assert_eq!(
+                    run(&[&bytes[..cut1], &bytes[cut1..cut2], &bytes[cut2..]]),
+                    "a中😀z"
+                );
             }
         }
     }
@@ -224,7 +229,11 @@ mod tests {
         for (input, want) in cases {
             // Same result whichever way the bytes are split into chunks.
             for cut in 0..=input.len() {
-                assert_eq!(run(&[&input[..cut], &input[cut..]]), *want, "{input:02x?} cut {cut}");
+                assert_eq!(
+                    run(&[&input[..cut], &input[cut..]]),
+                    *want,
+                    "{input:02x?} cut {cut}"
+                );
             }
             assert_eq!(run(&[input]), *want, "{input:02x?}");
         }

@@ -60,7 +60,10 @@ fn config_path_show_get_set_validate() {
     assert!(out.contains("does not exist yet"), "{out}");
     assert!(out.contains("scrollback_lines"), "{out}");
     // No dangling [profiles] header for the (empty) profile map.
-    assert!(!out.contains("[profiles]"), "no empty [profiles] header: {out}");
+    assert!(
+        !out.contains("[profiles]"),
+        "no empty [profiles] header: {out}"
+    );
 
     // seed a config with comments
     std::fs::write(guard.config_file(), WITH_COMMENTS).expect("write");
@@ -86,7 +89,10 @@ fn config_path_show_get_set_validate() {
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("theme"), "{out}");
     let text = std::fs::read_to_string(guard.config_file()).expect("read");
-    assert!(text.contains("# my personal config"), "comments lost:\n{text}");
+    assert!(
+        text.contains("# my personal config"),
+        "comments lost:\n{text}"
+    );
     assert!(text.contains("Nord"), "{text}");
     assert!(matches!(
         link.borrow().seen.last(),
@@ -102,7 +108,11 @@ fn config_path_show_get_set_validate() {
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("is valid"), "{out}");
 
-    for body in ["kind = 'ssh'", "host = 'example.org'", "remote_command = 'date'"] {
+    for body in [
+        "kind = 'ssh'",
+        "host = 'example.org'",
+        "remote_command = 'date'",
+    ] {
         std::fs::write(guard.config_file(), format!("[profiles.bad]\n{body}\n")).unwrap();
         let (code, out, err) = run_cli(&link, &["config", "validate"]);
         assert_eq!(code, 5);
@@ -122,16 +132,16 @@ fn profile_add_show_set_rename_default_remove() {
 
     let (code, _, err) = run_cli(
         &link,
-        &[
-            "profile", "add", "--name", "web",
-            "--shell", "cmd.exe",
-        ],
+        &["profile", "add", "--name", "web", "--shell", "cmd.exe"],
     );
     assert_eq!(code, 0, "{err}");
     let text = std::fs::read_to_string(guard.config_file()).expect("read");
     assert!(text.contains("[profiles.web]"), "{text}");
     assert!(text.contains("cmd.exe"));
-    assert!(matches!(link.borrow().seen.last(), Some(turtle_tty_ipc::Request::ReloadConfig)));
+    assert!(matches!(
+        link.borrow().seen.last(),
+        Some(turtle_tty_ipc::Request::ReloadConfig)
+    ));
     assert_eq!(run_cli(&link, &["profile", "set", "web", "port=0"]).0, 1);
     // A fresh file starts the profiles section directly at the first
     // profile: no dangling [profiles] header.
@@ -140,7 +150,19 @@ fn profile_add_show_set_rename_default_remove() {
 
     // add with a comment-bearing config preserves the comments
     std::fs::write(guard.config_file(), WITH_COMMENTS).expect("write");
-    let (code, _, err) = run_cli(&link, &["profile", "add", "--name", "wsl", "--kind", "command", "--command", "wsl.exe ~"]);
+    let (code, _, err) = run_cli(
+        &link,
+        &[
+            "profile",
+            "add",
+            "--name",
+            "wsl",
+            "--kind",
+            "command",
+            "--command",
+            "wsl.exe ~",
+        ],
+    );
     assert_eq!(code, 0, "{err}");
     let text = std::fs::read_to_string(guard.config_file()).expect("read");
     assert!(text.contains("# my personal config"), "{text}");
@@ -203,9 +225,13 @@ fn profile_add_show_set_rename_default_remove() {
 fn theme_list_current_set_show_and_import() {
     let guard = Guarded::new("theme");
     let link = common::fake_link();
-    std::fs::write(guard.config_file(), "[general]
+    std::fs::write(
+        guard.config_file(),
+        "[general]
 theme = \"Breeze\"
-").expect("write");
+",
+    )
+    .expect("write");
 
     // list shows the built-ins, current marked
     let (code, out, err) = run_cli(&link, &["theme", "list"]);
@@ -245,7 +271,10 @@ theme = \"Breeze\"
         "[General]\nDescription=My Konsole Theme\n\n[Background]\nColor=0,43,54\n\n[Foreground]\nColor=147,161,161\n\n[Color1]\nColor=220,50,47\n",
     )
     .expect("write");
-    let (code, out, err) = run_cli(&link, &["theme", "import", source.to_string_lossy().as_ref()]);
+    let (code, out, err) = run_cli(
+        &link,
+        &["theme", "import", source.to_string_lossy().as_ref()],
+    );
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("My Konsole Theme"), "{out}");
     let installed = themes_dir.join("My Konsole Theme.toml");

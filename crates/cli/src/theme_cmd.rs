@@ -109,7 +109,11 @@ fn current(link: &mut dyn crate::link::IpcLink, out: &mut dyn Write) -> Result<(
 }
 
 /// Sets `general.theme` and notifies a running GUI; a missing GUI is fine.
-fn set(link: &mut dyn crate::link::IpcLink, args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
+fn set(
+    link: &mut dyn crate::link::IpcLink,
+    args: &Args,
+    out: &mut dyn Write,
+) -> Result<(), CliError> {
     let name = args
         .positional
         .get(2)
@@ -123,11 +127,15 @@ fn set(link: &mut dyn crate::link::IpcLink, args: &Args, out: &mut dyn Write) ->
             )))
         }
     };
-    ConfigStore::set_general(&config_file(), |general| general.theme = Some(canonical.clone()))
-        .map_err(|e| CliError::error(format!("{e}")))?;
+    ConfigStore::set_general(&config_file(), |general| {
+        general.theme = Some(canonical.clone())
+    })
+    .map_err(|e| CliError::error(format!("{e}")))?;
     let _ = writeln!(out, "theme set to {canonical}");
     // Notify a running GUI; not running -> silently skip.
-    if let Ok(resp) = link.request(&Request::SetTheme { name: Some(canonical.clone()) }) {
+    if let Ok(resp) = link.request(&Request::SetTheme {
+        name: Some(canonical.clone()),
+    }) {
         if resp.ok {
             if let Ok(info) = resp.into_typed::<ThemeInfo>() {
                 let _ = writeln!(out, "running GUI switched to {}", info.current);

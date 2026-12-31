@@ -73,7 +73,11 @@ pub fn adjust_for_contrast(fg: u32, bg: u32, min_ratio: f32) -> u32 {
         let mut out = 0u32;
         for i in 0..3 {
             let c = ((fg >> (i * 8)) & 0xFF) as f32;
-            let v = if towards_white { c + (255.0 - c) * t } else { c * (1.0 - t) };
+            let v = if towards_white {
+                c + (255.0 - c) * t
+            } else {
+                c * (1.0 - t)
+            };
             out |= (v.round().clamp(0.0, 255.0) as u32) << (i * 8);
         }
         out
@@ -185,7 +189,10 @@ mod tests {
         let smallest_grey = (0..=255u32)
             .find(|&v| contrast_ratio((v << 16) | (v << 8) | v, 0x000000) >= 1.5)
             .expect("some grey reaches 1.5");
-        assert_eq!(fixed, (smallest_grey << 16) | (smallest_grey << 8) | smallest_grey);
+        assert_eq!(
+            fixed,
+            (smallest_grey << 16) | (smallest_grey << 8) | smallest_grey
+        );
 
         // Invisible dark text on the Breeze dark background gets lifted.
         let bg = 0x232627;
@@ -207,7 +214,10 @@ mod tests {
         // as far as the ratio demands (minimal shift).
         let fixed = adjust_for_contrast(0xFFFFFF, 0xFFFFFF, 1.5);
         assert!(contrast_ratio(fixed, 0xFFFFFF) >= 1.5);
-        assert!(fixed > 0x000000, "minimal shift, not full black: {fixed:06x}");
+        assert!(
+            fixed > 0x000000,
+            "minimal shift, not full black: {fixed:06x}"
+        );
         let half = blend(fixed, 0xFFFFFF, 0.5);
         assert!(contrast_ratio(half, 0xFFFFFF) < 1.5, "not minimal");
 

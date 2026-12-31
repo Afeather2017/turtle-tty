@@ -51,7 +51,9 @@ impl LineFlags {
             (2, "double_height_top"),
             (3, "double_height_bottom"),
         ];
-        ALL.into_iter().filter(move |&(bit, _)| self.0 & (1 << bit) != 0).map(|(_, name)| name)
+        ALL.into_iter()
+            .filter(move |&(bit, _)| self.0 & (1 << bit) != 0)
+            .map(|(_, name)| name)
     }
 }
 
@@ -60,7 +62,9 @@ impl fmt::Debug for LineFlags {
         if self.is_empty() {
             f.write_str("LineFlags()")
         } else {
-            f.debug_tuple("LineFlags").field(&self.names().collect::<Vec<_>>()).finish()
+            f.debug_tuple("LineFlags")
+                .field(&self.names().collect::<Vec<_>>())
+                .finish()
         }
     }
 }
@@ -161,7 +165,11 @@ impl Line {
     }
 
     pub fn set_flag(&mut self, flag: LineFlags, on: bool) {
-        self.flags = if on { self.flags.union(flag) } else { self.flags.without(flag) };
+        self.flags = if on {
+            self.flags.union(flag)
+        } else {
+            self.flags.without(flag)
+        };
     }
 
     pub fn mark(&self) -> u8 {
@@ -207,7 +215,10 @@ impl Line {
     }
 
     pub fn get(&self, col: u16) -> Cell {
-        self.cells().get(col as usize).copied().unwrap_or(Cell::BLANK)
+        self.cells()
+            .get(col as usize)
+            .copied()
+            .unwrap_or(Cell::BLANK)
     }
 
     /// Replaces the cell at `col` (out of range columns are ignored) and
@@ -259,8 +270,15 @@ impl Line {
             return;
         }
         self.materialise();
-        let (len, at, count) = (self.len as usize, at as usize, (count.min(self.len - at)) as usize);
-        self.cells.as_mut().expect("materialised").copy_within(at..len - count, at + count);
+        let (len, at, count) = (
+            self.len as usize,
+            at as usize,
+            (count.min(self.len - at)) as usize,
+        );
+        self.cells
+            .as_mut()
+            .expect("materialised")
+            .copy_within(at..len - count, at + count);
         self.cells.as_mut().expect("materialised")[at..at + count].fill(fill);
         if let Some(extras) = &mut self.extras {
             extras.retain_mut(|e| {
@@ -284,7 +302,10 @@ impl Line {
         self.materialise();
         let count = (count.min(self.len - at)) as usize;
         let (len, at) = (self.len as usize, at as usize);
-        self.cells.as_mut().expect("materialised").copy_within(at + count..len, at);
+        self.cells
+            .as_mut()
+            .expect("materialised")
+            .copy_within(at + count..len, at);
         self.cells.as_mut().expect("materialised")[len - count..].fill(fill);
         if let Some(extras) = &mut self.extras {
             let end = at + count;
@@ -347,7 +368,10 @@ impl Line {
 
     /// All extras, in column order.
     pub fn extras(&self) -> impl Iterator<Item = (u16, &str)> + '_ {
-        self.extras.iter().flatten().map(|e| (e.col, e.text.as_ref()))
+        self.extras
+            .iter()
+            .flatten()
+            .map(|e| (e.col, e.text.as_ref()))
     }
 
     /// Replaces the zero-width text attached to column `col` (`None` removes it).
@@ -372,7 +396,13 @@ impl Line {
         let extras = self.extras.get_or_insert_with(Vec::new);
         match extras.binary_search_by_key(&col, |e| e.col) {
             Ok(i) => extras[i].text = format!("{}{}", extras[i].text, text).into_boxed_str(),
-            Err(i) => extras.insert(i, Extra { col, text: text.into() }),
+            Err(i) => extras.insert(
+                i,
+                Extra {
+                    col,
+                    text: text.into(),
+                },
+            ),
         }
     }
 
@@ -438,7 +468,11 @@ impl PartialEq for Line {
             && self.mark == other.mark
             && self.cells() == other.cells()
             && self.has_extras() == other.has_extras()
-            && self.extras.iter().flatten().eq(other.extras.iter().flatten())
+            && self
+                .extras
+                .iter()
+                .flatten()
+                .eq(other.extras.iter().flatten())
     }
 }
 
@@ -461,7 +495,14 @@ impl Hash for Line {
 
 impl fmt::Debug for Line {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Line({:?}, len={}, {:?}, mark={}", self.text(), self.len, self.flags, self.mark)?;
+        write!(
+            f,
+            "Line({:?}, len={}, {:?}, mark={}",
+            self.text(),
+            self.len,
+            self.flags,
+            self.mark
+        )?;
         if self.has_extras() {
             f.write_str(", extras=[")?;
             for (i, (col, text)) in self.extras().enumerate() {
@@ -487,7 +528,10 @@ mod tests {
 
     /// The characters of the cells only (spacers shown as blanks), ignoring extras.
     fn chars(line: &Line) -> String {
-        line.cells().iter().map(|c| if c.ch == '\0' { ' ' } else { c.ch }).collect()
+        line.cells()
+            .iter()
+            .map(|c| if c.ch == '\0' { ' ' } else { c.ch })
+            .collect()
     }
 
     #[test]
@@ -604,7 +648,10 @@ mod tests {
         line.push_extra(0, "x");
         line.push_extra(1, "y");
         line.push_extra(1, "y2");
-        assert_eq!(line.extras().collect::<Vec<_>>(), vec![(0, "x"), (1, "yy2"), (2, "z")]);
+        assert_eq!(
+            line.extras().collect::<Vec<_>>(),
+            vec![(0, "x"), (1, "yy2"), (2, "z")]
+        );
         assert_eq!(line.text(), "axbyy2cz");
         assert!(line.has_extras());
         line.set_extra(1, None);
@@ -618,7 +665,11 @@ mod tests {
         line.set_extra(0, None);
         assert!(!line.has_extras());
         assert_eq!(line.text(), "abc");
-        assert_eq!(line, Line::from_vec("abc".chars().map(styled).collect()), "removing the last extra releases the list");
+        assert_eq!(
+            line,
+            Line::from_vec("abc".chars().map(styled).collect()),
+            "removing the last extra releases the list"
+        );
         line.push_extra(3, "ignored");
         assert!(!line.has_extras());
     }
@@ -684,9 +735,15 @@ mod tests {
         line.write(0, styled('h'));
         line.set_wrapped(true);
         line.set_mark(mark::PROMPT);
-        assert_eq!(format!("{line:?}"), "Line(\"h\", len=4, LineFlags([\"wrapped\"]), mark=1)");
+        assert_eq!(
+            format!("{line:?}"),
+            "Line(\"h\", len=4, LineFlags([\"wrapped\"]), mark=1)"
+        );
         line.push_extra(0, "e");
-        assert_eq!(format!("{line:?}"), "Line(\"he\", len=4, LineFlags([\"wrapped\"]), mark=1, extras=[0:\"e\"])");
+        assert_eq!(
+            format!("{line:?}"),
+            "Line(\"he\", len=4, LineFlags([\"wrapped\"]), mark=1, extras=[0:\"e\"])"
+        );
         assert_eq!(format!("{:?}", LineFlags::EMPTY), "LineFlags()");
     }
 }

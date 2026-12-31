@@ -43,7 +43,9 @@ pub trait Writer: Send {
 /// Control side, used from the UI thread.
 pub trait Control: Send {
     /// True only for a pseudoconsole actually created by the bundled runtime.
-    fn bundled_conpty(&self) -> bool { false }
+    fn bundled_conpty(&self) -> bool {
+        false
+    }
     /// Tells the other end the new grid size.
     fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()>;
     /// The exit status once the program has ended, or `None` while it runs.

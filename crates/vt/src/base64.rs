@@ -90,7 +90,11 @@ mod tests {
             let mut enc = Vec::new();
             encode(text.as_bytes(), &mut enc);
             let enc = String::from_utf8(enc).unwrap();
-            assert_eq!(decode(&enc, 1 << 20).as_deref(), Some(text.as_bytes()), "{text:?}");
+            assert_eq!(
+                decode(&enc, 1 << 20).as_deref(),
+                Some(text.as_bytes()),
+                "{text:?}"
+            );
         }
         assert_eq!(encode_str("foobar"), "Zm9vYmFy");
         assert_eq!(encode_str("f"), "Zg==");
@@ -105,15 +109,25 @@ mod tests {
 
     #[test]
     fn tolerates_and_rejects() {
-        assert_eq!(decode("Zm9vYmFy", 100).as_deref(), Some(b"foobar".as_slice()));
-        assert_eq!(decode("Zm9v\nYmFy\t", 100).as_deref(), Some(b"foobar".as_slice()));
+        assert_eq!(
+            decode("Zm9vYmFy", 100).as_deref(),
+            Some(b"foobar".as_slice())
+        );
+        assert_eq!(
+            decode("Zm9v\nYmFy\t", 100).as_deref(),
+            Some(b"foobar".as_slice())
+        );
         assert_eq!(decode("Zm9vYmF", 100).as_deref(), Some(b"fooba".as_slice()));
         assert_eq!(decode("", 100).as_deref(), Some(b"".as_slice()));
         assert_eq!(decode("====", 100), None, "more than two pads is malformed");
         assert_eq!(decode("Zm9v*", 100), None);
         assert_eq!(decode("Zg=", 100).as_deref(), Some(b"f".as_slice()));
         assert_eq!(decode("Zg=A", 100), None, "data after padding");
-        assert_eq!(decode("Z", 100), None, "a single symbol is not a whole group");
+        assert_eq!(
+            decode("Z", 100),
+            None,
+            "a single symbol is not a whole group"
+        );
         assert_eq!(decode("Zg===", 100), None, "not a whole group");
         assert_eq!(decode("Zm9vYmFy", 3), None, "over the cap");
     }

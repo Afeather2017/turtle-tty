@@ -9,8 +9,8 @@ use std::path::PathBuf;
 use std::rc::Rc;
 
 use turtle_tty_ipc::{
-    ErrorCode, IpcError, PingResult, Request, Response, SessionInfo, SessionKind,
-    SessionsResult, ThemeInfo, GUI_NOT_RUNNING_HINT,
+    ErrorCode, IpcError, PingResult, Request, Response, SessionInfo, SessionKind, SessionsResult,
+    ThemeInfo, GUI_NOT_RUNNING_HINT,
 };
 
 /// Serializes tests that touch process-global environment variables.
@@ -80,18 +80,25 @@ pub fn fake_link_not_running() -> FakeLink {
 pub struct FakeHandle(pub FakeLink);
 
 impl turtle_tty_cli::link::IpcLink for FakeHandle {
-fn open_window(&mut self,profile:&str,cols:Option<u16>,rows:Option<u16>)->Result<Response,IpcError>{
-let mut state=self.0.borrow_mut();
-if let Some(e)=&state.fail_with{return Err(e.clone())}
-let mut session=state.sessions[0].clone();
-session.id="s2".into();
-session.title=format!("{profile} (new)");
-session.profile=Some(profile.into());
-session.cols=cols.unwrap_or(80);
-session.rows=rows.unwrap_or(24);
-state.sessions.push(session.clone());
-Ok(Response::ok(&serde_json::json!({"session":session})))
-}
+    fn open_window(
+        &mut self,
+        profile: &str,
+        cols: Option<u16>,
+        rows: Option<u16>,
+    ) -> Result<Response, IpcError> {
+        let mut state = self.0.borrow_mut();
+        if let Some(e) = &state.fail_with {
+            return Err(e.clone());
+        }
+        let mut session = state.sessions[0].clone();
+        session.id = "s2".into();
+        session.title = format!("{profile} (new)");
+        session.profile = Some(profile.into());
+        session.cols = cols.unwrap_or(80);
+        session.rows = rows.unwrap_or(24);
+        state.sessions.push(session.clone());
+        Ok(Response::ok(&serde_json::json!({"session":session})))
+    }
     fn request(&mut self, req: &Request) -> Result<Response, IpcError> {
         let mut state = self.0.borrow_mut();
         if let Some(e) = &state.fail_with {

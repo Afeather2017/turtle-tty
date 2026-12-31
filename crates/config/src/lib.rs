@@ -343,7 +343,10 @@ impl Config {
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(LoadedConfig { config: Config::default(), warnings: Vec::new() })
+                return Ok(LoadedConfig {
+                    config: Config::default(),
+                    warnings: Vec::new(),
+                })
             }
             Err(e) => return Err(ConfigError::Io(e)),
         };
@@ -353,11 +356,25 @@ impl Config {
         // Older files defaulted to a remote session when kind was omitted.
         if let Some(profiles) = raw.get("profiles").and_then(toml::Value::as_table) {
             for (name, value) in profiles {
-                let Some(table) = value.as_table() else { continue };
+                let Some(table) = value.as_table() else {
+                    continue;
+                };
                 if table.get("kind").and_then(toml::Value::as_str) == Some("ssh")
-                    || ["host", "port", "user", "identity", "auth", "jump", "host_key_policy",
-                        "keepalive_secs", "use_agent", "term", "remote_command"]
-                        .iter().any(|k| table.contains_key(*k))
+                    || [
+                        "host",
+                        "port",
+                        "user",
+                        "identity",
+                        "auth",
+                        "jump",
+                        "host_key_policy",
+                        "keepalive_secs",
+                        "use_agent",
+                        "term",
+                        "remote_command",
+                    ]
+                    .iter()
+                    .any(|k| table.contains_key(*k))
                 {
                     return Err(ConfigError::Invalid(format!(
                         "{}: [profiles.{name}] 是旧版 SSH 配置。本程序只支持本地终端，请移除此配置并检查 general.default_profile。", path.display()
@@ -431,17 +448,48 @@ pub(crate) fn write_atomic(path: &Path, text: &str) -> std::io::Result<()> {
 pub(crate) const KNOWN_TOP: &[&str] = &["general", "keys", "profiles"];
 /// Known keys of `[general]`.
 pub(crate) const KNOWN_GENERAL: &[&str] = &[
-    "default_profile", "theme", "font_family", "bold_font", "italic_font", "bold_italic_font",
-    "font_size", "font_quality", "fallback_fonts", "line_spacing", "pad_x", "pad_y",
-    "scrollback_lines", "copy_on_select", "allow_clipboard_read", "images", "right_click", "confirm_close",
-    "close_on_exit", "cursor_blink",
-    "cursor", "bell", "scroll_on_keystroke", "scroll_on_output", "mouse_wheel_lines",
-    "alt_screen_scroll", "win32_input_mode", "default_shell", "window_cols", "window_rows",
+    "default_profile",
+    "theme",
+    "font_family",
+    "bold_font",
+    "italic_font",
+    "bold_italic_font",
+    "font_size",
+    "font_quality",
+    "fallback_fonts",
+    "line_spacing",
+    "pad_x",
+    "pad_y",
+    "scrollback_lines",
+    "copy_on_select",
+    "allow_clipboard_read",
+    "images",
+    "right_click",
+    "confirm_close",
+    "close_on_exit",
+    "cursor_blink",
+    "cursor",
+    "bell",
+    "scroll_on_keystroke",
+    "scroll_on_output",
+    "mouse_wheel_lines",
+    "alt_screen_scroll",
+    "win32_input_mode",
+    "default_shell",
+    "window_cols",
+    "window_rows",
 ];
 /// Known keys of `[profiles.<name>]`.
 pub(crate) const KNOWN_PROFILE: &[&str] = &[
-    "kind", "env", "shell", "cwd", "command",
-    "theme", "font_family", "font_size", "encoding",
+    "kind",
+    "env",
+    "shell",
+    "cwd",
+    "command",
+    "theme",
+    "font_family",
+    "font_size",
+    "encoding",
 ];
 
 fn unknown_in(table: &toml::Table, known: &[&str], prefix: &str, warnings: &mut Vec<String>) {
@@ -462,7 +510,12 @@ fn collect_unknown_keys(raw: &toml::Table) -> Vec<String> {
     if let Some(toml::Value::Table(profiles)) = raw.get("profiles") {
         for (name, value) in profiles {
             if let toml::Value::Table(profile) = value {
-                unknown_in(profile, KNOWN_PROFILE, &format!("profiles.{name}."), &mut warnings);
+                unknown_in(
+                    profile,
+                    KNOWN_PROFILE,
+                    &format!("profiles.{name}."),
+                    &mut warnings,
+                );
             }
         }
     }
@@ -525,7 +578,10 @@ impl Config {
         for (name, profile) in &self.profiles {
             let path = format!("profiles.{name}");
             if name.trim().is_empty() {
-                issues.push(ConfigIssue { path: path.clone(), message: "profile name is empty".into() });
+                issues.push(ConfigIssue {
+                    path: path.clone(),
+                    message: "profile name is empty".into(),
+                });
             }
             if let Some(size) = profile.font_size {
                 if !(size > 0.0) {
@@ -554,7 +610,8 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("turtle-tty-config-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("turtle-tty-config-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create temp dir");
         dir
@@ -658,7 +715,11 @@ mod tests {
         );
         config.profiles.insert(
             "wsl".into(),
-            Profile { kind: ProfileKind::Command, command: Some("wsl.exe ~".into()), ..Profile::default() },
+            Profile {
+                kind: ProfileKind::Command,
+                command: Some("wsl.exe ~".into()),
+                ..Profile::default()
+            },
         );
 
         config.save_to(&path).expect("save");
@@ -693,8 +754,14 @@ colur = \"red\"
         let loaded = Config::load_from(&path).expect("load");
         assert_eq!(loaded.config.general.theme, Some("Dracula".into()));
         assert_eq!(loaded.warnings.len(), 2, "{:?}", loaded.warnings);
-        assert!(loaded.warnings.iter().any(|w| w.contains("general.bogus_setting")));
-        assert!(loaded.warnings.iter().any(|w| w.contains("profiles.dev.colur")));
+        assert!(loaded
+            .warnings
+            .iter()
+            .any(|w| w.contains("general.bogus_setting")));
+        assert!(loaded
+            .warnings
+            .iter()
+            .any(|w| w.contains("profiles.dev.colur")));
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -725,7 +792,10 @@ colur = \"red\"
             .filter_map(|e| e.ok())
             .filter(|e| e.file_name().to_string_lossy().contains(".tmp"))
             .collect();
-        assert!(leftovers.is_empty(), "temp files left behind: {leftovers:?}");
+        assert!(
+            leftovers.is_empty(),
+            "temp files left behind: {leftovers:?}"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -737,16 +807,34 @@ colur = \"red\"
         config.general.theme = Some("  ".into());
         config.profiles.insert(
             "emptytheme".into(),
-            Profile { theme: Some("".into()), font_size: Some(-2.0), ..Profile::default() },
+            Profile {
+                theme: Some("".into()),
+                font_size: Some(-2.0),
+                ..Profile::default()
+            },
         );
 
         let issues = config.validate();
         let text: Vec<String> = issues.iter().map(|i| i.to_string()).collect();
-        assert!(issues.iter().any(|i| i.path == "general.default_profile"), "{text:?}");
-        assert!(issues.iter().any(|i| i.path == "general.font_size"), "{text:?}");
+        assert!(
+            issues.iter().any(|i| i.path == "general.default_profile"),
+            "{text:?}"
+        );
+        assert!(
+            issues.iter().any(|i| i.path == "general.font_size"),
+            "{text:?}"
+        );
         assert!(issues.iter().any(|i| i.path == "general.theme"), "{text:?}");
-        assert!(issues.iter().any(|i| i.path == "profiles.emptytheme.font_size"), "{text:?}");
-        assert!(issues.iter().any(|i| i.path == "profiles.emptytheme.theme"), "{text:?}");
+        assert!(
+            issues
+                .iter()
+                .any(|i| i.path == "profiles.emptytheme.font_size"),
+            "{text:?}"
+        );
+        assert!(
+            issues.iter().any(|i| i.path == "profiles.emptytheme.theme"),
+            "{text:?}"
+        );
 
         let clean = Config::default();
         assert!(clean.validate().is_empty());

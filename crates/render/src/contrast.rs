@@ -135,7 +135,11 @@ mod tests {
         let fixed = ensure_contrast(fg, bg, 2.0);
         assert!(contrast_ratio(fixed, bg) >= 2.0, "{fixed:06x}");
         assert_eq!(ensure_contrast(fg, bg, 1.0), fg, "disabled means unchanged");
-        assert_eq!(ensure_contrast(0xFFFFFF, bg, 2.0), 0xFFFFFF, "already enough");
+        assert_eq!(
+            ensure_contrast(0xFFFFFF, bg, 2.0),
+            0xFFFFFF,
+            "already enough"
+        );
     }
 
     #[test]

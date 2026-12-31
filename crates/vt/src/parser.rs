@@ -33,15 +33,30 @@ impl Terminal {
             self.state = State::Escape;
         } else if self.state == State::Apc {
             match c {
-                0x9c => { self.finish_apc(); return; }
-                0x1b => { self.state = State::ApcEscape; return; }
+                0x9c => {
+                    self.finish_apc();
+                    return;
+                }
+                0x1b => {
+                    self.state = State::ApcEscape;
+                    return;
+                }
                 0x18 | 0x1a | 0x90 | 0x98 | 0x9b | 0x9d..=0x9f => self.kitty_upload = None,
-                _ => { self.apc_put(c); return; }
+                _ => {
+                    self.apc_put(c);
+                    return;
+                }
             }
         } else if self.state == State::Image {
             match c {
-                0x07 | 0x9c => { self.finish_image(); return; }
-                0x1b => { self.state = State::ImageEscape; return; }
+                0x07 | 0x9c => {
+                    self.finish_image();
+                    return;
+                }
+                0x1b => {
+                    self.state = State::ImageEscape;
+                    return;
+                }
                 0x18 | 0x1a | 0x90 | 0x98 | 0x9b | 0x9d..=0x9f => self.image = None,
                 _ => {
                     if self.image.as_mut().is_some_and(|image| !image.push(c)) {
@@ -262,7 +277,9 @@ impl Terminal {
             return;
         }
         let mut buf = [0u8; 4];
-        let text = char::from_u32(c).unwrap_or('\u{FFFD}').encode_utf8(&mut buf);
+        let text = char::from_u32(c)
+            .unwrap_or('\u{FFFD}')
+            .encode_utf8(&mut buf);
         self.osc.extend_from_slice(text.as_bytes());
     }
 
@@ -309,7 +326,13 @@ impl Terminal {
             (0, _, b'>') => self.modes.application_keypad = false,
             (0, _, b'N') => self.charsets.single_shift(2),
             (0, _, b'O') => self.charsets.single_shift(3),
-            (1, b'(', c) | (1, b')', c) | (1, b'*', c) | (1, b'+', c) | (1, b'-', c) | (1, b'.', c) | (1, b'/', c) => {
+            (1, b'(', c)
+            | (1, b')', c)
+            | (1, b'*', c)
+            | (1, b'+', c)
+            | (1, b'-', c)
+            | (1, b'.', c)
+            | (1, b'/', c) => {
                 let slot = match i0 {
                     b'(' => 0,
                     b')' | b'-' => 1,
@@ -433,7 +456,11 @@ impl Terminal {
         let rows = u32::from(self.screen.rows);
         let (top, bottom) = (u32::from(self.top), u32::from(self.bottom));
         let r = n - 1;
-        let r = if self.modes.origin_mode { (r + top).clamp(top, bottom) } else { r.min(rows - 1) };
+        let r = if self.modes.origin_mode {
+            (r + top).clamp(top, bottom)
+        } else {
+            r.min(rows - 1)
+        };
         self.move_to(r as u16, self.screen.cursor.col);
     }
 
@@ -646,7 +673,12 @@ impl Terminal {
                     7 => pen.attrs = pen.attrs.union(Attrs::INVERSE),
                     8 => pen.attrs = pen.attrs.union(Attrs::INVISIBLE),
                     9 => pen.attrs = pen.attrs.union(Attrs::STRIKE),
-                    21 => pen.attrs = pen.attrs.without(Attrs::ANY_UNDERLINE).union(Attrs::DOUBLE_UNDERLINE),
+                    21 => {
+                        pen.attrs = pen
+                            .attrs
+                            .without(Attrs::ANY_UNDERLINE)
+                            .union(Attrs::DOUBLE_UNDERLINE)
+                    }
                     22 => pen.attrs = pen.attrs.without(Attrs::BOLD.union(Attrs::FAINT)),
                     23 => pen.attrs = pen.attrs.without(Attrs::ITALIC),
                     24 => pen.attrs = pen.attrs.without(Attrs::ANY_UNDERLINE),
@@ -697,17 +729,25 @@ impl Terminal {
         } else {
             match p.get(i + 1) {
                 // `38;5;n`, and `38;5:n` (an index with the colon spelling).
-                5 if p.sub_count(i + 1) >= 1 => (p.sub(i + 1, 0).map(|n| Color::indexed(byte(n))), 0),
+                5 if p.sub_count(i + 1) >= 1 => {
+                    (p.sub(i + 1, 0).map(|n| Color::indexed(byte(n))), 0)
+                }
                 5 => {
                     let index = if p.count() > i + 2 { p.get(i + 2) } else { 0 };
-                    (Some(Color::indexed(byte(index))), if p.count() > i + 2 { 2 } else { 1 })
+                    (
+                        Some(Color::indexed(byte(index))),
+                        if p.count() > i + 2 { 2 } else { 1 },
+                    )
                 }
                 // `38;2;r;g;b`; missing components read as 0, as xterm does.
                 2 => {
                     let n = p.count();
                     let comp = |k: usize| if k < n { p.get(k) } else { 0 };
                     let avail = n.saturating_sub(i + 2).min(3);
-                    (rgb(Some(comp(i + 2)), Some(comp(i + 3)), Some(comp(i + 4))), avail + 1)
+                    (
+                        rgb(Some(comp(i + 2)), Some(comp(i + 3)), Some(comp(i + 4))),
+                        avail + 1,
+                    )
                 }
                 _ => (None, 0),
             }
@@ -744,7 +784,10 @@ impl Terminal {
             8 => {
                 let r = or_current(self.params.get(1), rows);
                 let c = or_current(self.params.get(2), cols);
-                self.events.push(Event::RequestWindowResize { cols: c as u16, rows: r as u16 });
+                self.events.push(Event::RequestWindowResize {
+                    cols: c as u16,
+                    rows: r as u16,
+                });
             }
             11 => self.reply.extend_from_slice(b"\x1b[1t"),
             14 => self.reply_pair(b"4;", h.saturating_mul(rows), w.saturating_mul(cols), b't'),
@@ -762,7 +805,8 @@ impl Terminal {
                 self.title = title;
             }
             22 => {
-                self.title_stack.push((self.title.clone(), self.icon_title.clone()));
+                self.title_stack
+                    .push((self.title.clone(), self.icon_title.clone()));
                 let extra = self.title_stack.len().saturating_sub(TITLE_STACK_MAX);
                 self.title_stack.drain(..extra);
             }

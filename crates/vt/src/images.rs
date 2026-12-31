@@ -148,7 +148,9 @@ impl Screen {
     pub fn image_at(&self, col: u16, row: u16) -> Option<Arc<ImageData>> {
         self.image_strips(row)
             .find(|(p, _)| (p.col..p.col + p.cols).contains(&col))?
-            .0.data.clone()
+            .0
+            .data
+            .clone()
     }
 
     pub fn recent_image(&self) -> Option<Arc<ImageData>> {
@@ -158,7 +160,11 @@ impl Screen {
     // A Kitty upload can precede its placement, or finish decoding after it.
     // Order by placement so a slow decode cannot replace a newer preview.
     fn remember_placement(&mut self, id: u64) {
-        if self.recent_image.as_ref().is_some_and(|(last, _)| *last >= id) {
+        if self
+            .recent_image
+            .as_ref()
+            .is_some_and(|(last, _)| *last >= id)
+        {
             return;
         }
         if let Some(data) = self.images.get(&id).and_then(|p| p.data.as_ref()) {
@@ -223,8 +229,14 @@ impl Screen {
         // under cache pressure unless its pixels are still accounted for.
         if let Some((_, last)) = &self.recent_image {
             if (count + 1 >= MAX_PLACEMENTS || total + size + last.pixels().len() > MAX_RESIDENT)
-                && !self.images.values().any(|p| p.data.as_ref().is_some_and(|d| Arc::ptr_eq(d, last)))
-                && !self.kitty_images.values().any(|p| p.data.as_ref().is_some_and(|d| Arc::ptr_eq(d, last)))
+                && !self
+                    .images
+                    .values()
+                    .any(|p| p.data.as_ref().is_some_and(|d| Arc::ptr_eq(d, last)))
+                && !self
+                    .kitty_images
+                    .values()
+                    .any(|p| p.data.as_ref().is_some_and(|d| Arc::ptr_eq(d, last)))
             {
                 self.recent_image = None;
             }

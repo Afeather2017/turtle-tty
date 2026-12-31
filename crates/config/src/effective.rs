@@ -65,10 +65,22 @@ impl Profile {
 
     /// Shell resolution for `kind = "local"` (and command profiles with no
     /// usable command).
-    fn resolve_shell(&self, general: &General, env: &mut BTreeMap<String, String>) -> (String, Vec<String>) {
+    fn resolve_shell(
+        &self,
+        general: &General,
+        env: &mut BTreeMap<String, String>,
+    ) -> (String, Vec<String>) {
         // Trimmed empty strings are treated as unset, at both levels.
-        let from_profile = self.shell.as_deref().map(str::trim).filter(|s| !s.is_empty());
-        let from_general = general.default_shell.as_deref().map(str::trim).filter(|s| !s.is_empty());
+        let from_profile = self
+            .shell
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
+        let from_general = general
+            .default_shell
+            .as_deref()
+            .map(str::trim)
+            .filter(|s| !s.is_empty());
         let spec = from_profile.or(from_general);
 
         let (program, args) = match spec.and_then(split_shell_spec) {
@@ -91,7 +103,10 @@ impl Profile {
 pub const SHELL_SEARCH_ORDER: &[&str] = &["pwsh.exe", "nu.exe", "powershell.exe", "cmd.exe"];
 
 fn shell_stem(program: &str) -> &str {
-    Path::new(program).file_stem().and_then(|s| s.to_str()).unwrap_or_default()
+    Path::new(program)
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or_default()
 }
 
 /// File stems (lower-case, without `.exe`) that mean a POSIX-flavoured
@@ -224,9 +239,13 @@ mod tests {
 
     #[test]
     fn local_spawn_uses_configured_shell() {
-        let mut profile = Profile { kind: crate::ProfileKind::Local, ..Default::default() };
+        let mut profile = Profile {
+            kind: crate::ProfileKind::Local,
+            ..Default::default()
+        };
         // A path with spaces that exists: must stay whole (not argv-split).
-        let dir = std::env::temp_dir().join(format!("turtle-tty-spawn-shell-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("turtle-tty-spawn-shell-{}", std::process::id()));
         let bash = dir.join("Program Dir").join("bash.exe");
         std::fs::create_dir_all(bash.parent().expect("parent")).expect("mkdir");
         std::fs::write(&bash, b"").expect("write");
@@ -235,14 +254,24 @@ mod tests {
         assert_eq!(spec.program, bash.display().to_string());
         assert!(spec.args.is_empty());
         assert_eq!(spec.env.get("COLORTERM"), Some(&"truecolor".to_string()));
-        assert_eq!(spec.env.get("TERM"), Some(&"xterm-256color".to_string()), "POSIX shell gets TERM");
-        assert!(spec.env.get("COLUMNS").is_none(), "local shells resize via ConPTY");
+        assert_eq!(
+            spec.env.get("TERM"),
+            Some(&"xterm-256color".to_string()),
+            "POSIX shell gets TERM"
+        );
+        assert!(
+            spec.env.get("COLUMNS").is_none(),
+            "local shells resize via ConPTY"
+        );
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn local_spawn_falls_back_to_general_then_path() {
-        let mut profile = Profile { kind: crate::ProfileKind::Local, ..Default::default() };
+        let mut profile = Profile {
+            kind: crate::ProfileKind::Local,
+            ..Default::default()
+        };
         let mut gen = general();
         gen.default_shell = Some("pwsh.exe -NoLogo".into());
         let spec = profile.local_spawn_spec(&gen, 80, 24);
@@ -252,9 +281,16 @@ mod tests {
 
         gen.default_shell = None;
         let spec = profile.local_spawn_spec(&gen, 80, 24);
-        let shell = Path::new(&spec.program).file_name().unwrap().to_str().unwrap();
+        let shell = Path::new(&spec.program)
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap();
         assert!(SHELL_SEARCH_ORDER.contains(&shell), "got {}", spec.program);
-        assert_eq!(spec.env.get("TERM").map(String::as_str), (shell == "nu.exe").then_some(DEFAULT_TERM));
+        assert_eq!(
+            spec.env.get("TERM").map(String::as_str),
+            (shell == "nu.exe").then_some(DEFAULT_TERM)
+        );
 
         profile.shell = Some("   ".into());
         assert_eq!(profile.local_spawn_spec(&gen, 80, 24).program, spec.program);
@@ -278,12 +314,16 @@ mod tests {
         assert_eq!(spec.env["TERM"], "xterm-256color");
 
         profile.env.insert("TERM".into(), "dumb".into());
-        assert_eq!(profile.local_spawn_spec(&general(), 80, 24).env["TERM"], "dumb");
+        assert_eq!(
+            profile.local_spawn_spec(&general(), 80, 24).env["TERM"],
+            "dumb"
+        );
     }
 
     #[test]
     fn shell_preference_precedes_path_order() {
-        let dir = std::env::temp_dir().join(format!("turtle-tty-shell-order-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("turtle-tty-shell-order-{}", std::process::id()));
         let dirs = [dir.join("system"), dir.join("legacy"), dir.join("modern")];
         for d in &dirs {
             std::fs::create_dir_all(d).unwrap();
@@ -304,7 +344,10 @@ mod tests {
 
     #[test]
     fn command_profile_is_split_and_gets_columns() {
-        let mut profile = Profile { kind: crate::ProfileKind::Command, ..Default::default() };
+        let mut profile = Profile {
+            kind: crate::ProfileKind::Command,
+            ..Default::default()
+        };
         profile.command = Some(r#"wsl.exe -d "Ubuntu 22.04" ~"#.into());
         let spec = profile.local_spawn_spec(&general(), 132, 43);
         assert_eq!(spec.program, "wsl.exe");
@@ -317,7 +360,11 @@ mod tests {
         // Empty command falls back to the shell resolution.
         profile.command = Some("   ".into());
         let spec = profile.local_spawn_spec(&general(), 80, 24);
-        let shell = Path::new(&spec.program).file_name().unwrap().to_str().unwrap();
+        let shell = Path::new(&spec.program)
+            .file_name()
+            .unwrap()
+            .to_str()
+            .unwrap();
         assert!(SHELL_SEARCH_ORDER.contains(&shell), "got {}", spec.program);
     }
 
@@ -363,7 +410,8 @@ mod tests {
     #[test]
     fn shell_spec_splitting() {
         // Unquoted path with spaces that exists on disk: whole string.
-        let dir = std::env::temp_dir().join(format!("turtle-tty-shell-spec-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("turtle-tty-shell-spec-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
         let spaced = dir.join("Program Dir").join("bash.exe");
         std::fs::create_dir_all(spaced.parent().expect("parent")).expect("mkdir");
@@ -385,7 +433,11 @@ mod tests {
             split_shell_spec(r"C:\No Such Dir\bash.exe -l"),
             Some((
                 r"C:\No".to_string(),
-                vec!["Such".to_string(), r"Dir\bash.exe".to_string(), "-l".to_string()]
+                vec![
+                    "Such".to_string(),
+                    r"Dir\bash.exe".to_string(),
+                    "-l".to_string()
+                ]
             ))
         );
         // Program with arguments.
@@ -393,7 +445,10 @@ mod tests {
             split_shell_spec("pwsh.exe -NoLogo"),
             Some(("pwsh.exe".to_string(), vec!["-NoLogo".to_string()]))
         );
-        assert_eq!(split_shell_spec("cmd.exe"), Some(("cmd.exe".to_string(), vec![])));
+        assert_eq!(
+            split_shell_spec("cmd.exe"),
+            Some(("cmd.exe".to_string(), vec![]))
+        );
         assert_eq!(split_shell_spec("   "), None);
         assert_eq!(split_shell_spec(""), None);
         std::fs::remove_dir_all(&dir).ok();

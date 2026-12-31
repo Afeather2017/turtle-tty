@@ -96,17 +96,35 @@ fn assert_konsole_palette(builtin: &Theme, parsed: &Theme, deviations: &[Deviati
 fn builtin_count_and_shape() {
     let lib = ThemeLibrary::load(std::path::Path::new(""));
     let names = lib.names();
-    assert_eq!(names.len(), 17, "exactly 17 built-ins expected, got {names:?}");
+    assert_eq!(
+        names.len(),
+        17,
+        "exactly 17 built-ins expected, got {names:?}"
+    );
     let mut unique = names.clone();
     unique.sort();
     unique.dedup();
     assert_eq!(unique.len(), 17, "names must be unique: {names:?}");
 
     for name in &names {
-        let theme = lib.get(name).unwrap_or_else(|| panic!("theme {name} missing"));
-        assert!(theme.source.is_some(), "{name}: built-ins must carry a source");
-        assert!(theme.source.as_deref().is_some_and(|s| !s.trim().is_empty()), "{name}: empty source");
-        assert!((theme.minimum_contrast - 1.5).abs() < f32::EPSILON, "{name}: minimum_contrast must be 1.5");
+        let theme = lib
+            .get(name)
+            .unwrap_or_else(|| panic!("theme {name} missing"));
+        assert!(
+            theme.source.is_some(),
+            "{name}: built-ins must carry a source"
+        );
+        assert!(
+            theme
+                .source
+                .as_deref()
+                .is_some_and(|s| !s.trim().is_empty()),
+            "{name}: empty source"
+        );
+        assert!(
+            (theme.minimum_contrast - 1.5).abs() < f32::EPSILON,
+            "{name}: minimum_contrast must be 1.5"
+        );
         assert_eq!(theme.ansi.len(), 16, "{name}: 16 ansi slots expected");
         assert!(!theme.name.is_empty());
     }
@@ -140,7 +158,10 @@ fn breeze_matches_konsole_reference() {
     let expected = Theme::parse_konsole(&text).expect("reference Breeze parses");
     let lib = ThemeLibrary::load(std::path::Path::new(""));
     let builtin = lib.get("Breeze").expect("Breeze built-in");
-    assert_eq!(builtin, &expected, "built-in Breeze must equal parse_konsole(Breeze.colorscheme)");
+    assert_eq!(
+        builtin, &expected,
+        "built-in Breeze must equal parse_konsole(Breeze.colorscheme)"
+    );
 }
 
 #[test]
@@ -166,14 +187,32 @@ fn solarized_dark_matches_konsole_reference_except_upstream_slots() {
     // slot 10 (bright green): Konsole #859900 — a duplicate of the *normal*
     //                        green; ours is base01 #586e75 per upstream.
     let deviations: [Deviation; 2] = [
-        (8, "upstream base03", Color::rgb(0x00, 0x2b, 0x36), Color::rgb(106, 119, 121)),
-        (10, "upstream base01", Color::rgb(0x58, 0x6e, 0x75), Color::rgb(133, 153, 0)),
+        (
+            8,
+            "upstream base03",
+            Color::rgb(0x00, 0x2b, 0x36),
+            Color::rgb(106, 119, 121),
+        ),
+        (
+            10,
+            "upstream base01",
+            Color::rgb(0x58, 0x6e, 0x75),
+            Color::rgb(133, 153, 0),
+        ),
     ];
     assert_konsole_palette(builtin, &parsed, &deviations);
 
     // No Konsole counterpart; pinned to the common Solarized terminal ports.
-    assert_eq!(builtin.cursor, Some(Color::rgb(0x93, 0xa1, 0xa1)), "cursor (base1)");
-    assert_eq!(builtin.selection_background, Some(Color::rgb(0x07, 0x36, 0x42)), "selection (base02)");
+    assert_eq!(
+        builtin.cursor,
+        Some(Color::rgb(0x93, 0xa1, 0xa1)),
+        "cursor (base1)"
+    );
+    assert_eq!(
+        builtin.selection_background,
+        Some(Color::rgb(0x07, 0x36, 0x42)),
+        "selection (base02)"
+    );
 }
 
 #[test]
@@ -186,14 +225,24 @@ fn solarized_light_matches_konsole_reference() {
     assert_eq!(parsed.name, "Solarized Light");
 
     let lib = ThemeLibrary::load(std::path::Path::new(""));
-    let builtin = lib.get("Solarized Light").expect("Solarized Light built-in");
+    let builtin = lib
+        .get("Solarized Light")
+        .expect("Solarized Light built-in");
     // Konsole's light copy carries the canonical intense values, so every
     // colour slot matches the built-in with no deviations.
     assert_konsole_palette(builtin, &parsed, &[]);
 
     // No Konsole counterpart; pinned to the common Solarized terminal ports.
-    assert_eq!(builtin.cursor, Some(Color::rgb(0x58, 0x6e, 0x75)), "cursor (base01)");
-    assert_eq!(builtin.selection_background, Some(Color::rgb(0xee, 0xe8, 0xd5)), "selection (base2)");
+    assert_eq!(
+        builtin.cursor,
+        Some(Color::rgb(0x58, 0x6e, 0x75)),
+        "cursor (base01)"
+    );
+    assert_eq!(
+        builtin.selection_background,
+        Some(Color::rgb(0xee, 0xe8, 0xd5)),
+        "selection (base2)"
+    );
 }
 
 #[test]
@@ -212,11 +261,23 @@ fn campbell_matches_konsole_reference_except_upstream_slot() {
     // (microsoft/terminal, MIT; `Campbell.json` sets brightBlack #767676):
     //
     // slot 8 (bright black): Konsole #7c7c7c; ours is the upstream #767676.
-    let deviations: [Deviation; 1] =
-        [(8, "upstream brightBlack", Color::rgb(0x76, 0x76, 0x76), Color::rgb(124, 124, 124))];
+    let deviations: [Deviation; 1] = [(
+        8,
+        "upstream brightBlack",
+        Color::rgb(0x76, 0x76, 0x76),
+        Color::rgb(124, 124, 124),
+    )];
     assert_konsole_palette(builtin, &parsed, &deviations);
 
     // No Konsole counterpart; from Windows Terminal's Campbell scheme.
-    assert_eq!(builtin.cursor, Some(Color::rgb(0xff, 0xff, 0xff)), "cursorColor");
-    assert_eq!(builtin.selection_background, Some(Color::rgb(0xff, 0xff, 0xff)), "selectionBackground");
+    assert_eq!(
+        builtin.cursor,
+        Some(Color::rgb(0xff, 0xff, 0xff)),
+        "cursorColor"
+    );
+    assert_eq!(
+        builtin.selection_background,
+        Some(Color::rgb(0xff, 0xff, 0xff)),
+        "selectionBackground"
+    );
 }

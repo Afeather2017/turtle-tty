@@ -17,7 +17,11 @@ fn tmux_like_frame() {
         let mut w = 0;
         for c in s.chars() {
             w += match c {
-                '\u{1100}'..='\u{115F}' | '\u{2E80}'..='\u{A4CF}' | '\u{AC00}'..='\u{D7A3}' | '\u{F900}'..='\u{FAFF}' | '\u{FF00}'..='\u{FF60}' => 2,
+                '\u{1100}'..='\u{115F}'
+                | '\u{2E80}'..='\u{A4CF}'
+                | '\u{AC00}'..='\u{D7A3}'
+                | '\u{F900}'..='\u{FAFF}'
+                | '\u{FF00}'..='\u{FF60}' => 2,
                 _ => 1,
             };
         }
@@ -27,17 +31,32 @@ fn tmux_like_frame() {
     let feed_row = |t: &mut turtle_tty_vt::Terminal, row: u16, content: &str| {
         feed(
             t,
-            format!("{esc}[{row};1H{esc}(0x{esc}(B{content}{esc}(0x{esc}(B", esc = ESC, row = row, content = pad(content)).as_bytes(),
+            format!(
+                "{esc}[{row};1H{esc}(0x{esc}(B{content}{esc}(0x{esc}(B",
+                esc = ESC,
+                row = row,
+                content = pad(content)
+            )
+            .as_bytes(),
         );
     };
-    feed(t, concat!("\x1b[?1049h\x1b[?1h\x1b=", "\x1b[2r", "\x1b[H").as_bytes());
+    feed(
+        t,
+        concat!("\x1b[?1049h\x1b[?1h\x1b=", "\x1b[2r", "\x1b[H").as_bytes(),
+    );
     // top border
-    feed(t, format!("{esc}(0l{d}k{esc}(B", esc = ESC, d = dashes).as_bytes());
+    feed(
+        t,
+        format!("{esc}(0l{d}k{esc}(B", esc = ESC, d = dashes).as_bytes(),
+    );
     feed_row(t, 2, " vim: editing main.rs");
     feed_row(t, 3, " const N: usize = 64;");
     feed_row(t, 4, " let half = N / 2;");
     feed_row(t, 5, " 中文字符 too");
-    feed(t, format!("{esc}[6;1H{esc}(0m{d}j{esc}(B", esc = ESC, d = dashes).as_bytes());
+    feed(
+        t,
+        format!("{esc}[6;1H{esc}(0m{d}j{esc}(B", esc = ESC, d = dashes).as_bytes(),
+    );
     // status line: reverse video, 24-bit colours
     feed(
         t,
@@ -79,7 +98,13 @@ fn tmux_like_frame() {
     assert!(t.modes().application_cursor_keys);
     assert_eq!(
         t.screen().cursor(),
-        turtle_tty_vt::Cursor { row: 6, col: 0, shape: turtle_tty_vt::CursorShape::Block, blinking: true, visible: true }
+        turtle_tty_vt::Cursor {
+            row: 6,
+            col: 0,
+            shape: turtle_tty_vt::CursorShape::Block,
+            blinking: true,
+            visible: true
+        }
     );
     // Leaving tmux restores the primary screen.
     feed(t, b"\x1b[?1049l\x1b[?1l\x1b>");
@@ -105,7 +130,15 @@ fn ls_color_burst() {
         )
         .as_bytes(),
     );
-    assert_screen(t, &["Cargo.toml  src  target  README.md  executable  photo.jpg", "notes.txt", "", "$"]);
+    assert_screen(
+        t,
+        &[
+            "Cargo.toml  src  target  README.md  executable  photo.jpg",
+            "notes.txt",
+            "",
+            "$",
+        ],
+    );
     let line = t.screen().live_line(0);
     // src: bold + blue.
     let src = line.get(12);
@@ -148,7 +181,8 @@ fn spinner_update() {
     for (frame, glyph) in [('⠋', '✻'), ('⠙', '✻'), ('⠹', '✳'), ('⠸', '✳')] {
         feed(
             t,
-            format!("\r\x1b[2K{glyph} Thinking… \x1b[2mframe {frame} (esc to interrupt)\x1b[0m").as_bytes(),
+            format!("\r\x1b[2K{glyph} Thinking… \x1b[2mframe {frame} (esc to interrupt)\x1b[0m")
+                .as_bytes(),
         );
     }
     let line = t.screen().live_line(0);

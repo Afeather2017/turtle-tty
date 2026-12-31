@@ -145,7 +145,12 @@ fn extract_pid(out: &str) -> u32 {
 fn spawn_sleeper() -> (turtle_tty_transport::Session, u32) {
     let mut s = ConPty::spawn(&spec(
         "python.exe",
-        &["-X", "utf8", "-c", "import os,time; print('PID=%d' % os.getpid(), flush=True); time.sleep(120)"],
+        &[
+            "-X",
+            "utf8",
+            "-c",
+            "import os,time; print('PID=%d' % os.getpid(), flush=True); time.sleep(120)",
+        ],
     ))
     .expect("spawn python sleeper");
     let out = read_until(&mut s.reader, "PID=", Instant::now() + READ_DEADLINE);
@@ -198,7 +203,10 @@ fn resize_is_visible_to_the_child() {
             .expect("write");
         let out = read_until(&mut s.reader, "SIZE:100x30", Instant::now() + READ_DEADLINE);
         // The typed line echoes unevaluated; the match is the evaluated output.
-        assert!(out.contains("SIZE:100x30"), "child did not see 100x30: {out:?}");
+        assert!(
+            out.contains("SIZE:100x30"),
+            "child did not see 100x30: {out:?}"
+        );
         s.control.terminate();
     });
 }
@@ -207,48 +215,50 @@ fn resize_is_visible_to_the_child() {
 #[ignore = "requires nvim.exe on PATH (tested with Neovim 0.12.2)"]
 fn nvim_cjk_deletion() {
     // Start a fresh editor for each case so a stale glyph cannot affect the next one.
-    let run = |keys: &'static [&str]| bounded("nvim CJK deletion", move || {
-        let mut nvim = spec("nvim.exe", &["--clean", "-n", "-i", "NONE"]);
-        nvim.env.push(("TERM".into(), "xterm-256color".into()));
-        let mut s = ConPty::spawn(&nvim).expect("spawn nvim");
-        let (tx, rx) = mpsc::channel();
-        let reader = std::thread::spawn(move || {
-            let mut buf = [0; 8192];
-            while let Ok(n) = s.reader.read(&mut buf) {
-                if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
-                    break;
+    let run = |keys: &'static [&str]| {
+        bounded("nvim CJK deletion", move || {
+            let mut nvim = spec("nvim.exe", &["--clean", "-n", "-i", "NONE"]);
+            nvim.env.push(("TERM".into(), "xterm-256color".into()));
+            let mut s = ConPty::spawn(&nvim).expect("spawn nvim");
+            let (tx, rx) = mpsc::channel();
+            let reader = std::thread::spawn(move || {
+                let mut buf = [0; 8192];
+                while let Ok(n) = s.reader.read(&mut buf) {
+                    if n == 0 || tx.send(buf[..n].to_vec()).is_err() {
+                        break;
+                    }
+                }
+            });
+            let mut term = turtle_tty_vt::Terminal::new(nvim.cols, nvim.rows, 0);
+            // Answer startup queries and wait for each redraw to go quiet.
+            for key in ["", "i", "你好啊"].into_iter().chain(keys.iter().copied()) {
+                if !key.is_empty() {
+                    s.writer.write_all(key.as_bytes()).unwrap();
+                }
+                let mut chunk = rx.recv_timeout(READ_DEADLINE).expect("nvim output");
+                loop {
+                    let mut reply = Vec::new();
+                    term.feed(&chunk, &mut reply);
+                    if !reply.is_empty() {
+                        s.writer.write_all(&reply).unwrap();
+                    }
+                    match rx.recv_timeout(Duration::from_millis(200)) {
+                        Ok(next) => chunk = next,
+                        Err(mpsc::RecvTimeoutError::Timeout) => break,
+                        Err(_) => panic!("nvim exited early"),
+                    }
+                }
+                if key == "你好啊" {
+                    assert_eq!(term.screen().live_line(0).text(), "你好啊");
                 }
             }
-        });
-        let mut term = turtle_tty_vt::Terminal::new(nvim.cols, nvim.rows, 0);
-        // Answer startup queries and wait for each redraw to go quiet.
-        for key in ["", "i", "你好啊"].into_iter().chain(keys.iter().copied()) {
-            if !key.is_empty() {
-                s.writer.write_all(key.as_bytes()).unwrap();
-            }
-            let mut chunk = rx.recv_timeout(READ_DEADLINE).expect("nvim output");
-            loop {
-                let mut reply = Vec::new();
-                term.feed(&chunk, &mut reply);
-                if !reply.is_empty() {
-                    s.writer.write_all(&reply).unwrap();
-                }
-                match rx.recv_timeout(Duration::from_millis(200)) {
-                    Ok(next) => chunk = next,
-                    Err(mpsc::RecvTimeoutError::Timeout) => break,
-                    Err(_) => panic!("nvim exited early"),
-                }
-            }
-            if key == "你好啊" {
-                assert_eq!(term.screen().live_line(0).text(), "你好啊");
-            }
-        }
-        s.control.terminate();
-        reader.join().unwrap();
-        let row = term.screen().live_line(0).text();
-        eprintln!("keys={keys:?} row={row:?} cursor={:?}", term.cursor());
-        (row, term.cursor().col)
-    });
+            s.control.terminate();
+            reader.join().unwrap();
+            let row = term.screen().live_line(0).text();
+            eprintln!("keys={keys:?} row={row:?} cursor={:?}", term.cursor());
+            (row, term.cursor().col)
+        })
+    };
     let backspace = run(&["\x7f"]);
     let last = run(&["\x1b", "x"]);
     let middle = run(&["\x1b", "h", "x"]);
@@ -275,7 +285,8 @@ print('\x1b[1;4H标\x1b[1;6H签\x1b[1;8H \x1b[1;10H \x1b[1;16Hv0.1.0'
       '\x1b[2;3H 作\x1b[2;6H者\x1b[2;9H \x1b[2;11H \x1b[2;13H \x1b[2;15H Demo\x1b[2;20H\x1b[K'
       '\x1b[3;1HDONE', end='', flush=True)
 "#;
-        let mut session = ConPty::spawn(&spec("python.exe", &["-X", "utf8", "-c", script])).unwrap();
+        let mut session =
+            ConPty::spawn(&spec("python.exe", &["-X", "utf8", "-c", script])).unwrap();
         let output = read_until(&mut session.reader, "DONE", Instant::now() + READ_DEADLINE);
         let mut term = turtle_tty_vt::Terminal::new(80, 24, 0);
         term.feed(output.as_bytes(), &mut Vec::new());
@@ -346,7 +357,9 @@ fn terminate_kills_and_reports_exit_code() {
         let mut tail = Vec::new();
         loop {
             let n = s.reader.read(&mut b).expect("read after terminate");
-            if n == 0 { break; }
+            if n == 0 {
+                break;
+            }
             tail.extend_from_slice(&b[..n]);
             assert!(tail.len() <= b.len(), "unexpected output after terminate");
         }
@@ -359,43 +372,50 @@ fn terminate_kills_and_reports_exit_code() {
 
 #[test]
 fn reader_unblocks_with_eof_when_the_session_is_dropped() {
-    bounded("reader_unblocks_with_eof_when_the_session_is_dropped", || {
-        let s = ConPty::spawn(&spec(
-            "pwsh.exe",
-            &["-NoProfile", "-Command", "Start-Sleep -Seconds 120"],
-        ))
-        .expect("spawn pwsh sleeper");
-        std::thread::sleep(Duration::from_millis(500));
-        let turtle_tty_transport::Session { reader, writer, control } = s;
-        let (tx, rx) = mpsc::channel::<(usize, bool)>();
-        let mut reader = reader; // move the read half to its own thread
-        let worker = std::thread::spawn(move || {
-            let mut b = [0u8; 256];
-            let mut total = 0usize;
-            loop {
-                let n = reader.read(&mut b).unwrap_or(usize::MAX);
-                if n == usize::MAX {
-                    let _ = tx.send((total, false));
-                    return;
+    bounded(
+        "reader_unblocks_with_eof_when_the_session_is_dropped",
+        || {
+            let s = ConPty::spawn(&spec(
+                "pwsh.exe",
+                &["-NoProfile", "-Command", "Start-Sleep -Seconds 120"],
+            ))
+            .expect("spawn pwsh sleeper");
+            std::thread::sleep(Duration::from_millis(500));
+            let turtle_tty_transport::Session {
+                reader,
+                writer,
+                control,
+            } = s;
+            let (tx, rx) = mpsc::channel::<(usize, bool)>();
+            let mut reader = reader; // move the read half to its own thread
+            let worker = std::thread::spawn(move || {
+                let mut b = [0u8; 256];
+                let mut total = 0usize;
+                loop {
+                    let n = reader.read(&mut b).unwrap_or(usize::MAX);
+                    if n == usize::MAX {
+                        let _ = tx.send((total, false));
+                        return;
+                    }
+                    total += n;
+                    if n == 0 {
+                        let _ = tx.send((total, true)); // clean EOF
+                        return;
+                    }
                 }
-                total += n;
-                if n == 0 {
-                    let _ = tx.send((total, true)); // clean EOF
-                    return;
-                }
-            }
-        });
-        std::thread::sleep(Duration::from_millis(300)); // let the read block
-        // Dropping the writer + control halves must unblock the reader.
-        drop(writer);
-        drop(control);
-        let (total, eof) = rx
-            .recv_timeout(Duration::from_secs(5))
-            .expect("reader did not unblock within 5s of the drop");
-        worker.join().expect("reader thread panicked");
-        assert!(total > 0, "expected the kick frame to have been read first");
-        assert!(eof, "expected a clean EOF (0 bytes) after {total} bytes");
-    });
+            });
+            std::thread::sleep(Duration::from_millis(300)); // let the read block
+                                                            // Dropping the writer + control halves must unblock the reader.
+            drop(writer);
+            drop(control);
+            let (total, eof) = rx
+                .recv_timeout(Duration::from_secs(5))
+                .expect("reader did not unblock within 5s of the drop");
+            worker.join().expect("reader thread panicked");
+            assert!(total > 0, "expected the kick frame to have been read first");
+            assert!(eof, "expected a clean EOF (0 bytes) after {total} bytes");
+        },
+    );
 }
 
 #[test]
@@ -405,11 +425,18 @@ fn env_overrides_are_visible_and_case_insensitive() {
         sp.env = vec![
             // The lowercase spelling must replace the (as-yet-unset) variable,
             // and %OS% must override the inherited Windows_NT.
-            (OsString::from("turtle_tty_test_var"), OsString::from("lowercase_overrode")),
+            (
+                OsString::from("turtle_tty_test_var"),
+                OsString::from("lowercase_overrode"),
+            ),
             (OsString::from("OS"), OsString::from("TURTLE_TTY_OS")),
         ];
         let mut s = ConPty::spawn(&sp).expect("spawn cmd");
-        let out = read_until(&mut s.reader, "TURTLE_TTY_OS", Instant::now() + READ_DEADLINE);
+        let out = read_until(
+            &mut s.reader,
+            "TURTLE_TTY_OS",
+            Instant::now() + READ_DEADLINE,
+        );
         assert!(
             out.contains("lowercase_overrode TURTLE_TTY_OS"),
             "child env wrong: {out:?}"
@@ -427,7 +454,10 @@ fn cwd_is_honoured() {
         // `cd` prints the working directory: it must be the crate's own
         // directory, whichever checkout the test runs from.
         let want = env!("CARGO_MANIFEST_DIR").to_lowercase();
-        assert!(out.to_lowercase().contains(&want), "child cwd wrong: {out:?}");
+        assert!(
+            out.to_lowercase().contains(&want),
+            "child cwd wrong: {out:?}"
+        );
     });
 }
 
@@ -449,13 +479,24 @@ fn cmd_scripts_on_path_resolve() {
         let _restore = Restore(std::env::var("PATH").unwrap_or_default());
         std::env::set_var(
             "PATH",
-            format!("{};{}", dir.display(), std::env::var("PATH").unwrap_or_default()),
+            format!(
+                "{};{}",
+                dir.display(),
+                std::env::var("PATH").unwrap_or_default()
+            ),
         );
 
         let mut s = ConPty::spawn(&spec("turtle_tty_test_tool", &[]))
             .expect("bare .cmd name on PATH must resolve");
-        let out = read_until(&mut s.reader, "turtle_tty_test_tool_ok", Instant::now() + READ_DEADLINE);
-        assert!(out.contains("turtle_tty_test_tool_ok"), "script output missing: {out:?}");
+        let out = read_until(
+            &mut s.reader,
+            "turtle_tty_test_tool_ok",
+            Instant::now() + READ_DEADLINE,
+        );
+        assert!(
+            out.contains("turtle_tty_test_tool_ok"),
+            "script output missing: {out:?}"
+        );
         drop(s);
         drop(_restore);
         let _ = std::fs::remove_file(&tool);
@@ -490,8 +531,12 @@ fn tap(writer: &mut Box<dyn Writer>, vk: u16, sc: u16, uc: u16) {
     };
     let mut up = down;
     up.key_down = false;
-    writer.write_all(&encode_win32_input(&down)).expect("write key down");
-    writer.write_all(&encode_win32_input(&up)).expect("write key up");
+    writer
+        .write_all(&encode_win32_input(&down))
+        .expect("write key down");
+    writer
+        .write_all(&encode_win32_input(&up))
+        .expect("write key up");
 }
 
 /// Plain UTF-8 input must still work if a caller requests Win32 input.
@@ -500,13 +545,19 @@ fn experiment_input_mode_falls_back_to_plain_text() {
     bounded("experiment_input_mode_falls_back_to_plain_text", || {
         let mut sp = spec("cmd.exe", &["/k"]);
         sp.win32_input_mode = true;
-        let mut s = ConPty::spawn(&sp)
-            .expect("spawn must succeed even with win32_input_mode requested");
+        let mut s =
+            ConPty::spawn(&sp).expect("spawn must succeed even with win32_input_mode requested");
         std::thread::sleep(Duration::from_millis(800));
 
         // Plain text still works: type a command and see it executed.
-        s.writer.write_all(b"echo PLAIN_TEXT_OK\r\n").expect("write");
-        let out = read_until(&mut s.reader, "PLAIN_TEXT_OK", Instant::now() + READ_DEADLINE);
+        s.writer
+            .write_all(b"echo PLAIN_TEXT_OK\r\n")
+            .expect("write");
+        let out = read_until(
+            &mut s.reader,
+            "PLAIN_TEXT_OK",
+            Instant::now() + READ_DEADLINE,
+        );
         assert!(out.contains("PLAIN_TEXT_OK"));
 
         // Exercise the encoded path as well without assuming every host
@@ -520,27 +571,32 @@ fn experiment_input_mode_falls_back_to_plain_text() {
 /// UTF-8 Chinese input must survive a round trip with the flag off.
 #[test]
 fn experiment_plain_utf8_chinese_survives_with_flag_off() {
-    bounded("experiment_plain_utf8_chinese_survives_with_flag_off", || {
-        let mut s = ConPty::spawn(&spec(
-            "pwsh.exe",
-            &[
-                "-NoProfile",
-                "-Command",
-                "$l = [Console]::In.ReadLine(); Write-Output (\"GOT:\" + $l)",
-            ],
-        ))
-        .expect("spawn pwsh reader");
-        std::thread::sleep(Duration::from_millis(700)); // let pwsh start reading
-        s.writer.write_all("中文\r\n".as_bytes()).expect("write UTF-8 input");
+    bounded(
+        "experiment_plain_utf8_chinese_survives_with_flag_off",
+        || {
+            let mut s = ConPty::spawn(&spec(
+                "pwsh.exe",
+                &[
+                    "-NoProfile",
+                    "-Command",
+                    "$l = [Console]::In.ReadLine(); Write-Output (\"GOT:\" + $l)",
+                ],
+            ))
+            .expect("spawn pwsh reader");
+            std::thread::sleep(Duration::from_millis(700)); // let pwsh start reading
+            s.writer
+                .write_all("中文\r\n".as_bytes())
+                .expect("write UTF-8 input");
 
-        let out = read_until(&mut s.reader, "GOT:", Instant::now() + READ_DEADLINE);
-        assert!(
-            out.contains("中文"),
-            "Chinese input did not survive the round trip; got: {out:?}"
-        );
-        eprintln!("experiment (a): plain UTF-8 input of 中文 round-trips (code page 936)");
-        s.control.terminate();
-    });
+            let out = read_until(&mut s.reader, "GOT:", Instant::now() + READ_DEADLINE);
+            assert!(
+                out.contains("中文"),
+                "Chinese input did not survive the round trip; got: {out:?}"
+            );
+            eprintln!("experiment (a): plain UTF-8 input of 中文 round-trips (code page 936)");
+            s.control.terminate();
+        },
+    );
 }
 
 /// Informational probe: dumps the raw bytes around a resize so the emulator
@@ -601,11 +657,20 @@ fn bundled_passthrough_sixel_and_osc1337() {
             "\x1b_Gm=0,q=2;ZA==\x1b\\ZkX",
             "ZTX\x1b]1337;File=inline=1;width=8:YQ==\x1b\\ZtXEND"
         );
-        let script = format!("import sys; sys.stdout.buffer.write(bytes.fromhex('{}'))",
-            sample.bytes().map(|b| format!("{b:02x}")).collect::<String>());
+        let script = format!(
+            "import sys; sys.stdout.buffer.write(bytes.fromhex('{}'))",
+            sample
+                .bytes()
+                .map(|b| format!("{b:02x}"))
+                .collect::<String>()
+        );
         let mut session = ConPty::spawn(&spec("python.exe", &["-c", &script])).unwrap();
         assert!(session.control.bundled_conpty(), "bundled runtime required");
-        let output = read_until(&mut session.reader, "ZtXEND", Instant::now() + READ_DEADLINE);
+        let output = read_until(
+            &mut session.reader,
+            "ZtXEND",
+            Instant::now() + READ_DEADLINE,
+        );
         let start = output.find("ZSX").expect("missing start marker");
         let end = output.find("ZtXEND").unwrap() + "ZtXEND".len();
         assert_eq!(&output.as_bytes()[start..end], sample.as_bytes());

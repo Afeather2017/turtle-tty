@@ -15,11 +15,16 @@ fn is_cli_invocation_table() {
     assert!(turtle_tty_cli::is_cli_invocation(&[os("help")]));
     assert!(turtle_tty_cli::is_cli_invocation(&[os("--help")]));
     assert!(turtle_tty_cli::is_cli_invocation(&[os("-h")]));
-    assert!(turtle_tty_cli::is_cli_invocation(&[os("theme"), os("list")]));
+    assert!(turtle_tty_cli::is_cli_invocation(&[
+        os("theme"),
+        os("list")
+    ]));
     // A bare invocation starts the GUI -> not a CLI invocation.
     assert!(!turtle_tty_cli::is_cli_invocation(&[]));
     assert!(!turtle_tty_cli::is_cli_invocation(&[os("--version")]));
-    assert!(!turtle_tty_cli::is_cli_invocation(&[os("definitely-not-a-command")]));
+    assert!(!turtle_tty_cli::is_cli_invocation(&[os(
+        "definitely-not-a-command"
+    )]));
 }
 
 #[test]
@@ -68,7 +73,10 @@ fn sessions_lists_and_marks_exit() {
     let (code, out, _) = run_cli(&link, &["sessions", "--json"]);
     assert_eq!(code, 0);
     let value: serde_json::Value = serde_json::from_str(out.trim()).expect("json");
-    assert_eq!(value["result"]["sessions"].as_array().map(Vec::len), Some(2));
+    assert_eq!(
+        value["result"]["sessions"].as_array().map(Vec::len),
+        Some(2)
+    );
 }
 
 #[test]
@@ -103,13 +111,22 @@ fn capture_prints_text_and_supports_flags() {
     assert_eq!(code, 0);
     let value: serde_json::Value = serde_json::from_str(out.trim()).expect("json");
     assert_eq!(value["ok"], true);
-    assert!(value["result"]["cells"].as_array().map(|c| !c.is_empty()).unwrap_or(false));
+    assert!(value["result"]["cells"]
+        .as_array()
+        .map(|c| !c.is_empty())
+        .unwrap_or(false));
 
     // --json with the json cell format has cells, no text.
-    let (code, out, _) = run_cli(&link, &["capture", "s1", "--json", "--last-command", "--no-trim"]);
+    let (code, out, _) = run_cli(
+        &link,
+        &["capture", "s1", "--json", "--last-command", "--no-trim"],
+    );
     assert_eq!(code, 0);
     let value: serde_json::Value = serde_json::from_str(out.trim()).expect("json");
-    assert!(value["result"]["cells"].as_array().map(|c| !c.is_empty()).unwrap_or(false));
+    assert!(value["result"]["cells"]
+        .as_array()
+        .map(|c| !c.is_empty())
+        .unwrap_or(false));
 
     // Unknown session -> exit 2.
     let (code, _, err) = run_cli(&link, &["capture", "zz"]);
@@ -130,8 +147,18 @@ fn capture_prints_text_and_supports_flags() {
 #[test]
 fn send_builds_the_request() {
     let link = fake_link();
-    let (code, _, err) =
-        run_cli(&link, &["send", "s1", "--text", "echo hi", "--keys", "ctrl+c,enter", "--enter"]);
+    let (code, _, err) = run_cli(
+        &link,
+        &[
+            "send",
+            "s1",
+            "--text",
+            "echo hi",
+            "--keys",
+            "ctrl+c,enter",
+            "--enter",
+        ],
+    );
     assert_eq!(code, 0, "{err}");
     let sent = {
         let state = link.borrow();
@@ -139,15 +166,18 @@ fn send_builds_the_request() {
             .seen
             .iter()
             .find_map(|r| match r {
-                turtle_tty_ipc::Request::Send { text, keys, enter, .. } => {
-                    Some((text.clone(), keys.clone(), *enter))
-                }
+                turtle_tty_ipc::Request::Send {
+                    text, keys, enter, ..
+                } => Some((text.clone(), keys.clone(), *enter)),
                 _ => None,
             })
             .expect("a send request was made")
     };
     assert_eq!(sent.0.as_deref(), Some("echo hi"));
-    assert_eq!(sent.1.as_deref(), Some(&["ctrl+c".to_string(), "enter".to_string()][..]));
+    assert_eq!(
+        sent.1.as_deref(),
+        Some(&["ctrl+c".to_string(), "enter".to_string()][..])
+    );
     assert!(sent.2, "--enter forwarded");
 
     // --file reads the file (and \n is sent through unchanged here; the
@@ -156,7 +186,10 @@ fn send_builds_the_request() {
     std::fs::create_dir_all(&dir).expect("mkdir");
     let file = dir.join("input.txt");
     std::fs::write(&file, "from file").expect("write");
-    let (code, _, err) = run_cli(&link, &["send", "s1", "--file", file.to_string_lossy().as_ref()]);
+    let (code, _, err) = run_cli(
+        &link,
+        &["send", "s1", "--file", file.to_string_lossy().as_ref()],
+    );
     assert_eq!(code, 0, "{err}");
     let last = {
         let state = link.borrow();
@@ -197,8 +230,14 @@ fn wait_matches_and_times_out_with_capture() {
     // Timeout: exit 4, the last capture is printed.
     let (code, out, err) = run_cli(&link, &["wait", "s1", "never-appears", "--timeout", "1"]);
     assert_eq!(code, 4, "{err}");
-    assert!(out.contains("hello world"), "capture printed on timeout: {out:?}");
-    assert!(err.contains("did not appear") || err.contains("timeout"), "{err}");
+    assert!(
+        out.contains("hello world"),
+        "capture printed on timeout: {out:?}"
+    );
+    assert!(
+        err.contains("did not appear") || err.contains("timeout"),
+        "{err}"
+    );
 
     // --json on success prints the envelope.
     let (code, out, _) = run_cli(&link, &["wait", "s1", "hello", "--json"]);
@@ -207,7 +246,10 @@ fn wait_matches_and_times_out_with_capture() {
     assert_eq!(value["ok"], true);
 
     // absent + already-present pattern -> timeout.
-    let (code, _, _) = run_cli(&link, &["wait", "s1", "hello", "--absent", "--timeout", "1"]);
+    let (code, _, _) = run_cli(
+        &link,
+        &["wait", "s1", "hello", "--absent", "--timeout", "1"],
+    );
     assert_eq!(code, 4);
 }
 
@@ -230,16 +272,21 @@ fn resize_close_quit_forward_the_ids() {
         .seen
         .iter()
         .find_map(|r| match r {
-            turtle_tty_ipc::Request::Resize { session, cols, rows } => {
-                Some((session.clone(), *cols, *rows))
-            }
+            turtle_tty_ipc::Request::Resize {
+                session,
+                cols,
+                rows,
+            } => Some((session.clone(), *cols, *rows)),
             _ => None,
         })
         .expect("resize request");
     assert_eq!(resized, ("s1".to_string(), 132, 43));
 
     // resize resolves titles, too.
-    let (code, _, _) = run_cli(&link, &["resize", "local: dev", "--cols", "10", "--rows", "5"]);
+    let (code, _, _) = run_cli(
+        &link,
+        &["resize", "local: dev", "--cols", "10", "--rows", "5"],
+    );
     assert_eq!(code, 0);
 
     // Missing --rows -> usage.
@@ -255,7 +302,10 @@ fn resize_close_quit_forward_the_ids() {
 
     let (code, _, err) = run_cli(&link, &["quit"]);
     assert_eq!(code, 0, "{err}");
-    assert!(matches!(link.borrow().seen.last(), Some(turtle_tty_ipc::Request::Quit)));
+    assert!(matches!(
+        link.borrow().seen.last(),
+        Some(turtle_tty_ipc::Request::Quit)
+    ));
 }
 
 #[test]

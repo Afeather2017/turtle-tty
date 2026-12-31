@@ -92,7 +92,11 @@ impl ConfigStore {
     /// Applies `patch` to the profile `name`. Fields left as
     /// [`SetOpt::Keep`] are not touched; [`SetOpt::Unset`] removes the key.
     /// Fails if the profile does not exist.
-    pub fn update_profile(path: &Path, name: &str, patch: &ProfilePatch) -> Result<(), ConfigError> {
+    pub fn update_profile(
+        path: &Path,
+        name: &str,
+        patch: &ProfilePatch,
+    ) -> Result<(), ConfigError> {
         let (mut doc, _existed) = open_document(path)?;
         let profiles = profiles_table_mut(&mut doc)?;
         let Some(Item::Table(table)) = profiles.get_mut(name) else {
@@ -139,7 +143,9 @@ impl ConfigStore {
     pub fn list_profiles(path: &Path) -> Result<Vec<ProfileEntry>, ConfigError> {
         let config = match Config::load_from(path) {
             Ok(loaded) => loaded.config,
-            Err(ConfigError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => Config::default(),
+            Err(ConfigError::Io(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                Config::default()
+            }
             Err(e) => return Err(e),
         };
         let default = config.general.default_profile.as_deref();
@@ -201,7 +207,9 @@ impl ConfigStore {
 
 fn validate_name(name: &str) -> Result<(), ConfigError> {
     if name.trim().is_empty() {
-        return Err(ConfigError::Invalid("profile name must not be empty".into()));
+        return Err(ConfigError::Invalid(
+            "profile name must not be empty".into(),
+        ));
     }
     Ok(())
 }
@@ -211,13 +219,16 @@ fn validate_name(name: &str) -> Result<(), ConfigError> {
 fn open_document(path: &Path) -> Result<(DocumentMut, bool), ConfigError> {
     match std::fs::read_to_string(path) {
         Ok(text) => {
-            let doc: DocumentMut =
-                text.parse().map_err(|e| ConfigError::Parse(format!("{}: {e}", path.display())))?;
+            let doc: DocumentMut = text
+                .parse()
+                .map_err(|e| ConfigError::Parse(format!("{}: {e}", path.display())))?;
             Ok((doc, true))
         }
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             let mut doc = DocumentMut::new();
-            doc.as_table_mut().decor_mut().set_prefix("# Turtle TTY configuration\n");
+            doc.as_table_mut()
+                .decor_mut()
+                .set_prefix("# Turtle TTY configuration\n");
             Ok((doc, false))
         }
         Err(e) => Err(ConfigError::Io(e)),
@@ -292,7 +303,10 @@ fn merge_table(old: &mut Table, new: Table) {
     let mut new_keys: Vec<String> = Vec::new();
     for (key, new_item) in new.iter() {
         new_keys.push(key.to_string());
-        let unchanged = old.get(key).map(|old_item| content_equal(old_item, new_item)).unwrap_or(false);
+        let unchanged = old
+            .get(key)
+            .map(|old_item| content_equal(old_item, new_item))
+            .unwrap_or(false);
         if !unchanged {
             // `insert` on an existing key keeps the key (and its decor);
             // only the value is replaced.
@@ -380,8 +394,15 @@ enum ValueKind {
 
 fn value_kind(key: &str) -> Result<ValueKind, ConfigError> {
     let kind = match key {
-        "copy_on_select" | "images" | "allow_clipboard_read" | "cursor_blink" | "scroll_on_keystroke" | "scroll_on_output"
-        | "alt_screen_scroll" | "win32_input_mode" | "close_on_exit" => ValueKind::Bool,
+        "copy_on_select"
+        | "images"
+        | "allow_clipboard_read"
+        | "cursor_blink"
+        | "scroll_on_keystroke"
+        | "scroll_on_output"
+        | "alt_screen_scroll"
+        | "win32_input_mode"
+        | "close_on_exit" => ValueKind::Bool,
         "pad_x" | "pad_y" | "scrollback_lines" | "mouse_wheel_lines" | "window_cols"
         | "window_rows" => ValueKind::Int,
         "font_size" | "line_spacing" => ValueKind::Float,
@@ -441,7 +462,8 @@ mod tests {
     use super::*;
 
     fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("turtle-tty-store-{tag}-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("turtle-tty-store-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("create temp dir");
         dir
@@ -491,7 +513,10 @@ shell = \"pwsh.exe\"
         let dev = text.find("[profiles.dev]").expect("dev");
         let old = text.find("[profiles.old]").expect("old");
         let wsl = text.find("[profiles.wsl]").expect("wsl");
-        assert!(dev < old && old < wsl, "new profile must be appended last:\n{text}");
+        assert!(
+            dev < old && old < wsl,
+            "new profile must be appended last:\n{text}"
+        );
         assert!(text.contains("command = \"wsl.exe ~\""));
 
         // Adding an existing name fails, file unchanged.
@@ -536,7 +561,10 @@ shell = \"pwsh.exe\"
 
         let text = std::fs::read_to_string(&path).expect("read");
         assert!(text.contains("# the main dev box"), "comment lost:\n{text}");
-        assert!(text.contains("theme = \"Dracula\"   # favourite"), "decor lost:\n{text}");
+        assert!(
+            text.contains("theme = \"Dracula\"   # favourite"),
+            "decor lost:\n{text}"
+        );
         assert!(!text.contains("theme = \"root\""));
 
         // Patching a missing profile fails.
@@ -555,12 +583,26 @@ shell = \"pwsh.exe\"
         let mut env = BTreeMap::new();
         env.insert("LANG".to_string(), "zh_CN.UTF-8".to_string());
         env.insert("LC_ALL".to_string(), "zh_CN.UTF-8".to_string());
-        ConfigStore::update_profile(&path, "dev", &ProfilePatch { env: SetOpt::Set(env.clone()), ..Default::default() })
-            .expect("set env");
+        ConfigStore::update_profile(
+            &path,
+            "dev",
+            &ProfilePatch {
+                env: SetOpt::Set(env.clone()),
+                ..Default::default()
+            },
+        )
+        .expect("set env");
         let loaded = Config::load_from(&path).expect("load");
         assert_eq!(loaded.config.profiles["dev"].env, env);
-        ConfigStore::update_profile(&path, "dev", &ProfilePatch { env: SetOpt::Unset, ..Default::default() })
-            .expect("unset env");
+        ConfigStore::update_profile(
+            &path,
+            "dev",
+            &ProfilePatch {
+                env: SetOpt::Unset,
+                ..Default::default()
+            },
+        )
+        .expect("unset env");
         let loaded = Config::load_from(&path).expect("load");
         assert!(loaded.config.profiles["dev"].env.is_empty());
         std::fs::remove_dir_all(&dir).ok();
@@ -593,7 +635,10 @@ shell = \"pwsh.exe\"
 
         ConfigStore::remove_profile(&path, "legacy").expect("remove");
         let text = std::fs::read_to_string(&path).expect("read");
-        assert!(!text.contains("pwsh.exe"), "removed table still present:\n{text}");
+        assert!(
+            !text.contains("pwsh.exe"),
+            "removed table still present:\n{text}"
+        );
         assert!(text.contains("[profiles.dev]"));
         assert!(matches!(
             ConfigStore::remove_profile(&path, "legacy"),
@@ -616,7 +661,9 @@ shell = \"pwsh.exe\"
         assert!(!entries[1].is_default);
 
         // Missing file: empty list.
-        assert!(ConfigStore::list_profiles(&dir.join("none.toml")).expect("list").is_empty());
+        assert!(ConfigStore::list_profiles(&dir.join("none.toml"))
+            .expect("list")
+            .is_empty());
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -637,7 +684,10 @@ shell = \"pwsh.exe\"
         assert_eq!(loaded.config.general.theme, Some("Solarized Light".into()));
         assert_eq!(loaded.config.general.font_size, Some(13.0));
         assert_eq!(loaded.config.general.window_rows, 40);
-        assert_eq!(loaded.config.general.window_cols, 120, "untouched default stays");
+        assert_eq!(
+            loaded.config.general.window_cols, 120,
+            "untouched default stays"
+        );
         assert_eq!(loaded.config.profiles["dev"].shell, Some("cmd.exe".into()));
 
         let text = std::fs::read_to_string(&path).expect("read");
@@ -670,7 +720,10 @@ shell = \"pwsh.exe\"
         assert!(!general.copy_on_select);
         assert_eq!(general.mouse_wheel_lines, 5);
         assert_eq!(general.font_quality, crate::FontQuality::Grayscale);
-        assert_eq!(general.fallback_fonts, vec!["SimSun".to_string(), "Consolas".to_string()]);
+        assert_eq!(
+            general.fallback_fonts,
+            vec!["SimSun".to_string(), "Consolas".to_string()]
+        );
         assert!(loaded.warnings.is_empty(), "{:?}", loaded.warnings);
 
         // Unknown keys and bad values are errors.
@@ -698,5 +751,4 @@ shell = \"pwsh.exe\"
         assert_eq!(loaded.config.general.theme, Some("Nord".into()));
         std::fs::remove_dir_all(&dir).ok();
     }
-
 }

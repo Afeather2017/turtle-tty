@@ -141,7 +141,11 @@ impl OutputPipe {
 pub enum SessionEvent {
     /// A locally requested image has finished encoding on a worker.
     ImageFile(Result<tempfile::TempPath, String>),
-    Image { pane:u32, id:u64, data:Option<turtle_tty_image::ImageData> },
+    Image {
+        pane: u32,
+        id: u64,
+        data: Option<turtle_tty_image::ImageData>,
+    },
     /// The local startup worker finished.
     Connected {
         pane: u32,
@@ -239,5 +243,4 @@ mod tests {
         assert!(matches!(drained[0], SessionEvent::Exited { pane: 1, .. }));
         assert!(inbox.drain().is_empty());
     }
-
 }

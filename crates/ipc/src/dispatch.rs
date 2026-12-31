@@ -6,11 +6,11 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use crate::capture::CaptureOptions;
-use crate::schema::CaptureFormat;
 use crate::keys::parse_key_stroke;
+use crate::schema::CaptureFormat;
 use crate::schema::{
-    normalize_send_text, CaptureResult, IpcError, PingResult, Request, Response,
-    SendInput, SessionsResult,
+    normalize_send_text, CaptureResult, IpcError, PingResult, Request, Response, SendInput,
+    SessionsResult,
 };
 use crate::Backend;
 
@@ -34,7 +34,13 @@ pub fn handle_request(backend: &mut dyn Backend, request: &Request) -> Response 
             Ok(sessions) => Response::ok(&SessionsResult { sessions }),
             Err(e) => Response::err(&e),
         },
-        Request::Capture { session, scrollback, last_command, format, trailing_blank_rows } => {
+        Request::Capture {
+            session,
+            scrollback,
+            last_command,
+            format,
+            trailing_blank_rows,
+        } => {
             let opts = CaptureOptions {
                 scrollback: *scrollback,
                 last_command: *last_command,
@@ -46,8 +52,17 @@ pub fn handle_request(backend: &mut dyn Backend, request: &Request) -> Response 
                 Err(e) => Response::err(&e),
             }
         }
-        Request::Send { session, text, keys, enter } => {
-            let mut input = SendInput { text: None, keys: Vec::new(), enter: *enter };
+        Request::Send {
+            session,
+            text,
+            keys,
+            enter,
+        } => {
+            let mut input = SendInput {
+                text: None,
+                keys: Vec::new(),
+                enter: *enter,
+            };
             if let Some(text) = text {
                 input.text = Some(normalize_send_text(text));
             }
@@ -71,13 +86,21 @@ pub fn handle_request(backend: &mut dyn Backend, request: &Request) -> Response 
                 Err(e) => Response::err(&e),
             }
         }
-        Request::Wait { session, pattern, scrollback, timeout_ms, absent } => {
-            match poll_wait(backend, session, pattern, *scrollback, *timeout_ms, *absent) {
-                Ok(capture) => Response::ok(&capture),
-                Err(e) => Response::err(&e),
-            }
-        }
-        Request::Resize { session, cols, rows } => match backend.resize(session, *cols, *rows) {
+        Request::Wait {
+            session,
+            pattern,
+            scrollback,
+            timeout_ms,
+            absent,
+        } => match poll_wait(backend, session, pattern, *scrollback, *timeout_ms, *absent) {
+            Ok(capture) => Response::ok(&capture),
+            Err(e) => Response::err(&e),
+        },
+        Request::Resize {
+            session,
+            cols,
+            rows,
+        } => match backend.resize(session, *cols, *rows) {
             Ok(()) => Response::ok(&()),
             Err(e) => Response::err(&e),
         },
@@ -122,7 +145,9 @@ pub fn poll_wait(
     timeout_ms: u64,
     absent: bool,
 ) -> Result<CaptureResult, IpcError> {
-    poll_captures(session, pattern, scrollback, timeout_ms, absent, |opts| backend.capture(session, opts))
+    poll_captures(session, pattern, scrollback, timeout_ms, absent, |opts| {
+        backend.capture(session, opts)
+    })
 }
 
 /// The pipe server locks its backend inside this callback only, so a second
@@ -143,12 +168,16 @@ pub(crate) fn poll_captures(
         format: CaptureFormat::Text,
         trailing_blank_rows: false,
     };
-    let deadline = Instant::now().checked_add(Duration::from_millis(timeout_ms.max(1)))
+    let deadline = Instant::now()
+        .checked_add(Duration::from_millis(timeout_ms.max(1)))
         .ok_or_else(|| IpcError::bad_request("wait timeout is too large"))?;
     loop {
         let capture = capture(&opts)?;
         let capture = CaptureResult::new(session.to_string(), capture);
-        let matched = capture.text.as_deref().is_some_and(|text| regex.is_match(text));
+        let matched = capture
+            .text
+            .as_deref()
+            .is_some_and(|text| regex.is_match(text));
         let satisfied = if absent { !matched } else { matched };
         if satisfied {
             return Ok(capture);
@@ -156,7 +185,11 @@ pub(crate) fn poll_captures(
         if Instant::now() >= deadline {
             return Err(IpcError::timeout(format!(
                 "pattern {pattern:?} {} within {} ms (session {session})",
-                if absent { "is still present" } else { "did not appear" },
+                if absent {
+                    "is still present"
+                } else {
+                    "did not appear"
+                },
                 timeout_ms,
             ))
             .with_payload(json!({ "capture": capture })));

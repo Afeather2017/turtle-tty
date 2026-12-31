@@ -7,7 +7,9 @@ mod common;
 use std::sync::Arc;
 use std::time::Duration;
 
-use turtle_tty_ipc::{Backend, IpcClient, Request, Response, UiBackend, UiDispatcher, WAKE_MESSAGE};
+use turtle_tty_ipc::{
+    Backend, IpcClient, Request, Response, UiBackend, UiDispatcher, WAKE_MESSAGE,
+};
 use turtle_tty_vt::{Attrs, Color, Screen};
 
 /// The UI-owned state (as a real GUI would have it).
@@ -94,9 +96,13 @@ fn ui_handler(state: &mut UiState, request: Request) -> Result<Response, turtle_
                 exit: None,
             }],
         })),
-        Request::Capture { session, format, .. } => {
+        Request::Capture {
+            session, format, ..
+        } => {
             if session != "ui1" {
-                return Err(turtle_tty_ipc::IpcError::not_found(format!("no session {session:?}")));
+                return Err(turtle_tty_ipc::IpcError::not_found(format!(
+                    "no session {session:?}"
+                )));
             }
             let screen = state
                 .screen
@@ -104,9 +110,14 @@ fn ui_handler(state: &mut UiState, request: Request) -> Result<Response, turtle_
                 .ok_or_else(|| turtle_tty_ipc::IpcError::not_found("the tab went away"))?;
             let data = turtle_tty_ipc::capture_screen(
                 screen,
-                &turtle_tty_ipc::CaptureOptions { format, ..Default::default() },
+                &turtle_tty_ipc::CaptureOptions {
+                    format,
+                    ..Default::default()
+                },
             );
-            Ok(Response::ok(&turtle_tty_ipc::CaptureResult::new(session, data)))
+            Ok(Response::ok(&turtle_tty_ipc::CaptureResult::new(
+                session, data,
+            )))
         }
         Request::SetTheme { name } => {
             if let Some(name) = name {
@@ -118,7 +129,9 @@ fn ui_handler(state: &mut UiState, request: Request) -> Result<Response, turtle_
             }))
         }
         Request::Quit => Ok(Response::ok(&())),
-        _ => Err(turtle_tty_ipc::IpcError::bad_request("the test handler handles less")),
+        _ => Err(turtle_tty_ipc::IpcError::bad_request(
+            "the test handler handles less",
+        )),
     }
 }
 
@@ -148,7 +161,10 @@ fn ui_backend_serves_requests_through_the_server() {
     // process); it never reaches the UI handler.
     let ping = client.request(&Request::Ping).expect("ping");
     assert!(ping.ok);
-    assert_eq!(ping.result.expect("result")["pid"], serde_json::json!(std::process::id()));
+    assert_eq!(
+        ping.result.expect("result")["pid"],
+        serde_json::json!(std::process::id())
+    );
 
     let sessions = client.request(&Request::Sessions).expect("sessions");
     assert_eq!(sessions.result.expect("r")["sessions"][0]["id"], "ui1");
@@ -162,8 +178,14 @@ fn ui_backend_serves_requests_through_the_server() {
             trailing_blank_rows: false,
         })
         .expect("capture");
-    let text = capture.result.expect("r")["text"].as_str().expect("text").to_string();
-    assert!(text.contains("on screen"), "screen content flows through: {text:?}");
+    let text = capture.result.expect("r")["text"]
+        .as_str()
+        .expect("text")
+        .to_string();
+    assert!(
+        text.contains("on screen"),
+        "screen content flows through: {text:?}"
+    );
 
     let capture_bad = client
         .request(&Request::Capture {
@@ -177,7 +199,9 @@ fn ui_backend_serves_requests_through_the_server() {
     assert_eq!(capture_bad.error.expect("err").code, "not_found");
 
     let theme = client
-        .request(&Request::SetTheme { name: Some("Nord".into()) })
+        .request(&Request::SetTheme {
+            name: Some("Nord".into()),
+        })
         .expect("set_theme");
     assert_eq!(theme.result.expect("r")["current"], "Nord");
     assert_eq!(
@@ -195,5 +219,8 @@ fn ui_backend_serves_requests_through_the_server() {
     assert!(data.text.expect("text").contains("on screen"));
 
     server.stop();
-    assert!(state.lock().expect("lock").calls >= 5, "handler ran for every request");
+    assert!(
+        state.lock().expect("lock").calls >= 5,
+        "handler ran for every request"
+    );
 }

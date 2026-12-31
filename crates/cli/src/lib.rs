@@ -31,10 +31,10 @@
 
 pub mod args;
 pub mod bench_cmd;
-mod img;
 pub mod config_cmd;
 pub mod control;
 pub mod help;
+mod img;
 pub mod link;
 pub mod profile_cmd;
 pub mod run_cmd;
@@ -79,24 +79,8 @@ pub fn is_cli_invocation(args: &[OsString]) -> bool {
 
 /// The subcommands the CLI knows (`is_cli_invocation` matches against this).
 pub const SUBCOMMANDS: &[&str] = &[
-    "ping",
-    "sessions",
-    "open",
-    "capture",
-    "send",
-    "wait",
-    "resize",
-    "close",
-    "quit",
-    "theme",
-    "profile",
-    "config",
-    "run",
-    "bench",
-    "img",
-    "help",
-    "--help",
-    "-h",
+    "ping", "sessions", "open", "capture", "send", "wait", "resize", "close", "quit", "theme",
+    "profile", "config", "run", "bench", "img", "help", "--help", "-h",
 ];
 
 /// Runs the CLI against the real IPC pipe. Use [`run_with`] in tests.
@@ -106,7 +90,12 @@ pub fn run(args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
 }
 
 /// Runs the CLI with an injected IPC link (tests pass a fake).
-pub fn run_with(link: &mut dyn IpcLink, args: &[OsString], out: &mut dyn Write, err: &mut dyn Write) -> i32 {
+pub fn run_with(
+    link: &mut dyn IpcLink,
+    args: &[OsString],
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> i32 {
     let parsed = Args::parse(args);
     let Some(command) = parsed.positional.first().map(String::as_str) else {
         help::print_help(out);
@@ -175,17 +164,26 @@ pub struct CliError {
 impl CliError {
     /// A usage error (`exit 1`).
     pub fn usage(message: impl Into<String>) -> CliError {
-        CliError { code: exit::USAGE, message: message.into() }
+        CliError {
+            code: exit::USAGE,
+            message: message.into(),
+        }
     }
 
     /// A not-found error (`exit 2`).
     pub fn not_found(message: impl Into<String>) -> CliError {
-        CliError { code: exit::NOT_FOUND, message: message.into() }
+        CliError {
+            code: exit::NOT_FOUND,
+            message: message.into(),
+        }
     }
 
     /// Any other error (`exit 5`).
     pub fn error(message: impl Into<String>) -> CliError {
-        CliError { code: exit::ERROR, message: message.into() }
+        CliError {
+            code: exit::ERROR,
+            message: message.into(),
+        }
     }
 
     /// Prints the error and returns its exit code.
@@ -207,10 +205,15 @@ pub fn spawn_local(
         program: spec_cmd.program.clone().into(),
         args: spec_cmd.args.into_iter().map(Into::into).collect(),
         cwd: spec_cmd.cwd.clone(),
-        env: spec_cmd.env.iter().map(|(k, v)| (k.into(), v.into())).collect(),
+        env: spec_cmd
+            .env
+            .iter()
+            .map(|(k, v)| (k.into(), v.into()))
+            .collect(),
         cols,
         rows,
         win32_input_mode: false,
     };
-    turtle_tty_transport::ConPty::spawn(&spec).map_err(|e| format!("cannot start {}: {e}", spec_cmd.program))
+    turtle_tty_transport::ConPty::spawn(&spec)
+        .map_err(|e| format!("cannot start {}: {e}", spec_cmd.program))
 }

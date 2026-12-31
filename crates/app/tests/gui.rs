@@ -1,13 +1,8 @@
 //! Real Win32 message loop + IPC + ConPTY. Every wait is bounded.
+use std::{fs, path::PathBuf, sync::mpsc, time::Duration};
 use turtle_tty::{run_app, AppOptions};
 use turtle_tty_ipc::{
     CaptureFormat, CaptureResult, IpcClient, Request, Response, SessionInfo, SessionsResult,
-};
-use std::{
-    fs,
-    path::PathBuf,
-    sync::mpsc,
-    time::Duration,
 };
 
 struct Gui {
@@ -26,8 +21,7 @@ impl Gui {
         let dir = std::env::temp_dir().join(format!("turtle-tty-gui-{id}"));
         fs::create_dir(&dir).unwrap();
         let pipe = format!(r"\\.\pipe\turtle-tty-gui-test-{id}");
-        let config =
-            r#"[general]
+        let config = r#"[general]
 window_cols = 88
 window_rows = 20
 default_profile = "local"

@@ -33,7 +33,12 @@ pub(crate) fn reflow(
     cursor: Option<CursorPos>,
     next_id: &mut u64,
 ) -> CursorPos {
-    let mut ctx = Ctx { old_cols: old_cols as usize, new_cols: new_cols as usize, next_id, out: Vec::with_capacity(rows.len()) };
+    let mut ctx = Ctx {
+        old_cols: old_cols as usize,
+        new_cols: new_cols as usize,
+        next_id,
+        out: Vec::with_capacity(rows.len()),
+    };
     let mut src = std::mem::take(rows);
     let mut result = None;
     let mut i = 0;
@@ -44,7 +49,9 @@ pub(crate) fn reflow(
             j += 1;
         }
         let cur = cursor.filter(|(r, _, _)| *r >= i && *r <= j);
-        let sized = src[i..=j].iter().any(|s| !s.strips.is_empty() || s.line.flags().intersects(SIZED));
+        let sized = src[i..=j]
+            .iter()
+            .any(|s| !s.strips.is_empty() || s.line.flags().intersects(SIZED));
         if new_cols == old_cols || sized || (j == i && new_cols > old_cols) {
             ctx.keep(&mut src[i..=j], i, cur, &mut result);
         } else {
@@ -76,7 +83,13 @@ impl Ctx<'_> {
     /// Keeps the rows as they are (only padding or truncating them): when the
     /// width is unchanged, for DEC-sized lines, and for a standalone row that
     /// is being widened.
-    fn keep(&mut self, src: &mut [Slot], first: usize, cur: Option<CursorPos>, result: &mut Option<CursorPos>) {
+    fn keep(
+        &mut self,
+        src: &mut [Slot],
+        first: usize,
+        cur: Option<CursorPos>,
+        result: &mut Option<CursorPos>,
+    ) {
         for (t, slot) in src.iter_mut().enumerate() {
             let mut slot = slot.take();
             slot.line.resize(self.new_cols as u16);
@@ -106,7 +119,13 @@ impl Ctx<'_> {
 
     /// Joins the rows of one logical line and splits them again at the new
     /// width.
-    fn rewrap(&mut self, src: &[Slot], first: usize, cur: Option<CursorPos>, result: &mut Option<CursorPos>) {
+    fn rewrap(
+        &mut self,
+        src: &[Slot],
+        first: usize,
+        cur: Option<CursorPos>,
+        result: &mut Option<CursorPos>,
+    ) {
         let (oc, nc) = (self.old_cols, self.new_cols);
         let count = src.len();
 
@@ -126,12 +145,16 @@ impl Ctx<'_> {
         }
         // Trailing blanks carry nothing, unless zero-width text sits on them.
         let mut len = cells.len();
-        while len > 0 && cells[len - 1].is_blank() && !extras.back().is_some_and(|(i, _)| *i >= len - 1) {
+        while len > 0
+            && cells[len - 1].is_blank()
+            && !extras.back().is_some_and(|(i, _)| *i >= len - 1)
+        {
             len -= 1;
         }
         // The cursor as a flat index: the cell it is in front of, one past
         // the row's end when a wrap is pending.
-        let flat = cur.map(|(r, col, pending)| (r - first) * oc + col as usize + usize::from(pending));
+        let flat =
+            cur.map(|(r, col, pending)| (r - first) * oc + col as usize + usize::from(pending));
         if let Some(f) = flat {
             if f > len {
                 len = f.min(cells.len());
@@ -193,7 +216,13 @@ impl Ctx<'_> {
             }
             if let Some((cells_out, extras_out)) = row.as_mut() {
                 // A spacer that lost its wide character reads as a blank.
-                let cell = if cells[k].is_spacer() && !wide { let mut c = cells[k]; c.clear_char(); c } else { cells[k] };
+                let cell = if cells[k].is_spacer() && !wide {
+                    let mut c = cells[k];
+                    c.clear_char();
+                    c
+                } else {
+                    cells[k]
+                };
                 cells_out.push(cell);
                 while extras.front().is_some_and(|(i, _)| *i == k) {
                     if let Some((_, text)) = extras.pop_front() {
@@ -201,7 +230,11 @@ impl Ctx<'_> {
                     }
                 }
                 if wide {
-                    cells_out.push(if k + 1 < cells.len() { cells[k + 1] } else { spacer_like(cell) });
+                    cells_out.push(if k + 1 < cells.len() {
+                        cells[k + 1]
+                    } else {
+                        spacer_like(cell)
+                    });
                 }
             }
             col += 1;
@@ -247,9 +280,17 @@ impl Ctx<'_> {
                 flags = flags.union(LineFlags::WRAPPED);
             }
             line.set_flags(flags);
-            line.set_mark(if t < count { src[t].line.mark() } else { mark::NONE });
+            line.set_mark(if t < count {
+                src[t].line.mark()
+            } else {
+                mark::NONE
+            });
             let id = if t < count { src[t].id } else { self.fresh() };
-            self.out.push(Slot { line, id, strips: Vec::new() });
+            self.out.push(Slot {
+                line,
+                id,
+                strips: Vec::new(),
+            });
         }
         if let Some((r, col, pending)) = cur_result {
             *result = Some((first_out + r, col, pending));
@@ -280,8 +321,14 @@ mod tests {
         for ch in text.chars() {
             match ch.width().unwrap_or(0) {
                 2 if c + 2 <= cols => {
-                    line.write(c, Cell::new(ch, Color::DEFAULT, Color::DEFAULT, Attrs::WIDE));
-                    line.write(c + 1, Cell::new('\0', Color::DEFAULT, Color::DEFAULT, Attrs::SPACER));
+                    line.write(
+                        c,
+                        Cell::new(ch, Color::DEFAULT, Color::DEFAULT, Attrs::WIDE),
+                    );
+                    line.write(
+                        c + 1,
+                        Cell::new('\0', Color::DEFAULT, Color::DEFAULT, Attrs::SPACER),
+                    );
                     c += 2;
                 }
                 1 if c < cols => {
@@ -292,7 +339,11 @@ mod tests {
             }
         }
         line.set_wrapped(wrapped);
-        Slot { line, id, strips: Vec::new() }
+        Slot {
+            line,
+            id,
+            strips: Vec::new(),
+        }
     }
 
     fn texts(rows: &[Slot]) -> Vec<String> {
@@ -308,12 +359,19 @@ mod tests {
         assert!(rows[0].line.wrapped() && rows[1].line.wrapped());
         assert!(!rows[2].line.wrapped());
         assert_eq!(rows[0].id, 7, "the first row keeps its id");
-        assert!(rows[1].id >= 100 && rows[2].id > rows[1].id, "new rows get fresh ids");
+        assert!(
+            rows[1].id >= 100 && rows[2].id > rows[1].id,
+            "new rows get fresh ids"
+        );
     }
 
     #[test]
     fn widening_joins_wrapped_lines() {
-        let mut rows = vec![row("0123456789", 10, 1, true), row("abc", 10, 2, false), row("zz", 10, 3, false)];
+        let mut rows = vec![
+            row("0123456789", 10, 1, true),
+            row("abc", 10, 2, false),
+            row("zz", 10, 3, false),
+        ];
         let mut next = 50;
         let cur = reflow(&mut rows, 10, 20, Some((1, 2, false)), &mut next);
         assert_eq!(texts(&rows), ["0123456789abc", "zz"]);
@@ -337,7 +395,10 @@ mod tests {
         let mut rows = vec![row("ab中cd", 6, 1, false)];
         let cur = reflow(&mut rows, 6, 3, Some((0, 3, false)), &mut 10);
         assert_eq!(texts(&rows), ["ab", "中c", "d"]);
-        assert!(rows[0].line.get(2).is_blank(), "the gap before a wrapped wide char is blank");
+        assert!(
+            rows[0].line.get(2).is_blank(),
+            "the gap before a wrapped wide char is blank"
+        );
         assert_eq!(cur, (1, 0, false));
         // A one-column screen cannot show wide characters at all.
         let mut rows = vec![row("中a", 4, 1, false)];
@@ -352,21 +413,36 @@ mod tests {
         // sits right after that character, no longer pending.
         let mut rows = vec![row("0123456789", 10, 1, false)];
         let next = &mut 100;
-        assert_eq!(reflow(&mut rows, 10, 4, Some((0, 9, true)), next), (2, 2, false));
+        assert_eq!(
+            reflow(&mut rows, 10, 4, Some((0, 9, true)), next),
+            (2, 2, false)
+        );
         // ... and moves past the text when widening.
         let mut rows = vec![row("0123456789", 10, 1, false)];
-        assert_eq!(reflow(&mut rows, 10, 20, Some((0, 9, true)), next), (0, 10, false));
+        assert_eq!(
+            reflow(&mut rows, 10, 20, Some((0, 9, true)), next),
+            (0, 10, false)
+        );
         // A cursor in the blank tail of a short line ends up on the last row
         // of the line, at its end.
         let mut rows = vec![row("abc", 10, 1, false)];
-        assert_eq!(reflow(&mut rows, 10, 4, Some((0, 8, false)), next), (1, 3, true));
+        assert_eq!(
+            reflow(&mut rows, 10, 4, Some((0, 8, false)), next),
+            (1, 3, true)
+        );
         assert_eq!(texts(&rows), ["abc", ""]);
         // A cursor inside the text keeps its distance from the start.
         let mut rows = vec![row("abc", 10, 1, false)];
-        assert_eq!(reflow(&mut rows, 10, 2, Some((0, 2, false)), next), (1, 0, false));
+        assert_eq!(
+            reflow(&mut rows, 10, 2, Some((0, 2, false)), next),
+            (1, 0, false)
+        );
         // The cursor at the very start of an all-blank wrapped run.
         let mut rows = vec![row("", 10, 1, true), row("", 10, 2, false)];
-        assert_eq!(reflow(&mut rows, 10, 4, Some((0, 0, false)), next), (0, 0, false));
+        assert_eq!(
+            reflow(&mut rows, 10, 4, Some((0, 0, false)), next),
+            (0, 0, false)
+        );
         assert_eq!(rows.len(), 1);
     }
 
@@ -386,7 +462,11 @@ mod tests {
         line.push_extra(2, "\u{301}");
         line.write(9, Cell::plain('z'));
         line.push_extra(9, "\u{300}");
-        let mut rows = vec![Slot { line, id: 1, strips: Vec::new() }];
+        let mut rows = vec![Slot {
+            line,
+            id: 1,
+            strips: Vec::new(),
+        }];
         reflow(&mut rows, 10, 4, None, &mut 5);
         assert_eq!(texts(&rows), ["  e\u{301}", "", " z\u{300}"]);
     }

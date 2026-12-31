@@ -27,8 +27,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 
 use windows::core::{Error as WinError, BOOL, PCWSTR, PWSTR};
 use windows::Win32::Foundation::{
-    CloseHandle, SetHandleInformation, ERROR_BROKEN_PIPE, ERROR_NO_DATA,
-    HANDLE, HANDLE_FLAG_INHERIT, HANDLE_FLAGS, STILL_ACTIVE, WAIT_OBJECT_0,
+    CloseHandle, SetHandleInformation, ERROR_BROKEN_PIPE, ERROR_NO_DATA, HANDLE, HANDLE_FLAGS,
+    HANDLE_FLAG_INHERIT, STILL_ACTIVE, WAIT_OBJECT_0,
 };
 use windows::Win32::Security::SECURITY_ATTRIBUTES;
 use windows::Win32::Storage::FileSystem::{ReadFile, WriteFile};
@@ -36,8 +36,7 @@ use windows::Win32::System::Console::{
     ClosePseudoConsole, CreatePseudoConsole, ResizePseudoConsole, COORD, HPCON,
 };
 use windows::Win32::System::Diagnostics::ToolHelp::{
-    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
-    TH32CS_SNAPPROCESS,
+    CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W, TH32CS_SNAPPROCESS,
 };
 use windows::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
@@ -48,12 +47,11 @@ use windows::Win32::System::Pipes::CreatePipe;
 use windows::Win32::System::SystemInformation::GetSystemDirectoryW;
 use windows::Win32::System::Threading::{
     CreateProcessW, DeleteProcThreadAttributeList, GetExitCodeProcess,
-    InitializeProcThreadAttributeList, OpenProcess, WaitForSingleObject,
-    LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, ResumeThread,
-    STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW, TerminateProcess, UpdateProcThreadAttribute,
-    CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, EXTENDED_STARTUPINFO_PRESENT,
+    InitializeProcThreadAttributeList, OpenProcess, ResumeThread, TerminateProcess,
+    UpdateProcThreadAttribute, WaitForSingleObject, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
+    EXTENDED_STARTUPINFO_PRESENT, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+    PROC_THREAD_ATTRIBUTE_PSEUDOCONSOLE, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW,
 };
 
 use crate::win32;
@@ -122,7 +120,8 @@ fn probe(provider: Provider) -> bool {
         }
     });
     matches!(session.control.wait_exit(4000), Some(ExitStatus::Code(0)))
-        && rx.recv_timeout(std::time::Duration::from_millis(1500))
+        && rx
+            .recv_timeout(std::time::Duration::from_millis(1500))
             .unwrap_or(false)
 }
 
@@ -281,7 +280,10 @@ struct Console {
 }
 
 fn coord(size: COORD) -> conpty_bin_vendored::Coord {
-    conpty_bin_vendored::Coord { x: size.X, y: size.Y }
+    conpty_bin_vendored::Coord {
+        x: size.X,
+        y: size.Y,
+    }
 }
 
 impl Console {
@@ -302,7 +304,9 @@ impl Console {
                     windows::core::HRESULT(hr).ok().map_err(win_to_io)?;
                     HPCON(raw as isize)
                 }
-                Provider::System => CreatePseudoConsole(size, input, output, flags).map_err(win_to_io)?,
+                Provider::System => {
+                    CreatePseudoConsole(size, input, output, flags).map_err(win_to_io)?
+                }
             }
         };
         Ok(Self { handle, provider })
@@ -312,12 +316,13 @@ impl Console {
         // SAFETY: the caller holds the console lock throughout this call.
         unsafe {
             match self.provider {
-                Provider::Bundled(api) => windows::core::HRESULT(
-                    (api.resize)(self.handle.0 as _, coord(size))
-                ).ok(),
+                Provider::Bundled(api) => {
+                    windows::core::HRESULT((api.resize)(self.handle.0 as _, coord(size))).ok()
+                }
                 Provider::System => ResizePseudoConsole(self.handle, size),
             }
-        }.map_err(win_to_io)
+        }
+        .map_err(win_to_io)
     }
 
     fn release_reference(&self) -> io::Result<()> {
@@ -638,7 +643,9 @@ struct ConPtyControl {
 
 impl Control for ConPtyControl {
     fn bundled_conpty(&self) -> bool {
-        lock_ok(self.child.pc.lock()).as_ref().is_some_and(|pc| matches!(pc.provider, Provider::Bundled(_)))
+        lock_ok(self.child.pc.lock())
+            .as_ref()
+            .is_some_and(|pc| matches!(pc.provider, Provider::Bundled(_)))
     }
 
     fn resize(&mut self, cols: u16, rows: u16) -> io::Result<()> {
@@ -661,7 +668,10 @@ impl Control for ConPtyControl {
             None => {
                 let pc = lock_ok(self.child.pc.lock());
                 match pc.as_ref() {
-                    Some(console) => console.resize(COORD { X: cols as i16, Y: rows as i16 }),
+                    Some(console) => console.resize(COORD {
+                        X: cols as i16,
+                        Y: rows as i16,
+                    }),
                     None => Ok(()), // session already terminated
                 }
             }
@@ -690,7 +700,9 @@ impl Control for ConPtyControl {
 
 /// Locks a `Mutex` even if it is poisoned (another thread panicked while
 /// holding it — the queue/console state stays structurally valid regardless).
-fn lock_ok<'a, T>(l: Result<MutexGuard<'a, T>, PoisonError<MutexGuard<'a, T>>>) -> MutexGuard<'a, T> {
+fn lock_ok<'a, T>(
+    l: Result<MutexGuard<'a, T>, PoisonError<MutexGuard<'a, T>>>,
+) -> MutexGuard<'a, T> {
     l.unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -814,23 +826,34 @@ impl ProcessAttributes {
         let mut bytes = 0;
         // SAFETY: a null list asks Windows to report the allocation size.
         let _ = unsafe { InitializeProcThreadAttributeList(None, count, None, &mut bytes) };
-        if bytes == 0 { return Err(io::Error::other("could not size process attributes")); }
+        if bytes == 0 {
+            return Err(io::Error::other("could not size process attributes"));
+        }
         let mut storage = vec![0usize; bytes.div_ceil(mem::size_of::<usize>())];
         let list = LPPROC_THREAD_ATTRIBUTE_LIST(storage.as_mut_ptr().cast());
         // SAFETY: the allocation owns at least the requested byte count.
         unsafe { InitializeProcThreadAttributeList(Some(list), count, None, &mut bytes) }
             .map_err(win_to_io)?;
-        Ok(Self { list, _storage: storage })
+        Ok(Self {
+            list,
+            _storage: storage,
+        })
     }
 
     fn inherit_only(&mut self, handles: &[HANDLE]) -> io::Result<()> {
         // SAFETY: the caller retains the handle array until after process creation.
         unsafe {
             UpdateProcThreadAttribute(
-                self.list, 0, PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
-                Some(handles.as_ptr().cast()), mem::size_of_val(handles), None, None,
+                self.list,
+                0,
+                PROC_THREAD_ATTRIBUTE_HANDLE_LIST as usize,
+                Some(handles.as_ptr().cast()),
+                mem::size_of_val(handles),
+                None,
+                None,
             )
-        }.map_err(win_to_io)
+        }
+        .map_err(win_to_io)
     }
 }
 
@@ -843,8 +866,16 @@ impl Drop for ProcessAttributes {
 
 /// The standard transport: `CreatePseudoConsole` + attribute list.
 fn spawn_standard(spec: &SpawnSpec, conpty_flags: u32, provider: Provider) -> io::Result<Session> {
-    let cols = if spec.cols == 0 { DEFAULT_COLS } else { spec.cols };
-    let rows = if spec.rows == 0 { DEFAULT_ROWS } else { spec.rows };
+    let cols = if spec.cols == 0 {
+        DEFAULT_COLS
+    } else {
+        spec.cols
+    };
+    let rows = if spec.rows == 0 {
+        DEFAULT_ROWS
+    } else {
+        spec.rows
+    };
     let size = COORD {
         X: cols as i16,
         Y: rows as i16,
@@ -939,8 +970,16 @@ fn spawn_standard(spec: &SpawnSpec, conpty_flags: u32, provider: Provider) -> io
 /// The legacy transport: `conhost.exe --headless -- <client command line>`
 /// with stdio configured on the child only.
 fn spawn_legacy(spec: &SpawnSpec) -> io::Result<Session> {
-    let cols = if spec.cols == 0 { DEFAULT_COLS } else { spec.cols };
-    let rows = if spec.rows == 0 { DEFAULT_ROWS } else { spec.rows };
+    let cols = if spec.cols == 0 {
+        DEFAULT_COLS
+    } else {
+        spec.cols
+    };
+    let rows = if spec.rows == 0 {
+        DEFAULT_ROWS
+    } else {
+        spec.rows
+    };
 
     let conhost = system_conhost()?;
     let (appname, cmdline) = resolve_command(spec)?;
@@ -1141,8 +1180,7 @@ fn finish_session(
 /// Polls the process table for a child of `conhost_pid` (the client that
 /// conhost spawned) and records an open handle to it in `slot`.
 fn watch_client(conhost_pid: u32, slot: Arc<Mutex<Option<ClientWatch>>>) {
-    let deadline = std::time::Instant::now()
-        + std::time::Duration::from_secs(CLIENT_WATCH_SECS);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(CLIENT_WATCH_SECS);
     while std::time::Instant::now() < deadline {
         let mut found = None;
         // SAFETY: snapshot of the running process list; handle closed below.

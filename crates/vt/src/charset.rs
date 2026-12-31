@@ -58,7 +58,9 @@ const DEC_GRAPHICS: [char; 32] = [
 /// The glyph that DEC Special Graphics substitutes for `byte` (`0x5f..=0x7e`),
 /// or `None` outside that range.
 pub fn dec_special_graphics(byte: u8) -> Option<char> {
-    DEC_GRAPHICS.get((byte as usize).wrapping_sub(0x5f)).copied()
+    DEC_GRAPHICS
+        .get((byte as usize).wrapping_sub(0x5f))
+        .copied()
 }
 
 /// The character set state of the terminal.
@@ -100,8 +102,7 @@ impl Charsets {
     /// True when no mapping applies: every candidate set is ASCII.
     #[inline]
     pub fn is_plain(&self) -> bool {
-        self.sets[self.gl as usize] == Charset::Ascii
-            && self.single.is_none()
+        self.sets[self.gl as usize] == Charset::Ascii && self.single.is_none()
     }
 
     /// The set a printable 7-bit character is taken from right now.
@@ -189,7 +190,11 @@ mod tests {
         assert_eq!(dec_special_graphics(b'^'), None);
         assert_eq!(dec_special_graphics(0x7f), None);
         // The corners compose the classic box (separators are not in the table).
-        let line = |s: &str| s.bytes().filter_map(dec_special_graphics).collect::<String>();
+        let line = |s: &str| {
+            s.bytes()
+                .filter_map(dec_special_graphics)
+                .collect::<String>()
+        };
         assert_eq!(line("lqk"), "┌─┐");
         assert_eq!(line("x"), "│");
         assert_eq!(line("mqj"), "└─┘");

@@ -94,7 +94,9 @@ impl IpcServer {
         let accept = std::thread::Builder::new()
             .name("turtle-tty-ipc-accept".into())
             .spawn(move || accept_loop(first, thread_shared))
-            .map_err(|e| crate::IpcError::internal(format!("cannot spawn the accept thread: {e}")))?;
+            .map_err(|e| {
+                crate::IpcError::internal(format!("cannot spawn the accept thread: {e}"))
+            })?;
         // Keep the receiver in the server so the channel stays alive.
         Ok(IpcServer {
             shared,
@@ -129,7 +131,9 @@ impl IpcServer {
         let accept = self.accept_thread.take();
         let done = self.done.lock().ok();
         if let (Some(accept), Some(done)) = (accept, done) {
-            if done.recv_timeout(STOP_JOIN_TIMEOUT).is_ok() { let _ = accept.join(); }
+            if done.recv_timeout(STOP_JOIN_TIMEOUT).is_ok() {
+                let _ = accept.join();
+            }
         }
         let _ = std::fs::remove_file(&self.token_path);
     }
@@ -222,9 +226,12 @@ fn connection_loop(handle: SendHandle, shared: Arc<Shared>) {
             Ok(envelope) => envelope,
             Err(_) => {
                 // Not even valid JSON — answer once, then hang up.
-                let _ = write_frame(handle, &Response::err(&crate::IpcError::bad_request(
-                    "the request is not a valid JSON envelope",
-                )));
+                let _ = write_frame(
+                    handle,
+                    &Response::err(&crate::IpcError::bad_request(
+                        "the request is not a valid JSON envelope",
+                    )),
+                );
                 break;
             }
         };
@@ -237,19 +244,38 @@ fn connection_loop(handle: SendHandle, shared: Arc<Shared>) {
             );
             break;
         }
-        let response = if let Request::Wait { session, pattern, scrollback, timeout_ms, absent } = &envelope.request {
-            match crate::dispatch::poll_captures(session, pattern, *scrollback, *timeout_ms, *absent, |opts| {
-                if shared.stopping.load(Ordering::Acquire) {
-                    return Err(crate::IpcError::not_running("the GUI is shutting down"));
-                }
-                let mut backend = shared.backend.lock().map_err(|_| crate::IpcError::internal("backend unavailable"))?;
-                backend.capture(session, opts)
-            }) {
+        let response = if let Request::Wait {
+            session,
+            pattern,
+            scrollback,
+            timeout_ms,
+            absent,
+        } = &envelope.request
+        {
+            match crate::dispatch::poll_captures(
+                session,
+                pattern,
+                *scrollback,
+                *timeout_ms,
+                *absent,
+                |opts| {
+                    if shared.stopping.load(Ordering::Acquire) {
+                        return Err(crate::IpcError::not_running("the GUI is shutting down"));
+                    }
+                    let mut backend = shared
+                        .backend
+                        .lock()
+                        .map_err(|_| crate::IpcError::internal("backend unavailable"))?;
+                    backend.capture(session, opts)
+                },
+            ) {
                 Ok(capture) => Response::ok(capture),
                 Err(e) => Response::err(&e),
             }
         } else {
-            let Ok(mut backend) = shared.backend.lock() else { break };
+            let Ok(mut backend) = shared.backend.lock() else {
+                break;
+            };
             handle_request(backend.as_mut(), &envelope.request)
         };
         if write_frame(handle, &response).is_err() {

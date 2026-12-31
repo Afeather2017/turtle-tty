@@ -182,7 +182,11 @@ pub(crate) fn build_env_block(overrides: &[(OsString, OsString)]) -> io::Result<
     pairs.sort_by(|a, b| env_key(&a.0).cmp(&env_key(&b.0)));
 
     let mut block = Vec::with_capacity(
-        pairs.iter().map(|(n, v)| n.len() + v.len() + 2).sum::<usize>() + 1,
+        pairs
+            .iter()
+            .map(|(n, v)| n.len() + v.len() + 2)
+            .sum::<usize>()
+            + 1,
     );
     for (name, value) in &pairs {
         block.extend_from_slice(name);
@@ -305,7 +309,10 @@ mod tests {
         let overrides = vec![
             (OsString::from("ZZ_TOP"), OsString::from("first")),
             (OsString::from("zz_top"), OsString::from("wins")),
-            (OsString::from("TURTLE_TTY_NEW_VAR"), OsString::from("added")),
+            (
+                OsString::from("TURTLE_TTY_NEW_VAR"),
+                OsString::from("added"),
+            ),
             // Overrides an existing variable of the current process.
             (OsString::from("PATH"), OsString::from("replaced")),
         ];
@@ -332,7 +339,10 @@ mod tests {
         assert!(entries.contains(&"TURTLE_TTY_NEW_VAR=added"));
         assert!(entries.contains(&"PATH=replaced"));
         assert_eq!(
-            entries.iter().filter(|e| e.to_uppercase().starts_with("PATH=")).count(),
+            entries
+                .iter()
+                .filter(|e| e.to_uppercase().starts_with("PATH="))
+                .count(),
             1,
             "PATH must appear exactly once"
         );

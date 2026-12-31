@@ -3,7 +3,7 @@
 mod common;
 
 use common::*;
-use turtle_tty_vt::{Attrs, Color, Event, Key, Mods, dec_special_graphics, encode_key};
+use turtle_tty_vt::{dec_special_graphics, encode_key, Attrs, Color, Event, Key, Mods};
 
 #[test]
 fn plain_text_and_rows() {
@@ -26,7 +26,11 @@ fn utf8_and_wide_characters() {
     assert_eq!(line.cells()[4].ch, 'a');
     assert_eq!(row(&t, 0), "中文ab");
     let c = t.screen().cursor();
-    assert_eq!((c.row, c.col), (0, 6), "cursor sits after the last narrow char");
+    assert_eq!(
+        (c.row, c.col),
+        (0, 6),
+        "cursor sits after the last narrow char"
+    );
 }
 
 #[test]
@@ -73,7 +77,10 @@ fn utf8_malformed_becomes_replacement() {
     feed(&mut t, b"a\xE0\x80\x80b");
     // One replacement per stray byte of the maximal subparts (WHATWG rule).
     assert_eq!(row(&t, 0).chars().filter(|&c| c == '\u{FFFD}').count(), 3);
-    assert_eq!(row(&t, 0).chars().filter(|&c| c == 'a' || c == 'b').count(), 2);
+    assert_eq!(
+        row(&t, 0).chars().filter(|&c| c == 'a' || c == 'b').count(),
+        2
+    );
 }
 
 #[test]
@@ -131,7 +138,10 @@ fn mode_20_makes_linefeed_return() {
     assert_eq!(row(&t, 1), "defghi");
     assert_eq!(row(&t, 2), "      jkl", "mode 20 off: LF keeps the column");
     // With 20 on, Enter also sends CRLF from the input side.
-    assert_eq!(encode_key(Key::Enter, Mods::NONE, false, false, true), b"\r\n");
+    assert_eq!(
+        encode_key(Key::Enter, Mods::NONE, false, false, true),
+        b"\r\n"
+    );
 }
 
 #[test]
@@ -181,7 +191,11 @@ fn autowrap_off_overwrites_the_last_column() {
     let c = t.screen().cursor();
     assert_eq!((c.row, c.col), (0, 4));
     feed(&mut t, b"XY");
-    assert_eq!(row(&t, 0), "abcdY", "each character overwrites the last column");
+    assert_eq!(
+        row(&t, 0),
+        "abcdY",
+        "each character overwrites the last column"
+    );
     assert_eq!(row(&t, 1), "");
 }
 
@@ -221,7 +235,10 @@ fn wide_char_overwrite_repairs_the_grid() {
     assert_eq!(line.get(2).ch, 'X');
     assert_eq!(line.get(3).ch, ' ');
     assert!(!line.get(3).is_spacer());
-    assert!(line.get(0).is_wide() && line.get(1).is_spacer(), "the pair before is untouched");
+    assert!(
+        line.get(0).is_wide() && line.get(1).is_spacer(),
+        "the pair before is untouched"
+    );
     assert_eq!(row(&t, 0), "中X 中中中");
 }
 
@@ -238,13 +255,32 @@ fn dec_special_graphics_table() {
     assert_eq!(row(&t, 0), "┌─┐│─q");
     // The table itself.
     for (byte, ch) in [
-        (b'j', '┘'), (b'k', '┐'), (b'l', '┌'), (b'm', '└'), (b'n', '┼'), (b'q', '─'), (b't', '├'),
-        (b'u', '┤'), (b'v', '┴'), (b'w', '┬'), (b'x', '│'), (b'a', '▒'), (b'`', '◆'), (b'f', '°'),
-        (b'g', '±'), (b'~', '·'), (b'i', '\u{240B}'), (b'h', '\u{2424}'),
+        (b'j', '┘'),
+        (b'k', '┐'),
+        (b'l', '┌'),
+        (b'm', '└'),
+        (b'n', '┼'),
+        (b'q', '─'),
+        (b't', '├'),
+        (b'u', '┤'),
+        (b'v', '┴'),
+        (b'w', '┬'),
+        (b'x', '│'),
+        (b'a', '▒'),
+        (b'`', '◆'),
+        (b'f', '°'),
+        (b'g', '±'),
+        (b'~', '·'),
+        (b'i', '\u{240B}'),
+        (b'h', '\u{2424}'),
     ] {
         assert_eq!(dec_special_graphics(byte), Some(ch));
     }
-    assert_eq!(dec_special_graphics(b'0'), None, "the table covers 0x5f..0x7e only");
+    assert_eq!(
+        dec_special_graphics(b'0'),
+        None,
+        "the table covers 0x5f..0x7e only"
+    );
     assert_eq!(dec_special_graphics(b'y'), Some('≤'));
     assert_eq!(dec_special_graphics(b'z'), Some('≥'));
     assert_eq!(dec_special_graphics(b'{'), Some('π'));
@@ -252,7 +288,13 @@ fn dec_special_graphics_table() {
     assert_eq!(dec_special_graphics(b'}'), Some('£'));
     // The ncurses ACS extensions live outside the table: they map only when
     // DEC graphics is the active charset.
-    for (byte, ch) in [(b'.', '↓'), (b',', '←'), (b'+', '→'), (b'-', '↑'), (b'0', '█')] {
+    for (byte, ch) in [
+        (b'.', '↓'),
+        (b',', '←'),
+        (b'+', '→'),
+        (b'-', '↑'),
+        (b'0', '█'),
+    ] {
         assert_eq!(dec_special_graphics(byte), None, "{byte}");
         let mut t = sized(10, 2);
         feed(&mut t, b"\x1b(0");
@@ -303,13 +345,28 @@ fn decaln_fills_with_e() {
 fn dec_line_sizes_set_flags() {
     let mut t = sized(10, 3);
     feed(&mut t, b"\x1b#6abc");
-    assert!(t.screen().live_line(0).flags().intersects(turtle_tty_vt::LineFlags::DOUBLE_WIDTH));
+    assert!(t
+        .screen()
+        .live_line(0)
+        .flags()
+        .intersects(turtle_tty_vt::LineFlags::DOUBLE_WIDTH));
     feed(&mut t, b"\x1b[2d\x1b#3x");
-    assert!(t.screen().live_line(1).flags().intersects(turtle_tty_vt::LineFlags::DOUBLE_HEIGHT_TOP));
+    assert!(t
+        .screen()
+        .live_line(1)
+        .flags()
+        .intersects(turtle_tty_vt::LineFlags::DOUBLE_HEIGHT_TOP));
     feed(&mut t, b"\x1b[3d\x1b#4y");
-    assert!(t.screen().live_line(2).flags().intersects(turtle_tty_vt::LineFlags::DOUBLE_HEIGHT_BOTTOM));
+    assert!(t
+        .screen()
+        .live_line(2)
+        .flags()
+        .intersects(turtle_tty_vt::LineFlags::DOUBLE_HEIGHT_BOTTOM));
     feed(&mut t, b"\x1b#5z");
-    assert_eq!(t.screen().live_line(2).flags(), turtle_tty_vt::LineFlags::EMPTY);
+    assert_eq!(
+        t.screen().live_line(2).flags(),
+        turtle_tty_vt::LineFlags::EMPTY
+    );
 }
 
 #[test]
@@ -319,7 +376,11 @@ fn control_chars_execute_inside_escape_sequences() {
     let mut t = sized(20, 5);
     feed(&mut t, b"abc\x1b[2;\r5H");
     let c = t.screen().cursor();
-    assert_eq!((c.row, c.col), (1, 4), "the CR executed, then CUP used its column");
+    assert_eq!(
+        (c.row, c.col),
+        (1, 4),
+        "the CR executed, then CUP used its column"
+    );
 }
 
 #[test]
@@ -330,14 +391,31 @@ fn nul_and_del_inside_csi_are_ignored() {
     let mut t = sized(20, 5);
     feed(&mut t, b"\x1b[2\x007;3\x7fH");
     let c = t.screen().cursor();
-    assert_eq!((c.row, c.col), (4, 2), "params [27, 3]: row clamped, DEL ignored");
+    assert_eq!(
+        (c.row, c.col),
+        (4, 2),
+        "params [27, 3]: row clamped, DEL ignored"
+    );
 }
 
 #[test]
 fn ctrl_codes_via_key_encoding() {
     // Spot checks live in keys.rs; here the end-to-end pair: feed the reply.
     let t = term();
-    assert_eq!(encode_key(Key::Char('c'), Mods { shift: false, ctrl: true, alt: false }, false, false, false), b"\x03");
+    assert_eq!(
+        encode_key(
+            Key::Char('c'),
+            Mods {
+                shift: false,
+                ctrl: true,
+                alt: false
+            },
+            false,
+            false,
+            false
+        ),
+        b"\x03"
+    );
     assert_eq!(t.modes().application_cursor_keys, false);
     assert_eq!(Attrs::EMPTY.is_empty(), true);
     assert_eq!(Color::DEFAULT.is_default(), true);
@@ -376,7 +454,11 @@ fn tab_stops() {
     assert_eq!(t.screen().cursor().col, 0);
     // A full reset brings the default stops back.
     feed(&mut t, b"\x1b[3g\x1bc\x1b[2I");
-    assert_eq!(t.screen().cursor().col, 16, "ESC c restores the default stops");
+    assert_eq!(
+        t.screen().cursor().col,
+        16,
+        "ESC c restores the default stops"
+    );
 }
 
 #[test]

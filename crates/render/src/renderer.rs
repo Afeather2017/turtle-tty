@@ -12,7 +12,7 @@ use windows::core::PCWSTR;
 use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     CreatePen, DeleteObject, ExtTextOutW, LineTo, MoveToEx, Polyline, SelectObject, SetBkColor,
-    SetBkMode, SetTextColor, ETO_CLIPPED, ETO_OPTIONS, ETO_OPAQUE, HGDIOBJ, HPEN, PEN_STYLE,
+    SetBkMode, SetTextColor, ETO_CLIPPED, ETO_OPAQUE, ETO_OPTIONS, HGDIOBJ, HPEN, PEN_STYLE,
     PS_DASH, PS_DOT, PS_SOLID, TRANSPARENT,
 };
 
@@ -183,7 +183,9 @@ type SpanMap = HashMap<(RunKey, i32), HashMap<Box<[u16]>, Box<[u32]>>>;
 
 impl SpanCache {
     fn get(&self, key: (RunKey, i32), units: &[u16]) -> Option<&[u32]> {
-        self.current.get(&key).and_then(|spans| spans.get(units))
+        self.current
+            .get(&key)
+            .and_then(|spans| spans.get(units))
             .or_else(|| self.previous.get(&key).and_then(|spans| spans.get(units)))
             .map(|pixels| &**pixels)
     }
@@ -195,7 +197,15 @@ impl SpanCache {
             self.bytes = 0;
             self.count = 0;
         }
-        if self.current.entry(key).or_default().insert(units.into(), pixels).is_some() { return; }
+        if self
+            .current
+            .entry(key)
+            .or_default()
+            .insert(units.into(), pixels)
+            .is_some()
+        {
+            return;
+        }
         self.bytes += size;
         self.count += 1;
     }
@@ -204,7 +214,7 @@ impl SpanCache {
 /// Runs with compatible fonts and colours can be rasterised together
 /// on a single scan line, separated by spaces. Copy only their clipped
 /// rectangles back to the terminal, so overhangs never leak into neighbours.
-#[derive(Clone,Copy)]
+#[derive(Clone, Copy)]
 struct Field {
     key: RunKey,
     x: i32,
@@ -218,7 +228,7 @@ struct Field {
 #[derive(Default)]
 struct Batch {
     scratch: Option<Surface>,
-    groups: HashMap<(u16,u32,u32,bool),Vec<Field>>,
+    groups: HashMap<(u16, u32, u32, bool), Vec<Field>>,
     text: Vec<u16>,
     dx: Vec<i32>,
     enabled: bool,
@@ -311,7 +321,9 @@ impl Drop for Renderer {
     fn drop(&mut self) {
         // SAFETY: select a stock pen before dropping our own pens.
         use windows::Win32::Graphics::Gdi::{GetStockObject, BLACK_PEN};
-        unsafe { SelectObject(self.surface.hdc(), GetStockObject(BLACK_PEN)); }
+        unsafe {
+            SelectObject(self.surface.hdc(), GetStockObject(BLACK_PEN));
+        }
         unsafe {
             for &(_, pen) in &self.pens {
                 let _ = DeleteObject(HGDIOBJ(pen.0));
@@ -378,13 +390,19 @@ impl Renderer {
 
     fn validate_opts(opts: &RenderOptions) -> Result<(), String> {
         if !(opts.font_size_pt > 0.0) || opts.font_size_pt > 500.0 {
-            return Err(format!("font_size_pt {} is out of range", opts.font_size_pt));
+            return Err(format!(
+                "font_size_pt {} is out of range",
+                opts.font_size_pt
+            ));
         }
         if opts.dpi == 0 || opts.dpi > 4096 {
             return Err(format!("dpi {} is out of range", opts.dpi));
         }
         if !(opts.line_spacing > 0.0) || opts.line_spacing > 5.0 {
-            return Err(format!("line_spacing {} is out of range", opts.line_spacing));
+            return Err(format!(
+                "line_spacing {} is out of range",
+                opts.line_spacing
+            ));
         }
         if opts.pad_x < 0 || opts.pad_y < 0 {
             return Err("pad_x/pad_y must not be negative".to_string());
@@ -430,19 +448,28 @@ impl Renderer {
         let quality = self.opts.quality;
         let em = self.em_px;
         let normal = self.cache.get_id(&family, em, FW_NORMAL, false, quality)?;
-        let mut load_slot = |override_name: &Option<String>, weight: i32, italic: bool| -> Option<u16> {
-            let name = override_name.clone().unwrap_or_else(|| family.clone());
-            match self.cache.get_id(&name, em, weight, italic, quality) {
-                Ok(id) => Some(id),
-                // Explicit family missing: synthesize from the primary.
-                Err(_) => self.cache.try_get_id(&family, em, weight, italic, quality),
-            }
-        };
+        let mut load_slot =
+            |override_name: &Option<String>, weight: i32, italic: bool| -> Option<u16> {
+                let name = override_name.clone().unwrap_or_else(|| family.clone());
+                match self.cache.get_id(&name, em, weight, italic, quality) {
+                    Ok(id) => Some(id),
+                    // Explicit family missing: synthesize from the primary.
+                    Err(_) => self.cache.try_get_id(&family, em, weight, italic, quality),
+                }
+            };
         self.slot_fonts.insert((0, SLOT_NORMAL), Some(normal));
-        self.slot_fonts.insert((0, SLOT_BOLD), load_slot(&self.opts.bold_font, FW_BOLD, false));
-        self.slot_fonts.insert((0, SLOT_ITALIC), load_slot(&self.opts.italic_font, FW_NORMAL, true));
-        self.slot_fonts
-            .insert((0, SLOT_BOLD_ITALIC), load_slot(&self.opts.bold_italic_font, FW_BOLD, true));
+        self.slot_fonts.insert(
+            (0, SLOT_BOLD),
+            load_slot(&self.opts.bold_font, FW_BOLD, false),
+        );
+        self.slot_fonts.insert(
+            (0, SLOT_ITALIC),
+            load_slot(&self.opts.italic_font, FW_NORMAL, true),
+        );
+        self.slot_fonts.insert(
+            (0, SLOT_BOLD_ITALIC),
+            load_slot(&self.opts.bold_italic_font, FW_BOLD, true),
+        );
 
         self.cell_w = self.cache.measure_cell_width(normal);
         let tm_height = self.cache.font(normal).height.max(1);
@@ -459,8 +486,12 @@ impl Renderer {
         self.ascii_fonts = [[None; 128]; 4];
         self.char_fonts.clear();
         let (w, h) = (self.surface.width(), self.surface.height());
-        let (cols, rows) =
-            grid_fit(w, h, (self.cell_w, self.cell_h), (self.opts.pad_x, self.opts.pad_y));
+        let (cols, rows) = grid_fit(
+            w,
+            h,
+            (self.cell_w, self.cell_h),
+            (self.opts.pad_x, self.opts.pad_y),
+        );
         self.buf_cols = cols;
         self.buf_rows = rows;
         self.stamps.clear();
@@ -564,7 +595,9 @@ impl Renderer {
     }
 
     /// Short spans served by cached GDI glyphs since creation.
-    pub fn atlas_hits(&self) -> u64 { self.atlas_hits }
+    pub fn atlas_hits(&self) -> u64 {
+        self.atlas_hits
+    }
 
     /// Paints a frame. Returns the dirty rectangle, or `None` when nothing
     /// changed (including while synchronized output is active — the frame is
@@ -581,7 +614,10 @@ impl Renderer {
         self.highlights.clear();
         for (index, hit) in hits.iter().enumerate() {
             for span in &hit.spans {
-                self.highlights.entry(span.line).or_default().push((span.cols.clone(), index == current));
+                self.highlights
+                    .entry(span.line)
+                    .or_default()
+                    .push((span.cols.clone(), index == current));
             }
         }
         self.invalidate();
@@ -649,7 +685,9 @@ impl Renderer {
 
         // Cursor bookkeeping for this frame.
         let mut cur = screen.cursor();
-        if let Some(shape) = view.cursor_shape { cur.shape = shape; }
+        if let Some(shape) = view.cursor_shape {
+            cur.shape = shape;
+        }
         let drawn = view.show_cursor && cur.visible && (!cur.blinking || view.cursor_blink_on);
         let cursor_row =
             (view.show_cursor && cur.visible && (cur.row as i32) < rows as i32).then_some(cur.row);
@@ -675,15 +713,25 @@ impl Renderer {
         let batch = &mut self.batch;
         // Grayscale GDI can change antialiasing at run boundaries when
         // text is joined. Keep its original text calls.
-        let group_spans = self.use_cache && self.opts.quality == TextQuality::ClearType
-            && self.cell_h <= 48 && cols >= 48 && rows >= 4;
+        let group_spans = self.use_cache
+            && self.opts.quality == TextQuality::ClearType
+            && self.cell_h <= 48
+            && cols >= 48
+            && rows >= 4;
         if group_spans {
-            if batch.scratch.as_ref().is_none_or(|s| s.height()!=self.cell_h) {
+            if batch
+                .scratch
+                .as_ref()
+                .is_none_or(|s| s.height() != self.cell_h)
+            {
                 batch.scratch = Surface::new(scratch_width, self.cell_h).ok();
             }
         }
         batch.enabled = group_spans
-            && batch.scratch.as_ref().is_some_and(|s| s.height()==self.cell_h);
+            && batch
+                .scratch
+                .as_ref()
+                .is_some_and(|s| s.height() == self.cell_h);
         batch.text.clear();
         batch.dx.clear();
         let sel = screen.selection().copied();
@@ -710,7 +758,9 @@ impl Renderer {
             }
         }
 
-        if !self.batch.text.is_empty() { self.paint_batch(); }
+        if !self.batch.text.is_empty() {
+            self.paint_batch();
+        }
         Ok((!dirty.is_empty()).then_some(dirty))
     }
 
@@ -731,7 +781,10 @@ impl Renderer {
         let line = screen.visible_line(row);
         let (hash, has_blink) = row_signature(line, cols);
         let images = screen.image_strips(row).fold(0, |h, (p, offset)| {
-            hash_word(hash_word(h, p.id), (u64::from(offset) << 1) | u64::from(p.data.is_some()))
+            hash_word(
+                hash_word(h, p.id),
+                (u64::from(offset) << 1) | u64::from(p.data.is_some()),
+            )
         });
         let stamp = RowStamp {
             images,
@@ -748,41 +801,70 @@ impl Renderer {
         }
 
         let y = grid_y + row as i32 * self.cell_h;
-        let row_rect = Rect::new(grid_x, y, grid_x + cols as i32 * self.cell_w, y + self.cell_h);
+        let row_rect = Rect::new(
+            grid_x,
+            y,
+            grid_x + cols as i32 * self.cell_w,
+            y + self.cell_h,
+        );
 
         let id = screen.line_id(row);
-        let blank = images == 0 && !self.highlights.contains_key(&id) && sel_range.is_none() && !line.has_extras() && line.is_blank();
+        let blank = images == 0
+            && !self.highlights.contains_key(&id)
+            && sel_range.is_none()
+            && !line.has_extras()
+            && line.is_blank();
         if !blank || cursor_here.is_some() {
             self.analyze_row(line, cols, sel_range, view, id);
         }
         if blank {
             // Single fill; no runs, no extras.
-            let bg =
-                if view.reverse_video { self.palette.foreground } else { self.palette.background };
+            let bg = if view.reverse_video {
+                self.palette.foreground
+            } else {
+                self.palette.background
+            };
             self.surface.fill_rect(row_rect, bg);
         } else {
             let can_batch = self.batch.enabled;
-            self.batch.enabled &= cursor_here.is_none() && self.row_extras.is_empty() && !line.has_extras();
+            self.batch.enabled &=
+                cursor_here.is_none() && self.row_extras.is_empty() && !line.has_extras();
             if images != 0 {
                 for i in 0..cols as usize {
                     let x = grid_x + i as i32 * self.cell_w;
-                    self.surface.fill_rect(Rect::new(x, y, x+self.cell_w, y+self.cell_h), self.row_paint[i].bg);
+                    self.surface.fill_rect(
+                        Rect::new(x, y, x + self.cell_w, y + self.cell_h),
+                        self.row_paint[i].bg,
+                    );
                 }
                 for (p, offset) in screen.image_strips(row) {
                     if let Some(data) = &p.data {
-                        self.surface.image_strip(data, grid_x + i32::from(p.col)*self.cell_w, y,
-                            i32::from(p.cols)*self.cell_w, p.target_rows.map(|n| i32::from(n)*self.cell_h),
-                            i32::from(offset)*self.cell_h,
-                            self.cell_h, grid_x + i32::from(cols)*self.cell_w);
+                        self.surface.image_strip(
+                            data,
+                            grid_x + i32::from(p.col) * self.cell_w,
+                            y,
+                            i32::from(p.cols) * self.cell_w,
+                            p.target_rows.map(|n| i32::from(n) * self.cell_h),
+                            i32::from(offset) * self.cell_h,
+                            self.cell_h,
+                            grid_x + i32::from(cols) * self.cell_w,
+                        );
                     }
                 }
                 // Selected and highlighted cells use their resolved opaque
                 // colours, with the same text contrast as ordinary rows.
                 for i in 0..cols {
-                    if sel_range.is_some_and(|(a,b)| (a..b).contains(&i))
-                        || self.highlights.get(&id).is_some_and(|h| h.iter().any(|(r,_)| r.contains(&i))) {
-                        let x = grid_x + i32::from(i)*self.cell_w;
-                        self.surface.fill_rect(Rect::new(x,y,x+self.cell_w,y+self.cell_h), self.row_paint[i as usize].bg);
+                    if sel_range.is_some_and(|(a, b)| (a..b).contains(&i))
+                        || self
+                            .highlights
+                            .get(&id)
+                            .is_some_and(|h| h.iter().any(|(r, _)| r.contains(&i)))
+                    {
+                        let x = grid_x + i32::from(i) * self.cell_w;
+                        self.surface.fill_rect(
+                            Rect::new(x, y, x + self.cell_w, y + self.cell_h),
+                            self.row_paint[i as usize].bg,
+                        );
                     }
                 }
             }
@@ -793,7 +875,14 @@ impl Renderer {
                 if col < cols && turtle_tty_vt::emoji_cell(line, col) {
                     let cp = self.row_paint[col as usize];
                     if cp.text {
-                        self.draw_cluster(cp, tail, grid_x + i32::from(col) * self.cell_w, y, cp.fg, cp.bg);
+                        self.draw_cluster(
+                            cp,
+                            tail,
+                            grid_x + i32::from(col) * self.cell_w,
+                            y,
+                            cp.fg,
+                            cp.bg,
+                        );
                     }
                 }
             }
@@ -823,17 +912,23 @@ impl Renderer {
             let mut cell = cells.get(i).copied().unwrap_or(Cell::BLANK);
             // Clipping, resize or overwriting a spacer may leave a lone
             // wide lead. Never let that glyph overlap the next paint run.
-            if cell.is_wide() && (i+1 >= cols as usize || !cells.get(i+1).is_some_and(|c| c.is_spacer())) {
+            if cell.is_wide()
+                && (i + 1 >= cols as usize || !cells.get(i + 1).is_some_and(|c| c.is_spacer()))
+            {
                 cell.clear_char();
             }
-            let selected = sel_range.is_some_and(|rg| i + usize::from(cell.is_wide()) >= rg.0 as usize && i < rg.1 as usize);
+            let selected = sel_range.is_some_and(|rg| {
+                i + usize::from(cell.is_wide()) >= rg.0 as usize && i < rg.1 as usize
+            });
             let cp = self.resolve_cell(cell, selected, reverse, blink_on);
             self.row_paint.push(cp);
         }
         if let Some(spans) = self.highlights.get(&id) {
             for (range, active) in spans {
                 for col in range.start..range.end.min(cols) {
-                    if sel_range.is_some_and(|(x,y)| (x..y).contains(&col)) { continue; }
+                    if sel_range.is_some_and(|(x, y)| (x..y).contains(&col)) {
+                        continue;
+                    }
                     let cell = &mut self.row_paint[col as usize];
                     cell.bg = if *active { 0xffad42 } else { 0x93d9ed };
                     cell.fg = 0x15202b;
@@ -996,9 +1091,7 @@ impl Renderer {
         let mut units = [0u16; 2];
         let n = encode_units(cp.ch, &mut units);
         let wide = cp.wide_start;
-        let dx_needed = wide
-            || n > 1
-            || !self.cache.advances_by_cell_width(cp.font, self.cell_w);
+        let dx_needed = wide || n > 1 || !self.cache.advances_by_cell_width(cp.font, self.cell_w);
         let adv = if wide { 2 * self.cell_w } else { self.cell_w };
         self.text_buf.extend_from_slice(&units[..n]);
         match n {
@@ -1028,10 +1121,17 @@ impl Renderer {
         // A common glyph sequence must also occupy the same cell width.
         // Keep long runs on the native path. Thick pens and curls can
         // overhang the rectangle and are rendered directly.
-        let cacheable = !transparent && self.use_cache && units > 0 && units <= 40 && w * h <= 8192
-            && run.x1 <= self.surface.width() && y + self.cell_h <= self.surface.height()
-            && (run.key.underline.is_none() || (h < 24 && h >= 12 && run.key.underline == Some(Underline::Single)))
-            && !run.key.strike && !run.key.overline;
+        let cacheable = !transparent
+            && self.use_cache
+            && units > 0
+            && units <= 40
+            && w * h <= 8192
+            && run.x1 <= self.surface.width()
+            && y + self.cell_h <= self.surface.height()
+            && (run.key.underline.is_none()
+                || (h < 24 && h >= 12 && run.key.underline == Some(Underline::Single)))
+            && !run.key.strike
+            && !run.key.overline;
         let key = (run.key, run.x1 - run.x0);
         if cacheable {
             let text = &self.text_buf[run.unit_start..run.unit_end];
@@ -1045,26 +1145,61 @@ impl Renderer {
                 return;
             }
         }
-        if cacheable && self.opts.quality != TextQuality::Grayscale && !run.needs_dx && run.key.underline.is_none()
+        if cacheable
+            && self.opts.quality != TextQuality::Grayscale
+            && !run.needs_dx
+            && run.key.underline.is_none()
             && units * self.cell_w as usize == w
-            && self.atlas.draw(run.key.font,self.cache.font(run.key.font),run.key.fg,run.key.bg,
-                &self.text_buf[run.unit_start..run.unit_end],&mut self.surface,start,
-                self.cell_w,self.cell_h,self.y_off) {
+            && self.atlas.draw(
+                run.key.font,
+                self.cache.font(run.key.font),
+                run.key.fg,
+                run.key.bg,
+                &self.text_buf[run.unit_start..run.unit_end],
+                &mut self.surface,
+                start,
+                self.cell_w,
+                self.cell_h,
+                self.y_off,
+            )
+        {
             self.runs_drawn += 1;
             self.atlas_hits += 1;
             return;
         }
-        if cacheable && self.batch.enabled && w <= 1024 && units <= 32
-            && self.batch.text.len() < 65536 && self.batch.groups.len() < 512 {
+        if cacheable
+            && self.batch.enabled
+            && w <= 1024
+            && units <= 32
+            && self.batch.text.len() < 65536
+            && self.batch.groups.len() < 512
+        {
             let text = &self.text_buf[run.unit_start..run.unit_end];
             // Shaped scripts, surrogate pairs and combining characters
             // keep their original GDI calls and shaping context.
-            if text.iter().all(|&c| matches!(c,0x20..=0x7e|0xa1..=0xff|0x4e00..=0x9fff)) {
+            if text
+                .iter()
+                .all(|&c| matches!(c,0x20..=0x7e|0xa1..=0xff|0x4e00..=0x9fff))
+            {
                 let key = run.key;
-                let field = Field { key,x:run.x0,y,width:w as i32,offset:self.batch.text.len(),count:units,source_x:0 };
-                self.batch.groups.entry((key.font,key.fg,key.bg,run.needs_dx)).or_default().push(field);
+                let field = Field {
+                    key,
+                    x: run.x0,
+                    y,
+                    width: w as i32,
+                    offset: self.batch.text.len(),
+                    count: units,
+                    source_x: 0,
+                };
+                self.batch
+                    .groups
+                    .entry((key.font, key.fg, key.bg, run.needs_dx))
+                    .or_default()
+                    .push(field);
                 self.batch.text.extend_from_slice(text);
-                self.batch.dx.extend_from_slice(&self.dx_buf[run.unit_start..run.unit_end]);
+                self.batch
+                    .dx
+                    .extend_from_slice(&self.dx_buf[run.unit_start..run.unit_end]);
                 self.runs_drawn += 1;
                 return;
             }
@@ -1074,15 +1209,16 @@ impl Renderer {
             return;
         }
         if units == 0 {
-            self.surface.fill_rect(
-                Rect::new(run.x0, y, run.x1, y + self.cell_h),
-                run.key.bg,
-            );
+            self.surface
+                .fill_rect(Rect::new(run.x0, y, run.x1, y + self.cell_h), run.key.bg);
         } else if !run.key.fit.is_some_and(|fit| {
             self.draw_symbol(
-                fit, run.key.font, self.text_buf[run.unit_start],
+                fit,
+                run.key.font,
+                self.text_buf[run.unit_start],
                 Rect::new(run.x0, y, run.x1, y + self.cell_h),
-                run.key.fg, (!transparent).then_some(run.key.bg),
+                run.key.fg,
+                (!transparent).then_some(run.key.bg),
             )
         }) {
             if self.dc_font != run.key.font {
@@ -1104,11 +1240,19 @@ impl Renderer {
                     self.surface.hdc(),
                     run.x0,
                     y + self.y_off,
-                    if transparent { ETO_CLIPPED } else { ETO_OPTIONS(ETO_OPAQUE.0 | ETO_CLIPPED.0) },
+                    if transparent {
+                        ETO_CLIPPED
+                    } else {
+                        ETO_OPTIONS(ETO_OPAQUE.0 | ETO_CLIPPED.0)
+                    },
                     Some(&rect),
                     PCWSTR(self.text_buf[run.unit_start..].as_ptr()),
                     units as u32,
-                    if run.needs_dx { Some(self.dx_buf[run.unit_start..].as_ptr()) } else { None },
+                    if run.needs_dx {
+                        Some(self.dx_buf[run.unit_start..].as_ptr())
+                    } else {
+                        None
+                    },
                 );
             }
             self.runs_drawn += 1;
@@ -1127,28 +1271,37 @@ impl Renderer {
 
     fn paint_batch(&mut self) {
         let batch = &mut self.batch;
-        let Some(dib) = batch.scratch.as_mut() else { return };
+        let Some(dib) = batch.scratch.as_mut() else {
+            return;
+        };
         let stride = self.surface.width() as usize;
         let height = self.cell_h as usize;
-        let gap = self.cell_w*2;
+        let gap = self.cell_w * 2;
         let line = &mut self.text_buf;
         let advances = &mut self.dx_buf;
         let capacity = dib.width();
         let pixels = self.surface.pixels_mut();
-        for ((font,fg,bg,needs_dx),mut fields) in batch.groups.drain() {
+        for ((font, fg, bg, needs_dx), mut fields) in batch.groups.drain() {
             // Sort by content so one GDI span can supply any number of
             // identical newly visible runs in the same frame.
-            let key = |field:&Field| (field.width,&batch.text[field.offset..field.offset+field.count]);
-            if fields.len()>1 { fields.sort_unstable_by(|a,b| key(a).cmp(&key(b))); }
+            let key = |field: &Field| {
+                (
+                    field.width,
+                    &batch.text[field.offset..field.offset + field.count],
+                )
+            };
+            if fields.len() > 1 {
+                fields.sort_unstable_by(|a, b| key(a).cmp(&key(b)));
+            }
             let font = self.cache.font(font);
             // SAFETY: the scratch DC is private to this renderer. The old
             // font is restored before leaving this loop iteration.
             let dc = dib.hdc();
             let old = unsafe {
-                let old = SelectObject(dc,HGDIOBJ(font.handle.0));
-                let _ = SetTextColor(dc,colorref(fg));
-                let _ = SetBkColor(dc,colorref(bg));
-                let _ = SetBkMode(dc,TRANSPARENT);
+                let old = SelectObject(dc, HGDIOBJ(font.handle.0));
+                let _ = SetTextColor(dc, colorref(fg));
+                let _ = SetBkColor(dc, colorref(bg));
+                let _ = SetBkMode(dc, TRANSPARENT);
                 old
             };
             let mut start = 0;
@@ -1165,56 +1318,74 @@ impl Renderer {
                         end += 1;
                         continue;
                     }
-                    if x + f.width > capacity { break; }
+                    if x + f.width > capacity {
+                        break;
+                    }
                     prev = Some(key(f));
                     f.source_x = x as usize;
                     previous_x = f.source_x;
-                    let range = f.offset..f.offset+f.count;
+                    let range = f.offset..f.offset + f.count;
                     line.extend_from_slice(&batch.text[range.clone()]);
                     advances.extend_from_slice(&batch.dx[range]);
-                    line.extend([32,32]);
-                    advances.extend([self.cell_w,self.cell_w]);
+                    line.extend([32, 32]);
+                    advances.extend([self.cell_w, self.cell_w]);
                     x += f.width + gap;
                     end += 1;
                 }
-                let rect = RECT { left:0, top:0, right:x-gap, bottom:self.cell_h };
+                let rect = RECT {
+                    left: 0,
+                    top: 0,
+                    right: x - gap,
+                    bottom: self.cell_h,
+                };
                 // SAFETY: the text and advances are the same length, with
                 // a padded gap between independent clipped spans.
                 unsafe {
-                    let _ = ExtTextOutW(dib.hdc(),0,self.y_off,ETO_OPTIONS(ETO_OPAQUE.0|ETO_CLIPPED.0),
-                        Some(&rect),PCWSTR(line.as_ptr()),line.len() as u32,needs_dx.then_some(advances.as_ptr()));
+                    let _ = ExtTextOutW(
+                        dib.hdc(),
+                        0,
+                        self.y_off,
+                        ETO_OPTIONS(ETO_OPAQUE.0 | ETO_CLIPPED.0),
+                        Some(&rect),
+                        PCWSTR(line.as_ptr()),
+                        line.len() as u32,
+                        needs_dx.then_some(advances.as_ptr()),
+                    );
                 }
                 let data = dib.pixels_mut();
                 for f in &fields[start..end] {
                     let w = f.width as usize;
                     let source_x = f.source_x;
-                    let dest = f.y as usize*stride+f.x as usize;
-                    let text = &batch.text[f.offset..f.offset+f.count];
-                    if let Some(tile) = self.spans.get((f.key,f.width),text) {
-                        for (d,s) in pixels[dest..].chunks_mut(stride).zip(tile.chunks_exact(w)) {
+                    let dest = f.y as usize * stride + f.x as usize;
+                    let text = &batch.text[f.offset..f.offset + f.count];
+                    if let Some(tile) = self.spans.get((f.key, f.width), text) {
+                        for (d, s) in pixels[dest..].chunks_mut(stride).zip(tile.chunks_exact(w)) {
                             d[..w].copy_from_slice(s);
                         }
                         self.cache_hits += 1;
                         continue;
                     }
-                    let mut tile = Vec::with_capacity(w*height);
+                    let mut tile = Vec::with_capacity(w * height);
                     for row in 0..height {
-                        let src = row*capacity as usize + source_x;
-                        let dst = dest + row*stride;
-                        let target = &mut pixels[dst..dst+w];
-                        if f.key.underline.is_some() && row==height*8/10 {
-                            target.fill(contrasting(fg,bg));
+                        let src = row * capacity as usize + source_x;
+                        let dst = dest + row * stride;
+                        let target = &mut pixels[dst..dst + w];
+                        if f.key.underline.is_some() && row == height * 8 / 10 {
+                            target.fill(contrasting(fg, bg));
                         } else {
-                            target.copy_from_slice(&data[src..src+w]);
+                            target.copy_from_slice(&data[src..src + w]);
                         }
                         tile.extend_from_slice(target);
                     }
-                    self.spans.insert((f.key,f.width),text,tile.into_boxed_slice());
+                    self.spans
+                        .insert((f.key, f.width), text, tile.into_boxed_slice());
                 }
                 start = end;
             }
             // SAFETY: restore this DC's original font.
-            unsafe { SelectObject(dc,old); }
+            unsafe {
+                SelectObject(dc, old);
+            }
         }
     }
 
@@ -1223,12 +1394,16 @@ impl Renderer {
     fn set_dc_colors(&mut self, fg: u32, bg: u32) {
         if self.dc_fg != fg {
             // SAFETY: valid DC.
-            unsafe { let _ = SetTextColor(self.surface.hdc(), colorref(fg)); }
+            unsafe {
+                let _ = SetTextColor(self.surface.hdc(), colorref(fg));
+            }
             self.dc_fg = fg;
         }
         if self.dc_bg != bg {
             // SAFETY: valid DC.
-            unsafe { let _ = SetBkColor(self.surface.hdc(), colorref(bg)); }
+            unsafe {
+                let _ = SetBkColor(self.surface.hdc(), colorref(bg));
+            }
             self.dc_bg = bg;
         }
     }
@@ -1237,7 +1412,9 @@ impl Renderer {
     fn set_dc_fg(&mut self, fg: u32) {
         if self.dc_fg != fg {
             // SAFETY: valid DC.
-            unsafe { let _ = SetTextColor(self.surface.hdc(), colorref(fg)); }
+            unsafe {
+                let _ = SetTextColor(self.surface.hdc(), colorref(fg));
+            }
             self.dc_fg = fg;
         }
     }
@@ -1252,12 +1429,16 @@ impl Renderer {
                 if self.pens.len() >= 64 {
                     use windows::Win32::Graphics::Gdi::{GetStockObject, BLACK_PEN};
                     // SAFETY: deselect the last cached pen before deleting it.
-                    unsafe { SelectObject(self.surface.hdc(), GetStockObject(BLACK_PEN)); }
+                    unsafe {
+                        SelectObject(self.surface.hdc(), GetStockObject(BLACK_PEN));
+                    }
                     for &(_, pen) in &self.pens {
                         // SAFETY: owned pens, not selected anywhere (the
                         // surface DC keeps only the latest selection, which
                         // is replaced, never deleted while selected).
-                        unsafe { let _ = DeleteObject(HGDIOBJ(pen.0)); }
+                        unsafe {
+                            let _ = DeleteObject(HGDIOBJ(pen.0));
+                        }
                     }
                     self.pens.clear();
                 }
@@ -1332,7 +1513,10 @@ impl Renderer {
         while x <= x1 {
             let t = (x - x0) as f32;
             let py = y as f32 + amplitude * (t / wavelength * core::f32::consts::TAU).sin();
-            pts.push(POINT { x, y: py.round() as i32 });
+            pts.push(POINT {
+                x,
+                y: py.round() as i32,
+            });
             x += step;
         }
         if pts.len() < 2 {
@@ -1368,9 +1552,13 @@ impl Renderer {
         match cursor.shape {
             CursorShape::Block => {
                 if cursor.focused {
-                    self.surface.fill_rect(Rect::new(x, y, x + w, y + ch), cursor_rgb);
+                    self.surface
+                        .fill_rect(Rect::new(x, y, x + w, y + ch), cursor_rgb);
                     if cp.text {
-                        if let Some(tail) = line.extra(col as u16).filter(|_| turtle_tty_vt::emoji_cell(line, col as u16)) {
+                        if let Some(tail) = line
+                            .extra(col as u16)
+                            .filter(|_| turtle_tty_vt::emoji_cell(line, col as u16))
+                        {
                             self.draw_cluster(cp, tail, x, y, self.palette.cursor_text, cursor_rgb);
                         } else {
                             self.draw_cursor_text(cp, x, y, w);
@@ -1382,15 +1570,23 @@ impl Renderer {
             }
             CursorShape::Underline => {
                 let h = (ch / 8).clamp(1, 3);
-                let colour =
-                    if cursor.focused { cursor_rgb } else { blend(cursor_rgb, cp.bg, 0.5) };
-                self.surface.fill_rect(Rect::new(x, y + ch - h, x + w, y + ch), colour);
+                let colour = if cursor.focused {
+                    cursor_rgb
+                } else {
+                    blend(cursor_rgb, cp.bg, 0.5)
+                };
+                self.surface
+                    .fill_rect(Rect::new(x, y + ch - h, x + w, y + ch), colour);
             }
             CursorShape::Bar => {
                 let bw = (cw / 8).clamp(1, 3);
-                let colour =
-                    if cursor.focused { cursor_rgb } else { blend(cursor_rgb, cp.bg, 0.5) };
-                self.surface.fill_rect(Rect::new(x, y, x + bw, y + ch), colour);
+                let colour = if cursor.focused {
+                    cursor_rgb
+                } else {
+                    blend(cursor_rgb, cp.bg, 0.5)
+                };
+                self.surface
+                    .fill_rect(Rect::new(x, y, x + bw, y + ch), colour);
             }
         }
     }
@@ -1406,20 +1602,39 @@ impl Renderer {
         // Show both country letters instead of clipping off the second one.
         let regional = |c: char| ('\u{1f1e6}'..='\u{1f1ff}').contains(&c);
         let font = if text.chars().count() == 2 && text.chars().all(regional) {
-            text = text.chars().map(|c| (b'A' + (c as u32 - 0x1f1e6) as u8) as char).collect();
+            text = text
+                .chars()
+                .map(|c| (b'A' + (c as u32 - 0x1f1e6) as u8) as char)
+                .collect();
             self.font_for('A', cp.slot)
-        } else { font };
-        if font == NO_FONT { return; }
+        } else {
+            font
+        };
+        if font == NO_FONT {
+            return;
+        }
         let units: Vec<_> = text.encode_utf16().collect();
-        let rect = RECT { left:x, top:y, right:x + 2*self.cell_w, bottom:y + self.cell_h };
+        let rect = RECT {
+            left: x,
+            top: y,
+            right: x + 2 * self.cell_w,
+            bottom: y + self.cell_h,
+        };
         self.set_dc_colors(fg, bg);
         // SAFETY: cache owns the font, surface owns the DC and units lives through the call.
         unsafe {
             SelectObject(self.surface.hdc(), HGDIOBJ(self.cache.font(font).handle.0));
             self.dc_font = font;
-            let _ = ExtTextOutW(self.surface.hdc(), x, y + self.y_off,
-                ETO_OPTIONS(ETO_OPAQUE.0 | ETO_CLIPPED.0), Some(&rect),
-                PCWSTR(units.as_ptr()), units.len() as u32, None);
+            let _ = ExtTextOutW(
+                self.surface.hdc(),
+                x,
+                y + self.y_off,
+                ETO_OPTIONS(ETO_OPAQUE.0 | ETO_CLIPPED.0),
+                Some(&rect),
+                PCWSTR(units.as_ptr()),
+                units.len() as u32,
+                None,
+            );
         }
         self.runs_drawn += 1;
     }
@@ -1427,7 +1642,13 @@ impl Renderer {
     /// Both the normal span and the block cursor use the same glyph bounds.
     /// Fall back to ExtTextOutW if GDI cannot provide a coverage bitmap.
     fn draw_symbol(
-        &mut self, fit: Fit, font: u16, ch: u16, cell: Rect, fg: u32, bg: Option<u32>,
+        &mut self,
+        fit: Fit,
+        font: u16,
+        ch: u16,
+        cell: Rect,
+        fg: u32,
+        bg: Option<u32>,
     ) -> bool {
         let Some(glyph) = Glyph::read(&mut self.cache, font, ch, fit, cell.width()) else {
             return false;
@@ -1447,8 +1668,12 @@ impl Renderer {
         let font = cp.font;
         if cp.fit.is_some_and(|fit| {
             self.draw_symbol(
-                fit, font, units[0], Rect::new(x, y, x + w, y + self.cell_h),
-                self.palette.cursor_text, None,
+                fit,
+                font,
+                units[0],
+                Rect::new(x, y, x + w, y + self.cell_h),
+                self.palette.cursor_text,
+                None,
             )
         }) {
             return;
@@ -1460,7 +1685,12 @@ impl Renderer {
             self.dc_font = font;
         }
         self.set_dc_colors(self.palette.cursor_text, self.palette.cursor);
-        let rect = RECT { left: x, top: y, right: x + w, bottom: y + self.cell_h };
+        let rect = RECT {
+            left: x,
+            top: y,
+            right: x + w,
+            bottom: y + self.cell_h,
+        };
         let dx = [w, 0];
         // SAFETY: stack buffers and rect valid for the call; the font is
         // selected and the colours set just above.
@@ -1502,7 +1732,12 @@ impl Renderer {
             }
             self.set_dc_fg(*fg);
             let x = grid_x + *col as i32 * cw;
-            let rect = RECT { left: x, top: y, right: x + cw, bottom: y + ch };
+            let rect = RECT {
+                left: x,
+                top: y,
+                right: x + cw,
+                bottom: y + ch,
+            };
             // SAFETY: buffers and rect valid for the call; font selected and
             // colour set just above.
             unsafe {
@@ -1526,10 +1761,16 @@ impl Renderer {
     fn outline_rect(&mut self, rect: Rect, colour: u32) {
         let t = 1;
         let (l, tp, r, b) = (rect.left, rect.top, rect.right, rect.bottom);
-        self.surface.fill_rect(Rect::new(l, tp, r, (tp + t).min(b)), colour);
-        self.surface.fill_rect(Rect::new(l, (b - t).max(tp), r, b), colour);
-        self.surface.fill_rect(Rect::new(l, tp + t, l + t, (b - t).max(tp + t)), colour);
-        self.surface.fill_rect(Rect::new((r - t).max(l), tp + t, r, (b - t).max(tp + t)), colour);
+        self.surface
+            .fill_rect(Rect::new(l, tp, r, (tp + t).min(b)), colour);
+        self.surface
+            .fill_rect(Rect::new(l, (b - t).max(tp), r, b), colour);
+        self.surface
+            .fill_rect(Rect::new(l, tp + t, l + t, (b - t).max(tp + t)), colour);
+        self.surface.fill_rect(
+            Rect::new((r - t).max(l), tp + t, r, (b - t).max(tp + t)),
+            colour,
+        );
     }
 
     /// The font for `(char, slot)`, probing the primary family then the
@@ -1547,7 +1788,9 @@ impl Renderer {
             return id;
         }
         let id = self.probe_font(ch, slot);
-        if self.char_fonts.len() >= 16384 { self.char_fonts.clear(); }
+        if self.char_fonts.len() >= 16384 {
+            self.char_fonts.clear();
+        }
         self.char_fonts.insert((ch, slot), id);
         id
     }
@@ -1577,7 +1820,9 @@ impl Renderer {
         }
         let families = self.opts.fallback_fonts.len() + 1;
         for fam in 0..families {
-            let Some(id) = self.font_id(fam, slot) else { continue };
+            let Some(id) = self.font_id(fam, slot) else {
+                continue;
+            };
             self.cache.select_probe(id);
             if self.cache.glyphs_exist(&units[..n]) {
                 return id;
@@ -1599,7 +1844,9 @@ impl Renderer {
             SLOT_BOLD_ITALIC => (FW_BOLD, true),
             _ => (FW_NORMAL, false),
         };
-        let v = self.cache.try_get_id(&family, self.em_px, weight, italic, self.opts.quality);
+        let v = self
+            .cache
+            .try_get_id(&family, self.em_px, weight, italic, self.opts.quality);
         self.slot_fonts.insert(key, v);
         v
     }
@@ -1630,7 +1877,9 @@ impl Renderer {
         }
         let key = ((fg as u64) << 32) | bg as u64;
         if let Some((k, v)) = self.last_contrast {
-            if k == key { return v; }
+            if k == key {
+                return v;
+            }
         }
         if let Some(&v) = self.contrast_cache.get(&key) {
             self.last_contrast = Some((key, v));
@@ -1686,7 +1935,10 @@ fn astral_fallback_index(fallback_fonts: &[String]) -> usize {
 }
 
 fn slot_of(attrs: Attrs) -> u8 {
-    match (attrs.intersects(Attrs::BOLD), attrs.intersects(Attrs::ITALIC)) {
+    match (
+        attrs.intersects(Attrs::BOLD),
+        attrs.intersects(Attrs::ITALIC),
+    ) {
         (true, true) => SLOT_BOLD_ITALIC,
         (true, false) => SLOT_BOLD,
         (false, true) => SLOT_ITALIC,
@@ -1766,14 +2018,7 @@ fn default_palette() -> Palette {
     }
     // selection_background == background: the renderer blends 30 % itself.
     Palette::new(
-        0x000000,
-        0xFFFFFF,
-        0xFFFFFF,
-        0x000000,
-        0x000000,
-        None,
-        table,
-        1.0,
+        0x000000, 0xFFFFFF, 0xFFFFFF, 0x000000, 0x000000, None, table, 1.0,
     )
 }
 
@@ -1799,15 +2044,14 @@ mod tests {
             1
         );
         assert_eq!(
-            astral_fallback_index(&[
-                fam("SimSun"),
-                fam("Segoe UI Symbol"),
-                fam("Segoe UI Emoji"),
-            ]),
+            astral_fallback_index(&[fam("SimSun"), fam("Segoe UI Symbol"), fam("Segoe UI Emoji"),]),
             3
         );
         // No emoji family: the last fallback takes them.
-        assert_eq!(astral_fallback_index(&[fam("SimSun"), fam("Segoe UI Symbol")]), 2);
+        assert_eq!(
+            astral_fallback_index(&[fam("SimSun"), fam("Segoe UI Symbol")]),
+            2
+        );
         assert_eq!(astral_fallback_index(&[fam("NSimSun")]), 1);
         // No fallback list at all: the primary family.
         assert_eq!(astral_fallback_index(&[]), 0);
@@ -1828,7 +2072,11 @@ mod tests {
             }
         }
         assert_eq!(grid_fit(10, 10, (20, 20), (0, 0)), (0, 0), "nothing fits");
-        assert_eq!(grid_fit(24, 20, (6, 12), (12, 12)), (0, 0), "padding swallows all");
+        assert_eq!(
+            grid_fit(24, 20, (6, 12), (12, 12)),
+            (0, 0),
+            "padding swallows all"
+        );
     }
 
     #[test]
@@ -1836,7 +2084,10 @@ mod tests {
         let grid = Rect::new(5, 3, 15, 10);
         let bands = margin_bands(grid, 20, 14);
         for b in &bands {
-            assert!(!grid.intersect(*b).is_empty() == false, "band {b:?} overlaps grid");
+            assert!(
+                !grid.intersect(*b).is_empty() == false,
+                "band {b:?} overlaps grid"
+            );
         }
         let area: i32 = bands.iter().map(|b| b.width() * b.height()).sum();
         assert_eq!(area, 20 * 14 - grid.width() * grid.height());
@@ -1854,36 +2105,80 @@ mod tests {
     }
     #[test]
     fn cached_monospace_glyphs_match_native_text_runs() {
-        for quality in [TextQuality::ClearType,TextQuality::Grayscale,TextQuality::Aliased] {
-            for size in [10.0,11.0,12.0,14.0] {
-                let options = RenderOptions { quality,font_size_pt:size,..Default::default() };
+        for quality in [
+            TextQuality::ClearType,
+            TextQuality::Grayscale,
+            TextQuality::Aliased,
+        ] {
+            for size in [10.0, 11.0, 12.0, 14.0] {
+                let options = RenderOptions {
+                    quality,
+                    font_size_pt: size,
+                    ..Default::default()
+                };
                 let mut cached = Renderer::new(&options).unwrap();
                 let mut native = Renderer::new(&options).unwrap();
                 native.use_cache = false;
-                let (w,h) = cached.pixel_size_for(96,24);
-                for r in [&mut cached,&mut native] { r.resize_pixels(w,h); }
-                let mut screen = Screen::new(96,24);
+                let (w, h) = cached.pixel_size_for(96, 24);
+                for r in [&mut cached, &mut native] {
+                    r.resize_pixels(w, h);
+                }
+                let mut screen = Screen::new(96, 24);
                 for n in 0..24 {
-                    let text:String = (0..32).map(|i| (32+(n*17+i)%95) as u8 as char).collect();
+                    let text: String = (0..32)
+                        .map(|i| (32 + (n * 17 + i) % 95) as u8 as char)
+                        .collect();
                     let num = format!("{n:08x}0123456789");
-                    for (x,s,attrs) in [(0,&text,Attrs::EMPTY),(34,&num,Attrs::EMPTY),(54,&text,Attrs::BOLD)] {
-                        screen.put(n,x,s,turtle_tty_model::Color::rgb(191,232,255),turtle_tty_model::Color::rgb(31,41,51),attrs);
+                    for (x, s, attrs) in [
+                        (0, &text, Attrs::EMPTY),
+                        (34, &num, Attrs::EMPTY),
+                        (54, &text, Attrs::BOLD),
+                    ] {
+                        screen.put(
+                            n,
+                            x,
+                            s,
+                            turtle_tty_model::Color::rgb(191, 232, 255),
+                            turtle_tty_model::Color::rgb(31, 41, 51),
+                            attrs,
+                        );
                     }
                 }
                 for n in 0..24 {
-                    let attrs = if n%2==0 {Attrs::UNDERLINE} else {Attrs::ITALIC};
-                    screen.put(n,86,"中é文xy",turtle_tty_model::Color::indexed(2),turtle_tty_model::Color::DEFAULT,attrs);
+                    let attrs = if n % 2 == 0 {
+                        Attrs::UNDERLINE
+                    } else {
+                        Attrs::ITALIC
+                    };
+                    screen.put(
+                        n,
+                        86,
+                        "中é文xy",
+                        turtle_tty_model::Color::indexed(2),
+                        turtle_tty_model::Color::DEFAULT,
+                        attrs,
+                    );
                 }
-                let view = ViewSettings {show_cursor:false,..Default::default()};
-                for r in [&mut cached,&mut native] { r.render(&mut screen,&view).unwrap(); }
+                let view = ViewSettings {
+                    show_cursor: false,
+                    ..Default::default()
+                };
+                for r in [&mut cached, &mut native] {
+                    r.render(&mut screen, &view).unwrap();
+                }
                 let a = cached.backbuffer().pixels();
                 let b = native.backbuffer().pixels();
-                if let Some(i) = a.iter().zip(b).position(|(a,b)| a!=b) {
-                    panic!("quality={quality:?}, pt={size}, at ({},{}): {} vs {}", i/4%w as usize, i/4/w as usize, a[i],b[i]);
+                if let Some(i) = a.iter().zip(b).position(|(a, b)| a != b) {
+                    panic!(
+                        "quality={quality:?}, pt={size}, at ({},{}): {} vs {}",
+                        i / 4 % w as usize,
+                        i / 4 / w as usize,
+                        a[i],
+                        b[i]
+                    );
                 }
-                eprintln!("{quality:?}, {size}: {} glyph spans",cached.atlas_hits);
+                eprintln!("{quality:?}, {size}: {} glyph spans", cached.atlas_hits);
             }
         }
     }
-
 }

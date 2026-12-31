@@ -48,8 +48,18 @@ pub fn token_path_in(dir: &std::path::Path) -> PathBuf {
 pub fn demo_screen() -> Screen {
     let mut screen = Screen::new(20, 6);
     screen.put_line(0, "first", Color::indexed(2), Color::DEFAULT, Attrs::EMPTY);
-    screen.put_line(1, "hello world", Color::DEFAULT, Color::rgb(0x11, 0x22, 0x33), Attrs::BOLD);
-    screen.set_cursor(turtle_tty_vt::Cursor { row: 3, col: 7, ..Default::default() });
+    screen.put_line(
+        1,
+        "hello world",
+        Color::DEFAULT,
+        Color::rgb(0x11, 0x22, 0x33),
+        Attrs::BOLD,
+    );
+    screen.set_cursor(turtle_tty_vt::Cursor {
+        row: 3,
+        col: 7,
+        ..Default::default()
+    });
     screen
 }
 
@@ -83,7 +93,6 @@ impl FakeBackend {
             quit_count: AtomicUsize::new(0),
         }
     }
-
 }
 
 impl Backend for FakeBackend {
@@ -122,7 +131,10 @@ impl Backend for FakeBackend {
         if let Some(name) = name {
             self.theme = name.to_string();
         }
-        Ok(ThemeInfo { current: self.theme.clone(), available: vec![self.theme.clone(), "Nord".into()] })
+        Ok(ThemeInfo {
+            current: self.theme.clone(),
+            available: vec![self.theme.clone(), "Nord".into()],
+        })
     }
 
     fn reload_config(&mut self) -> Result<(), IpcError> {
@@ -144,6 +156,9 @@ pub fn start_fake(
     let token_path = token_path_in(&dir);
     let server = turtle_tty_ipc::IpcServer::start_on(&pipe, &token_path, Box::new(backend))
         .expect("server starts");
-    let token = std::fs::read_to_string(&token_path).expect("token file").trim().to_string();
+    let token = std::fs::read_to_string(&token_path)
+        .expect("token file")
+        .trim()
+        .to_string();
     (server, pipe, token, token_path)
 }

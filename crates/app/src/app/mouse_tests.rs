@@ -22,7 +22,10 @@ struct Fixture {
 
 impl Fixture {
     fn new(modes: &[u8]) -> Self {
-        let dir = std::env::temp_dir().join(format!("turtle-tty-mouse-{}", turtle_tty_ipc::new_session_id()));
+        let dir = std::env::temp_dir().join(format!(
+            "turtle-tty-mouse-{}",
+            turtle_tty_ipc::new_session_id()
+        ));
         std::fs::create_dir(&dir).unwrap();
         let options = AppOptions {
             config_dir: Some(dir.clone()),
@@ -160,8 +163,12 @@ fn open_recent_image_after_tmux_repaint_stays_local() {
         "\x1b[3;10H\x1b_Ga=T,t=d,f=100,i=49408,c=4,r=2,q=2,C=1;",
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC\x1b\\"
     ).as_bytes(), &mut vec![]);
-    let Event::Image { id, bytes } = terminal.drain_events().pop().unwrap() else { panic!() };
-    terminal.screen_mut().complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
+    let Event::Image { id, bytes } = terminal.drain_events().pop().unwrap() else {
+        panic!()
+    };
+    terminal
+        .screen_mut()
+        .complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
     let target = app.image_at(pt.x, pt.y).unwrap();
     assert!(app.image_at(pt.x - 100, pt.y).is_none());
     assert!(!app.viewer.busy && app.actions.is_empty());
@@ -175,7 +182,11 @@ fn open_recent_image_after_tmux_repaint_stays_local() {
     let mut app = f.window.app.borrow_mut();
     assert!(app.image_at(pt.x, pt.y).is_none());
     assert!(Arc::ptr_eq(&target, &app.recent_image().unwrap()));
-    let shortcut = app.config.keys.lookup(b'O' as u32, true, true, false).unwrap();
+    let shortcut = app
+        .config
+        .keys
+        .lookup(b'O' as u32, true, true, false)
+        .unwrap();
     app.run_shortcut(shortcut);
     let until = Instant::now() + Duration::from_secs(5);
     while app.actions.is_empty() && Instant::now() < until {
@@ -188,7 +199,10 @@ fn open_recent_image_after_tmux_repaint_stays_local() {
     assert_eq!(path.extension().unwrap(), "png");
     let file = path.to_path_buf();
     let png = std::fs::read(&file).unwrap();
-    assert_eq!(turtle_tty_image::decode(&png).unwrap().pixels(), target.pixels());
+    assert_eq!(
+        turtle_tty_image::decode(&png).unwrap().pixels(),
+        target.pixels()
+    );
     drop(path);
     assert!(!file.exists());
     assert!(f.bytes().is_empty());

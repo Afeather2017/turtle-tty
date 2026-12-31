@@ -196,7 +196,9 @@ fn viewer_uses_placement_order_and_ignores_deleted_uploads() {
     feed(&mut t, &img(2));
     let mut events = t.drain_events();
     for event in events.drain(..).rev() {
-        let Event::Image { id, bytes } = event else { panic!() };
+        let Event::Image { id, bytes } = event else {
+            panic!()
+        };
         t.screen_mut()
             .complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
     }
@@ -208,7 +210,9 @@ fn viewer_uses_placement_order_and_ignores_deleted_uploads() {
     assert!(Arc::ptr_eq(&first, &t.screen().recent_image().unwrap()));
     feed(&mut t, &kitty("a=T,f=100,i=8,c=2,r=1,C=1,q=2", PNG));
     feed(&mut t, &kitty("a=d,d=I,i=8,q=2", ""));
-    let Event::Image { id, bytes } = t.drain_events().pop().unwrap() else { panic!() };
+    let Event::Image { id, bytes } = t.drain_events().pop().unwrap() else {
+        panic!()
+    };
     t.screen_mut()
         .complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
     assert!(Arc::ptr_eq(&first, &t.screen().recent_image().unwrap()));

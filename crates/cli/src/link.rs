@@ -85,10 +85,11 @@ impl IpcLink for LiveLink {
         cols: Option<u16>,
         rows: Option<u16>,
     ) -> Result<Response, IpcError> {
-        let config =
-            turtle_tty_config::Config::load_from(&turtle_tty_config::config_dir().join("config.toml"))
-                .map_err(|e| IpcError::bad_request(e.to_string()))?
-                .config;
+        let config = turtle_tty_config::Config::load_from(
+            &turtle_tty_config::config_dir().join("config.toml"),
+        )
+        .map_err(|e| IpcError::bad_request(e.to_string()))?
+        .config;
         if !config.profiles.contains_key(profile)
             && !(config.profiles.is_empty() && profile == "local")
         {

@@ -80,7 +80,11 @@ impl Cell {
 
 impl fmt::Debug for Cell {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Cell({:?}, fg={}, bg={}, {:?})", self.ch, self.fg, self.bg, self.attrs)
+        write!(
+            f,
+            "Cell({:?}, fg={}, bg={}, {:?})",
+            self.ch, self.fg, self.bg, self.attrs
+        )
     }
 }
 
@@ -110,7 +114,12 @@ mod tests {
 
     #[test]
     fn clear_char_keeps_style() {
-        let mut c = Cell::new('x', Color::indexed(3), Color::rgb(1, 2, 3), Attrs::BOLD.union(Attrs::WIDE));
+        let mut c = Cell::new(
+            'x',
+            Color::indexed(3),
+            Color::rgb(1, 2, 3),
+            Attrs::BOLD.union(Attrs::WIDE),
+        );
         c.clear_char();
         assert_eq!(c.ch, ' ');
         assert_eq!(c.attrs, Attrs::BOLD);
@@ -121,7 +130,12 @@ mod tests {
     fn bits_roundtrip() {
         for c in [
             Cell::BLANK,
-            Cell::new('中', Color::indexed(255), Color::rgb(9, 8, 7), Attrs::ITALIC.union(Attrs::SPACER)),
+            Cell::new(
+                '中',
+                Color::indexed(255),
+                Color::rgb(9, 8, 7),
+                Attrs::ITALIC.union(Attrs::SPACER),
+            ),
             Cell::new('\0', Color::DEFAULT, Color::DEFAULT, Attrs::SPACER),
         ] {
             assert_eq!(Cell::from_bits(c.to_bits()), c);

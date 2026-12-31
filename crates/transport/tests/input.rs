@@ -146,5 +146,8 @@ fn win32_input_mode_support_is_stable_and_bounded() {
     assert_eq!(a, b, "the answer must be cached");
     let t = Instant::now();
     let _ = win32_input_mode_supported();
-    assert!(t.elapsed() < std::time::Duration::from_millis(5), "cached call must be instant");
+    assert!(
+        t.elapsed() < std::time::Duration::from_millis(5),
+        "cached call must be instant"
+    );
 }

@@ -61,8 +61,12 @@ impl Encoding {
     /// supported encodings. Never transcode a binary mouse report.
     pub fn encode_input(self, bytes: &[u8]) -> std::borrow::Cow<'_, [u8]> {
         use std::borrow::Cow;
-        if self == Self::Utf8 || bytes.is_ascii() { return Cow::Borrowed(bytes); }
-        let Ok(text) = std::str::from_utf8(bytes) else { return Cow::Borrowed(bytes) };
+        if self == Self::Utf8 || bytes.is_ascii() {
+            return Cow::Borrowed(bytes);
+        }
+        let Ok(text) = std::str::from_utf8(bytes) else {
+            return Cow::Borrowed(bytes);
+        };
         let (encoded, _, _) = self.rs().encode(text);
         encoded
     }
@@ -157,7 +161,13 @@ pub(crate) struct Params {
 
 impl Default for Params {
     fn default() -> Params {
-        Params { v: [0; MAX_PARAMS], subs: [[0; MAX_SUBS]; MAX_PARAMS], sub_n: [0; MAX_PARAMS], n: 0, overflow: false }
+        Params {
+            v: [0; MAX_PARAMS],
+            subs: [[0; MAX_SUBS]; MAX_PARAMS],
+            sub_n: [0; MAX_PARAMS],
+            n: 0,
+            overflow: false,
+        }
     }
 }
 
@@ -274,8 +284,22 @@ impl Default for Decoder {
 const fn default_palette() -> [Color; 256] {
     let mut p = [Color::DEFAULT; 256];
     let base = [
-        0x000000u32, 0xcd0000, 0x00cd00, 0xcdcd00, 0x0000ee, 0xcd00cd, 0x00cdcd, 0xe5e5e5, 0x7f7f7f, 0xff0000, 0x00ff00,
-        0xffff00, 0x5c5cff, 0xff00ff, 0x00ffff, 0xffffff,
+        0x000000u32,
+        0xcd0000,
+        0x00cd00,
+        0xcdcd00,
+        0x0000ee,
+        0xcd00cd,
+        0x00cdcd,
+        0xe5e5e5,
+        0x7f7f7f,
+        0xff0000,
+        0x00ff00,
+        0xffff00,
+        0x5c5cff,
+        0xff00ff,
+        0x00ffff,
+        0xffffff,
     ];
     let mut i = 0;
     while i < 16 {
@@ -289,7 +313,8 @@ const fn default_palette() -> [Color; 256] {
         while g < 6 {
             let mut b = 0;
             while b < 6 {
-                p[16 + 36 * r + 6 * g + b] = Color::rgb(levels[r] as u8, levels[g] as u8, levels[b] as u8);
+                p[16 + 36 * r + 6 * g + b] =
+                    Color::rgb(levels[r] as u8, levels[g] as u8, levels[b] as u8);
                 b += 1;
             }
             g += 1;
@@ -381,7 +406,9 @@ fn write_ascii(cells: &mut [Cell], bytes: &[u8], template: Cell) {
     #[cfg(target_arch = "x86_64")]
     {
         use std::arch::x86_64::*;
-        const { assert!(std::mem::size_of::<Cell>() == 16 && std::mem::offset_of!(Cell, ch) == 0); }
+        const {
+            assert!(std::mem::size_of::<Cell>() == 16 && std::mem::offset_of!(Cell, ch) == 0);
+        }
         debug_assert_eq!(template.ch, '\0');
         // SAFETY: Cell has 16 initialised bytes with no padding. SSE2 is
         // baseline on x86-64. OR of an ASCII code with a zero scalar
@@ -390,7 +417,7 @@ fn write_ascii(cells: &mut [Cell], bytes: &[u8], template: Cell) {
         unsafe {
             let attrs = _mm_loadu_si128(std::ptr::from_ref(&template).cast());
             if bytes.len() >= 16 && is_x86_feature_detected!("ssse3") {
-                return expand_ascii_ssse3(cells,bytes,attrs);
+                return expand_ascii_ssse3(cells, bytes, attrs);
             }
             // Expand four consecutive bytes to four cells with one source load.
             let mut dst = cells.chunks_exact_mut(4);
@@ -402,12 +429,21 @@ fn write_ascii(cells: &mut [Cell], bytes: &[u8], template: Cell) {
                 let lanes = _mm_unpacklo_epi16(lanes, _mm_setzero_si128());
                 let ptr = chunk.as_mut_ptr().cast::<__m128i>();
                 let zero = _mm_setzero_si128();
-                let lo = _mm_unpacklo_epi32(lanes,zero);
-                let hi = _mm_unpackhi_epi32(lanes,zero);
-                _mm_storeu_si128(ptr, _mm_or_si128(attrs,_mm_unpacklo_epi64(lo,zero)));
-                _mm_storeu_si128(ptr.add(1), _mm_or_si128(attrs,_mm_unpackhi_epi64(lo,zero)));
-                _mm_storeu_si128(ptr.add(2), _mm_or_si128(attrs,_mm_unpacklo_epi64(hi,zero)));
-                _mm_storeu_si128(ptr.add(3), _mm_or_si128(attrs,_mm_unpackhi_epi64(hi,zero)));
+                let lo = _mm_unpacklo_epi32(lanes, zero);
+                let hi = _mm_unpackhi_epi32(lanes, zero);
+                _mm_storeu_si128(ptr, _mm_or_si128(attrs, _mm_unpacklo_epi64(lo, zero)));
+                _mm_storeu_si128(
+                    ptr.add(1),
+                    _mm_or_si128(attrs, _mm_unpackhi_epi64(lo, zero)),
+                );
+                _mm_storeu_si128(
+                    ptr.add(2),
+                    _mm_or_si128(attrs, _mm_unpacklo_epi64(hi, zero)),
+                );
+                _mm_storeu_si128(
+                    ptr.add(3),
+                    _mm_or_si128(attrs, _mm_unpackhi_epi64(hi, zero)),
+                );
             }
             for (cell, &b) in dst.into_remainder().iter_mut().zip(src.remainder()) {
                 let value = _mm_or_si128(attrs, _mm_cvtsi32_si128(i32::from(b)));
@@ -417,7 +453,10 @@ fn write_ascii(cells: &mut [Cell], bytes: &[u8], template: Cell) {
     }
     #[cfg(not(target_arch = "x86_64"))]
     for (cell, &b) in cells.iter_mut().zip(bytes) {
-        *cell = Cell { ch: b as char, ..template };
+        *cell = Cell {
+            ch: b as char,
+            ..template
+        };
     }
 }
 
@@ -436,14 +475,14 @@ unsafe fn expand_ascii_ssse3(cells: &mut [Cell], bytes: &[u8], attrs: std::arch:
             let word = _mm_loadl_epi64(b.as_ptr().cast());
             let ptr = chunk.as_mut_ptr().cast::<__m128i>();
             for i in 0..8 {
-                let mask = _mm_set_epi32(-1,-1,-1,-256+i as i32);
-                let ch = _mm_shuffle_epi8(word,mask);
-                _mm_storeu_si128(ptr.add(i),_mm_or_si128(attrs,ch));
+                let mask = _mm_set_epi32(-1, -1, -1, -256 + i as i32);
+                let ch = _mm_shuffle_epi8(word, mask);
+                _mm_storeu_si128(ptr.add(i), _mm_or_si128(attrs, ch));
             }
         }
-        for (cell,&b) in dst.into_remainder().iter_mut().zip(src.remainder()) {
-            let v = _mm_or_si128(attrs,_mm_cvtsi32_si128(b.into()));
-            _mm_storeu_si128(std::ptr::from_mut(cell).cast(),v);
+        for (cell, &b) in dst.into_remainder().iter_mut().zip(src.remainder()) {
+            let v = _mm_or_si128(attrs, _mm_cvtsi32_si128(b.into()));
+            _mm_storeu_si128(std::ptr::from_mut(cell).cast(), v);
         }
     }
 }
@@ -461,14 +500,21 @@ fn ascii_run(bytes: &[u8]) -> usize {
         unsafe {
             while i + 16 <= bytes.len() {
                 let v = _mm_loadu_si128(bytes.as_ptr().add(i).cast());
-                let bad = _mm_or_si128(_mm_cmplt_epi8(v, _mm_set1_epi8(32)), _mm_cmpeq_epi8(v, _mm_set1_epi8(127)));
+                let bad = _mm_or_si128(
+                    _mm_cmplt_epi8(v, _mm_set1_epi8(32)),
+                    _mm_cmpeq_epi8(v, _mm_set1_epi8(127)),
+                );
                 let mask = _mm_movemask_epi8(bad);
-                if mask != 0 { return i + mask.trailing_zeros() as usize; }
+                if mask != 0 {
+                    return i + mask.trailing_zeros() as usize;
+                }
                 i += 16;
             }
         }
     }
-    while i < bytes.len() && (0x20..0x7f).contains(&bytes[i]) { i += 1; }
+    while i < bytes.len() && (0x20..0x7f).contains(&bytes[i]) {
+        i += 1;
+    }
     i
 }
 
@@ -658,8 +704,16 @@ impl Terminal {
     /// what OSC 10/11 queries report. The application's OSC choice wins over
     /// the theme seed; with neither, the classic VGA defaults.
     pub(crate) fn default_color(&self, fg: bool) -> Color {
-        let chosen = if fg { self.fg.or(self.theme_fg) } else { self.bg.or(self.theme_bg) };
-        chosen.unwrap_or(if fg { Color::rgb(0xC0, 0xC0, 0xC0) } else { Color::rgb(0, 0, 0) })
+        let chosen = if fg {
+            self.fg.or(self.theme_fg)
+        } else {
+            self.bg.or(self.theme_bg)
+        };
+        chosen.unwrap_or(if fg {
+            Color::rgb(0xC0, 0xC0, 0xC0)
+        } else {
+            Color::rgb(0, 0, 0)
+        })
     }
 
     /// Sets one palette slot, as the theme defines it. OSC 4 reports use it.
@@ -749,12 +803,17 @@ impl Terminal {
             // Mode 9: button presses only, no wheel.
             MouseMode::X10 if event.kind != MouseKind::Down => return None,
             MouseMode::Normal
-                if !matches!(event.kind, MouseKind::Down | MouseKind::Up | MouseKind::WheelUp | MouseKind::WheelDown) =>
+                if !matches!(
+                    event.kind,
+                    MouseKind::Down | MouseKind::Up | MouseKind::WheelUp | MouseKind::WheelDown
+                ) =>
             {
                 return None
             }
             // Mode 1002: motion only while a button is held.
-            MouseMode::ButtonEvent if event.kind == MouseKind::Move && event.button >= 3 => return None,
+            MouseMode::ButtonEvent if event.kind == MouseKind::Move && event.button >= 3 => {
+                return None
+            }
             _ => {}
         }
         let (cols, rows) = (u32::from(event.col) + 1, u32::from(event.row) + 1);
@@ -792,7 +851,11 @@ impl Terminal {
             self.push_decimal_into(&mut out, cols);
             out.push(b';');
             self.push_decimal_into(&mut out, rows);
-            out.push(if event.kind == MouseKind::Up { b'm' } else { b'M' });
+            out.push(if event.kind == MouseKind::Up {
+                b'm'
+            } else {
+                b'M'
+            });
             return Some(out);
         }
         // For the non-SGR encodings a release already reports button state 3
@@ -822,7 +885,11 @@ impl Terminal {
             return Some(out);
         }
         if cols <= 223 && rows <= 223 {
-            let b = if self.modes.mouse == MouseMode::X10 { event.button.min(3) } else { b };
+            let b = if self.modes.mouse == MouseMode::X10 {
+                event.button.min(3)
+            } else {
+                b
+            };
             out.extend_from_slice(b"\x1b[M");
             out.push(b + 32);
             out.push(cols as u8 + 32);
@@ -837,7 +904,11 @@ impl Terminal {
         if !self.modes.focus_events {
             return None;
         }
-        Some(if focused { b"\x1b[I".to_vec() } else { b"\x1b[O".to_vec() })
+        Some(if focused {
+            b"\x1b[I".to_vec()
+        } else {
+            b"\x1b[O".to_vec()
+        })
     }
 
     /// The reply to an OSC 52 clipboard query: `52;c;<base64>` with the same
@@ -865,7 +936,7 @@ impl Terminal {
                     // in the way goes straight into the grid.
                     if self.charsets.is_plain() {
                         let n = ascii_run(&bytes[i..]);
-                        self.print_ascii(&bytes[i..i+n]);
+                        self.print_ascii(&bytes[i..i + n]);
                         i += n;
                     } else {
                         i += 1;
@@ -878,21 +949,27 @@ impl Terminal {
                 // three-byte encoding. Stop at controls, chunk boundaries,
                 // malformed bytes or a full line and let the normal decoder
                 // handle any remaining bytes, including partial sequences.
-                if (0xe4..=0xe9).contains(&b) && self.charsets.is_plain()
-                    && !self.pending_wrap && !self.modes.insert_mode {
+                if (0xe4..=0xe9).contains(&b)
+                    && self.charsets.is_plain()
+                    && !self.pending_wrap
+                    && !self.modes.insert_mode
+                {
                     let used = self.print_han(&bytes[i..]);
-                    if used != 0 { i += used; continue; }
+                    if used != 0 {
+                        i += used;
+                        continue;
+                    }
                 }
                 // Plain C0 controls execute directly. ESC (0x1B) belongs to
                 // the state machine, even in the ground state.
-                if b == b'\r' && bytes.get(i+1) == Some(&b'\n') {
+                if b == b'\r' && bytes.get(i + 1) == Some(&b'\n') {
                     i += 2;
                     self.screen.cursor.col = 0;
                     if self.charsets.is_plain() && !self.modes.insert_mode && i < bytes.len() {
                         let n = ascii_run(&bytes[i..]);
-                        if !self.append_plain_rows(&bytes[i..i+n]) {
+                        if !self.append_plain_rows(&bytes[i..i + n]) {
                             self.index_for_write(n.min(self.screen.cols as usize) as u16);
-                            self.print_ascii(&bytes[i..i+n]);
+                            self.print_ascii(&bytes[i..i + n]);
                         }
                         i += n;
                     } else {
@@ -911,7 +988,10 @@ impl Terminal {
                 }
             }
             // Inside an ASCII image payload accept the 8-bit ST spelling too.
-            if !dec.pending() && b == 0x9c && matches!(self.state, State::Image | State::Apc | State::SosPmApc) {
+            if !dec.pending()
+                && b == 0x9c
+                && matches!(self.state, State::Image | State::Apc | State::SosPmApc)
+            {
                 self.process_char(0x9c);
                 i += 1;
                 continue;
@@ -943,31 +1023,47 @@ impl Terminal {
         let start = self.screen.cursor.col as usize;
         let cols = self.screen.cols as usize;
         let room = cols.saturating_sub(start) / 2;
-        if room == 0 || bytes.len() < 3 { return 0; }
+        if room == 0 || bytes.len() < 3 {
+            return 0;
+        }
         let line = &mut self.screen.lines[self.screen.cursor.row as usize].line;
-        if line.has_extras() { return 0; }
+        if line.has_extras() {
+            return 0;
+        }
         let cells = line.cells_mut();
         let pen = self.pen;
         let spacer = Cell::new('\0', pen.fg, pen.bg, pen.attrs.union(Attrs::SPACER));
         let mut end = start;
         for triplet in bytes.chunks_exact(3).take(room) {
-            let (a,b,c) = (triplet[0],triplet[1],triplet[2]);
-            if !(0xe4..=0xe9).contains(&a) || b & 0xc0 != 0x80 || c & 0xc0 != 0x80
-                || (a == 0xe4 && b < 0xb8) { break; }
+            let (a, b, c) = (triplet[0], triplet[1], triplet[2]);
+            if !(0xe4..=0xe9).contains(&a)
+                || b & 0xc0 != 0x80
+                || c & 0xc0 != 0x80
+                || (a == 0xe4 && b < 0xb8)
+            {
+                break;
+            }
             let cp = (u32::from(a & 15) << 12) | (u32::from(b & 63) << 6) | u32::from(c & 63);
             let Some(ch) = char::from_u32(cp) else { break };
             cells[end] = Cell::new(ch, pen.fg, pen.bg, pen.attrs.union(Attrs::WIDE));
-            cells[end+1] = spacer;
+            cells[end + 1] = spacer;
             end += 2;
         }
-        if end == start { return 0; }
-        if start != 0 && cells[start-1].is_wide() { cells[start-1].clear_char(); }
-        if end < cols && cells[end].is_spacer() { cells[end].clear_char(); }
-        self.last_char = Some(cells[end-2].ch);
-        self.screen.touch_images(self.screen.cursor.row, start as u16..end as u16);
+        if end == start {
+            return 0;
+        }
+        if start != 0 && cells[start - 1].is_wide() {
+            cells[start - 1].clear_char();
+        }
+        if end < cols && cells[end].is_spacer() {
+            cells[end].clear_char();
+        }
+        self.last_char = Some(cells[end - 2].ch);
+        self.screen
+            .touch_images(self.screen.cursor.row, start as u16..end as u16);
         self.pending_wrap = end == cols;
-        self.screen.cursor.col = end.min(cols-1) as u16;
-        (end-start) / 2 * 3
+        self.screen.cursor.col = end.min(cols - 1) as u16;
+        (end - start) / 2 * 3
     }
 
     /// Prints a run of ASCII characters (0x20..=0x7E).
@@ -1017,14 +1113,19 @@ impl Terminal {
             // How much fits on this row. The run may include the last
             // column; reaching it sets the wrap-pending flag.
             let n = (cols - col).min(s.len());
-            self.screen.touch_images(row as u16, col as u16..(col+n) as u16);
+            self.screen
+                .touch_images(row as u16, col as u16..(col + n) as u16);
             let line = &mut self.screen.lines[row].line;
             if col > 0 && line.has_extras() && line.get(col as u16).is_spacer() {
                 line.set_extra(col as u16 - 1, None);
             }
             {
                 let cells = line.cells_mut();
-                write_ascii(&mut cells[col..col+n], &s[..n], Cell::new('\0', pen.fg, pen.bg, pen.attrs));
+                write_ascii(
+                    &mut cells[col..col + n],
+                    &s[..n],
+                    Cell::new('\0', pen.fg, pen.bg, pen.attrs),
+                );
                 // A wide character whose second half lies just before the run,
                 // or whose first half sits just after it, is repaired here.
                 if col > 0 && cells[col - 1].is_wide() {
@@ -1064,32 +1165,40 @@ impl Terminal {
         let screen = &mut self.screen;
         let cols = screen.cols as usize;
         let rows = screen.rows as usize;
-        if bytes.is_empty() || !self.modes.autowrap || screen.cursor.row as usize + 1 != rows
-            || screen.is_alternate() || screen.scroll_offset != 0
+        if bytes.is_empty()
+            || !self.modes.autowrap
+            || screen.cursor.row as usize + 1 != rows
+            || screen.is_alternate()
+            || screen.scroll_offset != 0
             || screen.history.len() != screen.history_cap
-            || self.margins_at(self.screen.cursor.row) != (0,self.screen.rows-1) {
+            || self.margins_at(self.screen.cursor.row) != (0, self.screen.rows - 1)
+        {
             return false;
         }
         let screen = &mut self.screen;
         let n = bytes.len().div_ceil(cols);
-        if n > rows || n > screen.history_cap { return false; }
+        if n > rows || n > screen.history_cap {
+            return false;
+        }
         let cell = Cell::new('\0', self.pen.fg, self.pen.bg, self.pen.attrs);
-        for (k,part) in bytes.chunks(cols).enumerate() {
+        for (k, part) in bytes.chunks(cols).enumerate() {
             let id = screen.fresh_id();
-            std::mem::swap(&mut screen.lines[k],&mut screen.history[k]);
+            std::mem::swap(&mut screen.lines[k], &mut screen.history[k]);
             let slot = &mut screen.lines[k];
             slot.drop_images(&mut screen.images);
             slot.reuse_for_write(screen.cols, id, part.len() as u16);
-            if k+1 < n { slot.line.set_flags(LineFlags::WRAPPED); }
-            write_ascii(&mut slot.line.cells_mut()[..part.len()],part,cell);
+            if k + 1 < n {
+                slot.line.set_flags(LineFlags::WRAPPED);
+            }
+            write_ascii(&mut slot.line.cells_mut()[..part.len()], part, cell);
         }
         screen.lines.rotate_left(n);
         screen.history.rotate_left(n);
         screen.scroll_delta = screen.scroll_delta.saturating_add(n as i32);
-        let col = bytes.len() - (n-1)*cols;
-        screen.cursor.col = col.min(cols-1) as u16;
+        let col = bytes.len() - (n - 1) * cols;
+        screen.cursor.col = col.min(cols - 1) as u16;
         self.pending_wrap = col == cols;
-        self.last_char = Some(bytes[bytes.len()-1] as char);
+        self.last_char = Some(bytes[bytes.len() - 1] as char);
         true
     }
 
@@ -1097,13 +1206,19 @@ impl Terminal {
     pub(crate) fn print(&mut self, ch: char) {
         let cols = self.screen.cols;
         let Some(width) = ch.width() else { return };
-        let w = if width == 0 { 0 } else { crate::cluster_width(ch.encode_utf8(&mut [0;4])) };
+        let w = if width == 0 {
+            0
+        } else {
+            crate::cluster_width(ch.encode_utf8(&mut [0; 4]))
+        };
         let row = self.screen.cursor.row.min(self.screen.rows - 1);
         let col = self.screen.cursor.col.min(cols - 1);
         if !ch.is_ascii() && self.extend_cluster(row, col, ch) {
             return;
         }
-        if w > cols { return; }
+        if w > cols {
+            return;
+        }
         if w == 0 {
             self.combine(ch);
             return;
@@ -1132,7 +1247,14 @@ impl Terminal {
         }
         self.pending_wrap = false;
         self.last_char = Some(ch);
-        self.screen.touch_images(row, col..if self.modes.insert_mode { cols } else { col+w });
+        self.screen.touch_images(
+            row,
+            col..if self.modes.insert_mode {
+                cols
+            } else {
+                col + w
+            },
+        );
         let pen = self.pen;
         let fill = self.erase_cell();
         if let Some(line) = self.screen.live_line_mut(row) {
@@ -1152,7 +1274,8 @@ impl Terminal {
                         cells[col as usize - 1].clear_char();
                     }
                     cells[col as usize].clear_char();
-                } else if cells[col as usize].is_wide() && w == 1 && col as usize + 1 < cells.len() {
+                } else if cells[col as usize].is_wide() && w == 1 && col as usize + 1 < cells.len()
+                {
                     // The second half sits just after the write.
                     cells[col as usize + 1].clear_char();
                 }
@@ -1161,8 +1284,10 @@ impl Terminal {
                     if col as usize + 2 < cells.len() && cells[col as usize + 1].is_wide() {
                         cells[col as usize + 2].clear_char();
                     }
-                    cells[col as usize] = Cell::new(ch, pen.fg, pen.bg, pen.attrs.union(Attrs::WIDE));
-                    cells[col as usize + 1] = Cell::new('\0', pen.fg, pen.bg, pen.attrs.union(Attrs::SPACER));
+                    cells[col as usize] =
+                        Cell::new(ch, pen.fg, pen.bg, pen.attrs.union(Attrs::WIDE));
+                    cells[col as usize + 1] =
+                        Cell::new('\0', pen.fg, pen.bg, pen.attrs.union(Attrs::SPACER));
                 } else {
                     cells[col as usize] = Cell::new(ch, pen.fg, pen.bg, pen.attrs);
                 }
@@ -1188,16 +1313,29 @@ impl Terminal {
     // symbol after it was already published, even at the right margin.
     fn extend_cluster(&mut self, row: u16, col: u16, ch: char) -> bool {
         let line = self.screen.live_line(row);
-        let Some(mut x) = (if self.pending_wrap { Some(col) } else { col.checked_sub(1) }) else { return false };
-        if x > 0 && line.get(x).is_spacer() { x -= 1; }
+        let Some(mut x) = (if self.pending_wrap {
+            Some(col)
+        } else {
+            col.checked_sub(1)
+        }) else {
+            return false;
+        };
+        if x > 0 && line.get(x).is_spacer() {
+            x -= 1;
+        }
         let base = line.get(x);
         if base.ch.is_ascii() && ch != '\u{fe0f}' && ch != '\u{20e3}' && !line.has_extras() {
             return false;
         }
-        let Some(width) = crate::grapheme::extends(line, x, ch) else { return false };
+        let Some(width) = crate::grapheme::extends(line, x, ch) else {
+            return false;
+        };
         if !base.is_wide() && width == 2 && self.screen.cols >= 2 {
             let tail = line.extra(x).unwrap_or("").to_owned();
-            self.screen.live_line_mut(row).unwrap().write(x, Cell::BLANK);
+            self.screen
+                .live_line_mut(row)
+                .unwrap()
+                .write(x, Cell::BLANK);
             self.screen.cursor.col = x;
             self.pending_wrap = false;
             if x + 1 == self.screen.cols && !self.modes.autowrap {
@@ -1207,7 +1345,9 @@ impl Terminal {
             self.modes.insert_mode = false;
             self.write_graphic(base.ch, 2);
             self.modes.insert_mode = insert;
-            for mark in tail.chars() { self.combine(mark); }
+            for mark in tail.chars() {
+                self.combine(mark);
+            }
         }
         self.combine(ch);
         true
@@ -1222,17 +1362,24 @@ impl Terminal {
             Some((row, col - 1))
         } else if row > 0 && self.screen.lines[row as usize - 1].line.wrapped() {
             let above = &self.screen.lines[row as usize - 1].line;
-            (0..above.len()).rev().find(|&c| !above.get(c).is_blank() && !above.get(c).is_spacer()).map(|c| (row - 1, c))
+            (0..above.len())
+                .rev()
+                .find(|&c| !above.get(c).is_blank() && !above.get(c).is_spacer())
+                .map(|c| (row - 1, c))
         } else {
             None
         };
         let mut buf = [0u8; 4];
         let text = ch.encode_utf8(&mut buf);
         if let Some((r, c)) = target {
-            self.screen.touch_images(r,c..c+1);
+            self.screen.touch_images(r, c..c + 1);
             if let Some(line) = self.screen.live_line_mut(r) {
                 // After a wide character the base is its first half.
-                let c = if c > 0 && line.get(c).is_spacer() { c - 1 } else { c };
+                let c = if c > 0 && line.get(c).is_spacer() {
+                    c - 1
+                } else {
+                    c
+                };
                 line.push_extra(c, text);
             }
         }
@@ -1333,12 +1480,19 @@ impl Terminal {
         let row = self.screen.cursor.row;
         let limit = if row >= self.top { self.top } else { 0 };
         let n = n.min(u32::from(row));
-        self.move_to(row.saturating_sub(n as u16).max(limit), self.screen.cursor.col);
+        self.move_to(
+            row.saturating_sub(n as u16).max(limit),
+            self.screen.cursor.col,
+        );
     }
 
     pub(crate) fn cursor_down(&mut self, n: u32) {
         let row = self.screen.cursor.row;
-        let limit = if row <= self.bottom { self.bottom } else { self.screen.rows - 1 };
+        let limit = if row <= self.bottom {
+            self.bottom
+        } else {
+            self.screen.rows - 1
+        };
         let n = n.min(u32::from(limit.saturating_sub(row)));
         self.move_to(row + n as u16, self.screen.cursor.col);
     }
@@ -1373,7 +1527,11 @@ impl Terminal {
         let (top, bottom) = (u32::from(self.top), u32::from(self.bottom));
         let c = col.saturating_sub(1).min(cols - 1);
         let r = row.saturating_sub(1);
-        let r = if self.modes.origin_mode { (r + top).clamp(top, bottom) } else { r.min(rows - 1) };
+        let r = if self.modes.origin_mode {
+            (r + top).clamp(top, bottom)
+        } else {
+            r.min(rows - 1)
+        };
         self.move_to(r as u16, c as u16);
     }
 
@@ -1476,21 +1634,23 @@ impl Terminal {
                 screen.lines[0].reuse_for_write(cols, id, overwrite);
                 screen.lines.rotate_left(1);
             } else {
-            for _ in 0..n {
-                let mut slot = match screen.lines.pop_front() {
-                    Some(slot) => slot,
-                    None => break,
-                };
-                if to_history {
-                    // A full history hands back its oldest row: reuse its
-                    // buffer, so scrolling neither frees nor allocates.
-                    slot = screen.push_history(slot).unwrap_or_else(|| Slot::blank(cols, 0));
+                for _ in 0..n {
+                    let mut slot = match screen.lines.pop_front() {
+                        Some(slot) => slot,
+                        None => break,
+                    };
+                    if to_history {
+                        // A full history hands back its oldest row: reuse its
+                        // buffer, so scrolling neither frees nor allocates.
+                        slot = screen
+                            .push_history(slot)
+                            .unwrap_or_else(|| Slot::blank(cols, 0));
+                    }
+                    let id = screen.fresh_id();
+                    slot.drop_images(&mut screen.images);
+                    slot.reuse(cols, id);
+                    screen.lines.push_back(slot);
                 }
-                let id = screen.fresh_id();
-                slot.drop_images(&mut screen.images);
-                slot.reuse(cols, id);
-                screen.lines.push_back(slot);
-            }
             }
         } else {
             // Region scroll: rotate the window through a small buffer.
@@ -1586,8 +1746,14 @@ impl Terminal {
     /// Erases `range` of rows completely (also their wrap flag and marks).
     pub(crate) fn erase_rows(&mut self, rows: std::ops::Range<u16>) {
         let fill = self.erase_cell();
-        for r in rows.clone() { self.screen.touch_images(r, 0..u16::MAX); }
-        for slot in self.screen.lines.range_mut(rows.start as usize..rows.end as usize) {
+        for r in rows.clone() {
+            self.screen.touch_images(r, 0..u16::MAX);
+        }
+        for slot in self
+            .screen
+            .lines
+            .range_mut(rows.start as usize..rows.end as usize)
+        {
             slot.line.erase_all(fill);
             slot.line.set_wrapped(false);
             slot.line.set_mark(mark::NONE);
@@ -1648,7 +1814,9 @@ impl Terminal {
             2 => self.erase_rows(0..rows),
             3 => {
                 self.screen.clear_history();
-                for r in 0..rows { self.screen.touch_images(r, 0..u16::MAX); }
+                for r in 0..rows {
+                    self.screen.touch_images(r, 0..u16::MAX);
+                }
             }
             _ => {}
         }
@@ -1657,12 +1825,17 @@ impl Terminal {
 
     /// DCH: removes `n` cells at the cursor; the rest of the line moves left.
     pub(crate) fn delete_chars(&mut self, n: u32) {
-        self.screen.touch_images(self.screen.cursor.row, self.screen.cursor.col..u16::MAX);
+        self.screen
+            .touch_images(self.screen.cursor.row, self.screen.cursor.col..u16::MAX);
         let (row, col) = (self.screen.cursor.row, self.screen.cursor.col);
         let fill = self.erase_cell();
         if let Some(line) = self.screen.live_line_mut(row) {
             let mut end = col.saturating_add(n as u16).min(line.len());
-            if end < line.len() && end > 0 && line.get(end).is_spacer() && crate::emoji_cell(line, end - 1) {
+            if end < line.len()
+                && end > 0
+                && line.get(end).is_spacer()
+                && crate::emoji_cell(line, end - 1)
+            {
                 end += 1;
             }
             fix_boundary(line, col);
@@ -1673,7 +1846,8 @@ impl Terminal {
 
     /// ICH: inserts `n` blanks at the cursor; the line moves right.
     pub(crate) fn insert_chars(&mut self, n: u32) {
-        self.screen.touch_images(self.screen.cursor.row, self.screen.cursor.col..u16::MAX);
+        self.screen
+            .touch_images(self.screen.cursor.row, self.screen.cursor.col..u16::MAX);
         let (row, col) = (self.screen.cursor.row, self.screen.cursor.col);
         let fill = self.erase_cell();
         if let Some(line) = self.screen.live_line_mut(row) {
@@ -1713,14 +1887,25 @@ impl Terminal {
     /// `ESC #`: DEC line size, and the screen alignment test.
     pub(crate) fn dec_line_size(&mut self, final_byte: u8) {
         const SIZE: LineFlags = LineFlags(
-            LineFlags::DOUBLE_WIDTH.0 | LineFlags::DOUBLE_HEIGHT_TOP.0 | LineFlags::DOUBLE_HEIGHT_BOTTOM.0,
+            LineFlags::DOUBLE_WIDTH.0
+                | LineFlags::DOUBLE_HEIGHT_TOP.0
+                | LineFlags::DOUBLE_HEIGHT_BOTTOM.0,
         );
         let row = self.screen.cursor.row;
         if let Some(line) = self.screen.live_line_mut(row) {
             let (set, clear) = match final_byte {
-                b'3' => (LineFlags::DOUBLE_WIDTH.union(LineFlags::DOUBLE_HEIGHT_TOP), LineFlags::DOUBLE_HEIGHT_BOTTOM),
-                b'4' => (LineFlags::DOUBLE_WIDTH.union(LineFlags::DOUBLE_HEIGHT_BOTTOM), LineFlags::DOUBLE_HEIGHT_TOP),
-                b'6' => (LineFlags::DOUBLE_WIDTH, LineFlags::DOUBLE_HEIGHT_TOP.union(LineFlags::DOUBLE_HEIGHT_BOTTOM)),
+                b'3' => (
+                    LineFlags::DOUBLE_WIDTH.union(LineFlags::DOUBLE_HEIGHT_TOP),
+                    LineFlags::DOUBLE_HEIGHT_BOTTOM,
+                ),
+                b'4' => (
+                    LineFlags::DOUBLE_WIDTH.union(LineFlags::DOUBLE_HEIGHT_BOTTOM),
+                    LineFlags::DOUBLE_HEIGHT_TOP,
+                ),
+                b'6' => (
+                    LineFlags::DOUBLE_WIDTH,
+                    LineFlags::DOUBLE_HEIGHT_TOP.union(LineFlags::DOUBLE_HEIGHT_BOTTOM),
+                ),
                 b'5' => (LineFlags::EMPTY, SIZE),
                 _ => return,
             };
@@ -1732,7 +1917,9 @@ impl Terminal {
     pub(crate) fn decaln(&mut self) {
         let rows = self.screen.rows;
         let fill = Cell::plain('E');
-        for r in 0..rows { self.screen.touch_images(r,0..u16::MAX); }
+        for r in 0..rows {
+            self.screen.touch_images(r, 0..u16::MAX);
+        }
         for slot in self.screen.lines.range_mut(..rows as usize) {
             slot.line.erase_all(fill);
             slot.line.set_wrapped(false);
@@ -1777,9 +1964,16 @@ impl Terminal {
         self.charsets = s.charsets;
         self.modes.origin_mode = s.origin;
         self.modes.autowrap = s.autowrap;
-        let (row, col) = (s.row.min(self.screen.rows - 1), s.col.min(self.screen.cols - 1));
+        let (row, col) = (
+            s.row.min(self.screen.rows - 1),
+            s.col.min(self.screen.cols - 1),
+        );
         // DECRC keeps the cursor inside the region when origin mode is on.
-        let row = if s.origin && row >= self.top { row.min(self.bottom) } else { row };
+        let row = if s.origin && row >= self.top {
+            row.min(self.bottom)
+        } else {
+            row
+        };
         self.move_to(row, col);
         self.pending_wrap = s.pending && col == self.screen.cols - 1;
     }
@@ -1886,7 +2080,8 @@ impl Terminal {
 
     pub(crate) fn report_cursor(&mut self, dec: bool) {
         let origin = u32::from(if self.modes.origin_mode { self.top } else { 0 });
-        self.reply.extend_from_slice(if dec { b"\x1b[?" } else { b"\x1b[" });
+        self.reply
+            .extend_from_slice(if dec { b"\x1b[?" } else { b"\x1b[" });
         self.push_decimal(u32::from(self.screen.cursor.row) + 1 - origin);
         self.reply.push(b';');
         self.push_decimal(u32::from(self.screen.cursor.col) + 1);
@@ -1897,7 +2092,10 @@ impl Terminal {
         // A palette colour is reported as the palette's current RGB value.
         let (r, g, b) = match color.as_rgb() {
             Some(rgb) => rgb,
-            None => match color.index().and_then(|i| self.palette[i as usize].as_rgb()) {
+            None => match color
+                .index()
+                .and_then(|i| self.palette[i as usize].as_rgb())
+            {
                 Some(rgb) => rgb,
                 None => return, // "default" with no theme seed: nothing true to report
             },

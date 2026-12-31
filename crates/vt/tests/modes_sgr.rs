@@ -10,7 +10,12 @@ fn sgr_reset_and_attributes() {
     let t = &mut sized(20, 3);
     feed(t, b"\x1b[1;2;3;4;7;9mX");
     let cell = t.screen().live_line(0).get(0);
-    let want = Attrs::BOLD.union(Attrs::FAINT).union(Attrs::ITALIC).union(Attrs::UNDERLINE).union(Attrs::INVERSE).union(Attrs::STRIKE);
+    let want = Attrs::BOLD
+        .union(Attrs::FAINT)
+        .union(Attrs::ITALIC)
+        .union(Attrs::UNDERLINE)
+        .union(Attrs::INVERSE)
+        .union(Attrs::STRIKE);
     assert!(cell.attrs.contains(want), "got {:?}", cell.attrs);
     // 0 resets everything, and applies to the rest of the sequence.
     feed(t, b"\x1b[0;1mY");
@@ -29,7 +34,10 @@ fn sgr_reset_and_attributes() {
 fn sgr_underline_styles() {
     let t = &mut sized(20, 3);
     // 4 single, 21 double, 4:2 double, 4:3 curly, 4:4 dotted, 4:5 dashed.
-    feed(t, b"\x1b[4ma\x1b[21mb\x1b[4:3mc\x1b[4:4md\x1b[4:5me\x1b[4:1mf\x1b[24mg");
+    feed(
+        t,
+        b"\x1b[4ma\x1b[21mb\x1b[4:3mc\x1b[4:4md\x1b[4:5me\x1b[4:1mf\x1b[24mg",
+    );
     let line = t.screen().live_line(0);
     let want = [
         (0, Attrs::UNDERLINE),
@@ -42,10 +50,21 @@ fn sgr_underline_styles() {
     ];
     for (col, attrs) in want {
         let got = line.get(col).attrs;
-        assert_eq!(got.without(Attrs::ANY_UNDERLINE.union(got)), Attrs::EMPTY, "impossible bits col {col}");
-        assert_eq!(got.intersects(Attrs::ANY_UNDERLINE), attrs != Attrs::EMPTY, "col {col}");
+        assert_eq!(
+            got.without(Attrs::ANY_UNDERLINE.union(got)),
+            Attrs::EMPTY,
+            "impossible bits col {col}"
+        );
+        assert_eq!(
+            got.intersects(Attrs::ANY_UNDERLINE),
+            attrs != Attrs::EMPTY,
+            "col {col}"
+        );
         if attrs != Attrs::EMPTY {
-            assert!(got.contains(attrs), "col {col}: got {got:?}, want {attrs:?}");
+            assert!(
+                got.contains(attrs),
+                "col {col}: got {got:?}, want {attrs:?}"
+            );
         }
     }
     // 4:0 clears.
@@ -60,14 +79,19 @@ fn sgr_faint_blink_overline_invisible() {
     let line = t.screen().live_line(0);
     assert!(line.get(0).attrs.contains(Attrs::FAINT));
     assert!(line.get(1).attrs.contains(Attrs::BLINK));
-    assert!(line.get(2).attrs.contains(Attrs::RAPID_BLINK) && line.get(2).attrs.contains(Attrs::BLINK));
+    assert!(
+        line.get(2).attrs.contains(Attrs::RAPID_BLINK) && line.get(2).attrs.contains(Attrs::BLINK)
+    );
     assert!(line.get(3).attrs.contains(Attrs::OVERLINE));
     assert!(line.get(4).attrs.contains(Attrs::INVISIBLE));
     feed(t, b"\x1b[22ma\x1b[25mb\x1b[55mc\x1b[28md");
     let line = t.screen().live_line(0);
     // 22 clears faint (and bold); the other attributes remain until their
     // own reset arrives.
-    let faint_cleared = Attrs::BLINK.union(Attrs::RAPID_BLINK).union(Attrs::OVERLINE).union(Attrs::INVISIBLE);
+    let faint_cleared = Attrs::BLINK
+        .union(Attrs::RAPID_BLINK)
+        .union(Attrs::OVERLINE)
+        .union(Attrs::INVISIBLE);
     assert_eq!(line.get(5).attrs, faint_cleared);
     assert_eq!(line.get(6).attrs, Attrs::OVERLINE.union(Attrs::INVISIBLE));
     assert_eq!(line.get(7).attrs, Attrs::INVISIBLE);
@@ -135,7 +159,10 @@ fn sgr_truecolor_semicolons_and_colons() {
 #[test]
 fn sgr_ignores_unknown_params() {
     let t = &mut sized(20, 3);
-    feed(t, b"\x1b[10m\x1b[50m\x1b[51m\x1b[52m\x1b[73m\x1b[74m\x1b[75m\x1b[99m\x1b[32mOK");
+    feed(
+        t,
+        b"\x1b[10m\x1b[50m\x1b[51m\x1b[52m\x1b[73m\x1b[74m\x1b[75m\x1b[99m\x1b[32mOK",
+    );
     assert_eq!(t.screen().live_line(0).get(0).fg, Color::indexed(2));
     assert_eq!(row(t, 0), "OK");
 }
@@ -145,9 +172,17 @@ fn bce_uses_the_pen_background() {
     let t = &mut sized(10, 3);
     feed(t, b"\x1b[41m\x1b[2Ka");
     let line = t.screen().live_line(0);
-    assert_eq!(line.get(5).bg, Color::indexed(1), "erased cells carry the pen background");
+    assert_eq!(
+        line.get(5).bg,
+        Color::indexed(1),
+        "erased cells carry the pen background"
+    );
     assert_eq!(line.get(5).ch, ' ');
-    assert_eq!(line.get(5).fg, Color::DEFAULT, "the pen foreground is not kept");
+    assert_eq!(
+        line.get(5).fg,
+        Color::DEFAULT,
+        "the pen foreground is not kept"
+    );
     // ED behaves the same.
     feed(t, b"\x1b[44m\x1b[1;1H\x1b[0J");
     let line = t.screen().live_line(1);
@@ -202,7 +237,11 @@ fn cursor_visibility_and_blink() {
 fn autowrap_mode() {
     let t = &mut sized(5, 3);
     feed(t, b"\x1b[?7labcdeX");
-    assert_eq!(row(t, 0), "abcdX", "autowrap off: X overwrote the last column");
+    assert_eq!(
+        row(t, 0),
+        "abcdX",
+        "autowrap off: X overwrote the last column"
+    );
     let t = &mut sized(5, 3);
     feed(t, b"\x1b[?7habcdeY");
     assert_eq!(row(t, 0), "abcde");
@@ -240,9 +279,16 @@ fn mouse_modes() {
     assert_eq!(t.modes().sgr_mouse, true);
     feed(t, b"\x1b[?1015h\x1b[?1005h");
     assert_eq!(t.modes().utf8_mouse, true);
-    assert_eq!(t.modes().urxvt_mouse, false, "the encodings are mutually exclusive");
+    assert_eq!(
+        t.modes().urxvt_mouse,
+        false,
+        "the encodings are mutually exclusive"
+    );
     feed(t, b"\x1b[?1006l\x1b[?1015l\x1b[?1005l");
-    assert_eq!(t.modes().sgr_mouse || t.modes().urxvt_mouse || t.modes().utf8_mouse, false);
+    assert_eq!(
+        t.modes().sgr_mouse || t.modes().urxvt_mouse || t.modes().utf8_mouse,
+        false
+    );
 }
 
 #[test]
@@ -257,7 +303,11 @@ fn alternate_screen_round_trip() {
     feed(t, b"\x1b[?1049l");
     assert_eq!(t.screen().is_alternate(), false);
     assert_eq!(row(t, 1), "main", "the primary screen is restored");
-    assert_eq!((t.screen().cursor().row, t.screen().cursor().col), (0, 0), "the saved cursor comes back");
+    assert_eq!(
+        (t.screen().cursor().row, t.screen().cursor().col),
+        (0, 0),
+        "the saved cursor comes back"
+    );
     // 47 without the save/restore: the primary content does NOT come back.
     let t = &mut sized(10, 3);
     feed(t, b"\x1b[1;1Hmain");
@@ -274,7 +324,11 @@ fn alternate_screen_round_trip() {
     assert_eq!(t.screen().is_alternate(), false);
     let t = &mut sized(10, 3);
     feed(t, b"\x1b[3;3H\x1b7\x1b[?1048l");
-    assert_eq!((t.screen().cursor().row, t.screen().cursor().col), (2, 2), "1048 l restores");
+    assert_eq!(
+        (t.screen().cursor().row, t.screen().cursor().col),
+        (2, 2),
+        "1048 l restores"
+    );
     // The two buffers have distinct line ids.
     let t = &mut sized(10, 3);
     let primary_id = t.screen().line_id(0);
@@ -300,7 +354,11 @@ fn synchronized_output() {
     feed(t, b"\x1b[?2026h");
     assert_eq!(t.screen().frame_info().sync_active, true);
     feed(t, b"partial frame");
-    assert_eq!(t.screen().frame_info().sync_active, true, "still open while painting");
+    assert_eq!(
+        t.screen().frame_info().sync_active,
+        true,
+        "still open while painting"
+    );
     feed(t, b"\x1b[?2026l");
     assert_eq!(t.screen().frame_info().sync_active, false);
     assert_eq!(row(t, 0), "partial frame");
@@ -311,9 +369,17 @@ fn synchronized_output() {
     t.tick(1000, &mut replies);
     assert_eq!(t.screen().frame_info().sync_active, true);
     t.tick(1149, &mut replies);
-    assert_eq!(t.screen().frame_info().sync_active, true, "149 ms has not elapsed yet");
+    assert_eq!(
+        t.screen().frame_info().sync_active,
+        true,
+        "149 ms has not elapsed yet"
+    );
     t.tick(1150, &mut replies);
-    assert_eq!(t.screen().frame_info().sync_active, false, "the safety timeout fired at 150 ms");
+    assert_eq!(
+        t.screen().frame_info().sync_active,
+        false,
+        "the safety timeout fired at 150 ms"
+    );
 }
 
 #[test]

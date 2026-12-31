@@ -35,7 +35,11 @@ fn osc_body_is_capped() {
         feed(t, &[0x61; 8192]); // 8 KiB of 'a'
     }
     feed(t, b"\x07");
-    assert!(t.title().len() <= 64 * 1024, "body capped at 64 KiB, got {}", t.title().len());
+    assert!(
+        t.title().len() <= 64 * 1024,
+        "body capped at 64 KiB, got {}",
+        t.title().len()
+    );
     // And the stream stays in sync afterwards.
     feed(t, b"ok");
     assert_eq!(row(t, 0), "ok");
@@ -59,15 +63,27 @@ fn osc_default_colors_and_queries() {
 
     // An application-set colour wins; a BEL query is answered with BEL.
     feed(t, b"\x1b]11;#123456\x07");
-    assert_events(t, &[Event::DefaultBackground(Some(Color::rgb(0x12, 0x34, 0x56)))]);
+    assert_events(
+        t,
+        &[Event::DefaultBackground(Some(Color::rgb(0x12, 0x34, 0x56)))],
+    );
     let reply = feed(t, b"\x1b]11;?\x07");
     assert_eq!(reply, b"\x1b]11;rgb:1212/3434/5656\x07".to_vec());
     // Named rgb forms parse too.
     feed(t, b"\x1b]10;rgb:2222/dede/eeee\x1b\\");
-    assert_events(t, &[Event::DefaultForeground(Some(Color::rgb(0x22, 0xde, 0xee)))]);
+    assert_events(
+        t,
+        &[Event::DefaultForeground(Some(Color::rgb(0x22, 0xde, 0xee)))],
+    );
     // OSC 110/111 reset to the theme.
     feed(t, b"\x1b]110\x1b\\\x1b]111\x1b\\");
-    assert_events(t, &[Event::DefaultForeground(None), Event::DefaultBackground(None)]);
+    assert_events(
+        t,
+        &[
+            Event::DefaultForeground(None),
+            Event::DefaultBackground(None),
+        ],
+    );
 }
 
 #[test]
@@ -76,7 +92,13 @@ fn osc_palette_set_query_reset() {
     feed(t, b"\x1b]4;1;#ff0000\x1b\\");
     assert_eq!(t.palette_color(1), Color::rgb(0xff, 0, 0));
     assert_eq!(t.screen().is_alternate(), false);
-    assert_events(t, &[Event::PaletteColor { index: 1, color: Color::rgb(0xff, 0, 0) }]);
+    assert_events(
+        t,
+        &[Event::PaletteColor {
+            index: 1,
+            color: Color::rgb(0xff, 0, 0),
+        }],
+    );
     // Query reports the slot.
     let reply = feed(t, b"\x1b]4;1;?\x1b\\");
     assert_eq!(reply, b"\x1b]4;1;rgb:ffff/0000/0000\x1b\\".to_vec());
@@ -127,13 +149,25 @@ fn osc_clipboard_set_query() {
 fn osc_notifications_and_cwd() {
     let t = &mut sized(10, 3);
     feed(t, b"\x1b]9;build done\x07");
-    assert_events(t, &[Event::Notify { title: String::new(), body: "build done".into() }]);
+    assert_events(
+        t,
+        &[Event::Notify {
+            title: String::new(),
+            body: "build done".into(),
+        }],
+    );
     // ConEmu progress is consumed silently.
     feed(t, b"\x1b]9;4;1;50\x07");
     assert_events(t, &[]);
     // OSC 777 notify.
     feed(t, b"\x1b]777;notify;Title;Body text\x07");
-    assert_events(t, &[Event::Notify { title: "Title".into(), body: "Body text".into() }]);
+    assert_events(
+        t,
+        &[Event::Notify {
+            title: "Title".into(),
+            body: "Body text".into(),
+        }],
+    );
     // OSC 777 other subcommands are consumed.
     feed(t, b"\x1b]777;precmd;;\x07");
     assert_events(t, &[]);
@@ -163,7 +197,10 @@ fn osc_hyperlinks_and_consumed_codes() {
     feed(t, b"\x1b]8;;https://example.com\x1b\\link\x1b]8;;\x1b\\!");
     assert_eq!(row(t, 0), "link!");
     // 12 cursor colour, 1337, 633 are consumed.
-    feed(t, b"\x1b]12;#ff0000\x07\x1b]1337;File=name\x07\x1b]633;P\x07zz");
+    feed(
+        t,
+        b"\x1b]12;#ff0000\x07\x1b]1337;File=name\x07\x1b]633;P\x07zz",
+    );
     assert_eq!(row(t, 0), "link!zz");
     // Unknown OSC codes are consumed.
     feed(t, b"\x1b]5000;anything\x07yy");
@@ -203,7 +240,11 @@ fn dsr_and_cursor_reports() {
     let t = &mut sized(10, 5);
     feed(t, b"\x1b[2;2H");
     assert_eq!(feed(t, b"\x1b[?6n"), b"\x1b[?2;2R".to_vec());
-    assert_eq!(feed(t, b"\x1b[?15n"), b"\x1b[?13n".to_vec(), "printer: none");
+    assert_eq!(
+        feed(t, b"\x1b[?15n"),
+        b"\x1b[?13n".to_vec(),
+        "printer: none"
+    );
     // Unknown DSR requests get no reply.
     assert_eq!(feed(t, b"\x1b[25n"), b"".to_vec());
 }
@@ -242,7 +283,10 @@ fn decrqm_startup_queries_return_two_complete_csi_reports() {
 fn xtversion_reply() {
     let t = &mut sized(10, 3);
     assert_eq!(feed(t, b"\x1b[>q"), b"\x1bP>|turtle-tty 0.1\x1b\\".to_vec());
-    assert_eq!(feed(t, b"\x1b[>0q"), b"\x1bP>|turtle-tty 0.1\x1b\\".to_vec());
+    assert_eq!(
+        feed(t, b"\x1b[>0q"),
+        b"\x1bP>|turtle-tty 0.1\x1b\\".to_vec()
+    );
 }
 
 #[test]
@@ -260,7 +304,13 @@ fn window_ops() {
     // CSI 8 ; rows ; cols t asks for a resize.
     let t = &mut sized(80, 24);
     feed(t, b"\x1b[8;30;100t");
-    assert_events(t, &[Event::RequestWindowResize { cols: 100, rows: 30 }]);
+    assert_events(
+        t,
+        &[Event::RequestWindowResize {
+            cols: 100,
+            rows: 30,
+        }],
+    );
     // 0 means "keep the current size".
     feed(t, b"\x1b[8;0;0t");
     assert_events(t, &[Event::RequestWindowResize { cols: 80, rows: 24 }]);
@@ -291,7 +341,10 @@ fn replies_split_across_feeds_are_ordered() {
     t.feed(b"\x1b[c", &mut out);
     t.feed(b"\x1b[6n", &mut out);
     t.feed(b"\x1b[>q", &mut out);
-    assert_eq!(out, b"\x1b[?62;22c\x1b[1;1R\x1bP>|turtle-tty 0.1\x1b\\".to_vec());
+    assert_eq!(
+        out,
+        b"\x1b[?62;22c\x1b[1;1R\x1bP>|turtle-tty 0.1\x1b\\".to_vec()
+    );
 }
 
 #[test]

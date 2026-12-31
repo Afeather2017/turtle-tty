@@ -20,18 +20,26 @@ pub(crate) struct Slot {
     pub line: Line,
     pub id: u64,
     /// Placement id and vertical offset in cells. Pixel ownership stays on Screen.
-    pub strips: Vec<(u64,u16)>,
+    pub strips: Vec<(u64, u16)>,
 }
 
 impl Slot {
     /// A blank, sparse line of `len` cells.
     pub fn blank(len: u16, id: u64) -> Slot {
-        Slot { line: Line::new(len), id, strips: Vec::new() }
+        Slot {
+            line: Line::new(len),
+            id,
+            strips: Vec::new(),
+        }
     }
 
     /// A value to leave behind while a row is being moved.
     pub(crate) fn vacant() -> Slot {
-        Slot { line: Line::new(0), id: 0, strips: Vec::new() }
+        Slot {
+            line: Line::new(0),
+            id: 0,
+            strips: Vec::new(),
+        }
     }
 
     /// Makes the row a blank line of `len` cells with id `id`, reusing the cell
@@ -45,7 +53,9 @@ impl Slot {
     pub(crate) fn reuse_for_write(&mut self, len: u16, id: u64, overwrite: u16) {
         self.line.set_flags(LineFlags::EMPTY);
         self.line.set_mark(mark::NONE);
-        if self.line.len() != len { self.line.resize(len); }
+        if self.line.len() != len {
+            self.line.resize(len);
+        }
         if self.line.has_extras() {
             self.line.erase_all(Cell::BLANK);
         } else if overwrite < len && self.line.is_materialised() {
@@ -55,13 +65,15 @@ impl Slot {
             #[cfg(target_arch = "x86_64")]
             {
                 use std::arch::x86_64::*;
-                const { assert!(std::mem::size_of::<Cell>() == 16); }
+                const {
+                    assert!(std::mem::size_of::<Cell>() == 16);
+                }
                 // SAFETY: Cell is repr(C), 16 bytes without padding. Read
                 // the exact blank representation and store into whole cells.
                 unsafe {
                     let blank = _mm_loadu_si128(std::ptr::from_ref(&Cell::BLANK).cast());
                     for cell in tail {
-                        _mm_storeu_si128(std::ptr::from_mut(cell).cast(),blank);
+                        _mm_storeu_si128(std::ptr::from_mut(cell).cast(), blank);
                     }
                 }
             }
@@ -78,7 +90,9 @@ impl Slot {
 }
 
 fn blank_rows(len: u16, count: u16, first_id: u64) -> VecDeque<Slot> {
-    (0..count as u64).map(|i| Slot::blank(len, first_id + i)).collect()
+    (0..count as u64)
+        .map(|i| Slot::blank(len, first_id + i))
+        .collect()
 }
 
 /// The terminal screen: the visible grid plus its scrollback.
@@ -111,7 +125,7 @@ pub struct Screen {
     pub(crate) history: VecDeque<Slot>,
     pub(crate) history_cap: usize,
     pub(crate) next_id: u64,
-    pub(crate) images: std::collections::BTreeMap<u64,crate::ImagePlacement>,
+    pub(crate) images: std::collections::BTreeMap<u64, crate::ImagePlacement>,
     /// Named Kitty uploads can outlive their placements.
     pub(crate) kitty_images: std::collections::BTreeMap<u64, crate::images::StoredImage>,
     /// Last decoded placement, shared with the renderer even if tmux redraws the grid.
@@ -207,7 +221,10 @@ impl Screen {
     pub fn set_history_lines(&mut self, history_lines: usize) {
         self.history_cap = history_lines;
         while self.history.len() > history_lines {
-            self.history.pop_front().unwrap().drop_images(&mut self.images);
+            self.history
+                .pop_front()
+                .unwrap()
+                .drop_images(&mut self.images);
         }
         self.clamp_scroll_offset();
     }
@@ -216,7 +233,9 @@ impl Screen {
     pub fn clear_history(&mut self) {
         self.recent_image = None;
         if !self.images.is_empty() {
-            for slot in &mut self.history { slot.drop_images(&mut self.images); }
+            for slot in &mut self.history {
+                slot.drop_images(&mut self.images);
+            }
         }
         self.history.clear();
         self.scroll_to_bottom();
@@ -238,7 +257,11 @@ impl Screen {
     /// the history is full. Returns that dropped line, if any, so its buffer
     /// can be reused.
     pub(crate) fn push_history(&mut self, slot: Slot) -> Option<Slot> {
-        let dropped = if self.history.len() >= self.history_cap { self.history.pop_front() } else { None };
+        let dropped = if self.history.len() >= self.history_cap {
+            self.history.pop_front()
+        } else {
+            None
+        };
         self.history.push_back(slot);
         dropped
     }
@@ -264,7 +287,9 @@ impl Screen {
         }
         // Negative scrolls back into history (a larger offset).
         self.scroll_offset = if lines < 0 {
-            self.scroll_offset.saturating_add(lines.unsigned_abs()).min(self.history.len())
+            self.scroll_offset
+                .saturating_add(lines.unsigned_abs())
+                .min(self.history.len())
         } else {
             self.scroll_offset.saturating_sub(lines as usize)
         };
@@ -286,8 +311,13 @@ impl Screen {
     pub fn row_of_line(&self, line: u64) -> Option<u16> {
         let shown = self.history.len() - self.scroll_offset;
         let rows = self.rows as usize;
-        self.history.iter().skip(shown).chain(self.lines.iter()).take(rows)
-            .position(|slot| slot.id == line).map(|r| r as u16)
+        self.history
+            .iter()
+            .skip(shown)
+            .chain(self.lines.iter())
+            .take(rows)
+            .position(|slot| slot.id == line)
+            .map(|r| r as u16)
     }
 
     pub(crate) fn visible_slot(&self, row: u16) -> Option<&Slot> {
@@ -343,14 +373,25 @@ impl Screen {
     /// The line with id `line`, whether it is in history or on screen.
     pub fn line_by_id(&self, line: u64) -> Option<&Line> {
         let hit = |s: &&Slot| s.id == line;
-        self.history.iter().find(hit).or_else(|| self.lines.iter().find(hit)).map(|s| &s.line)
+        self.history
+            .iter()
+            .find(hit)
+            .or_else(|| self.lines.iter().find(hit))
+            .map(|s| &s.line)
     }
 
     /// Iterate in display order, including the history above the viewport.
     /// IDs may have gaps after reflow or region scrolling.
     pub fn lines_with_ids(&self) -> impl Iterator<Item = (u64, &Line)> + '_ {
-        self.history.iter().skip(if self.alternate { self.history.len() } else { 0 })
-            .chain(self.lines.iter()).map(|slot| (slot.id, &slot.line))
+        self.history
+            .iter()
+            .skip(if self.alternate {
+                self.history.len()
+            } else {
+                0
+            })
+            .chain(self.lines.iter())
+            .map(|slot| (slot.id, &slot.line))
     }
 
     /// All visible rows, top to bottom.
@@ -372,7 +413,11 @@ impl Screen {
 
     /// The scrollback as text, oldest line first (without trailing newline).
     pub fn history_text(&self) -> String {
-        self.history.iter().map(|s| s.line.text()).collect::<Vec<_>>().join("\n")
+        self.history
+            .iter()
+            .map(|s| s.line.text())
+            .collect::<Vec<_>>()
+            .join("\n")
     }
 
     pub fn selection(&self) -> Option<&Selection> {
@@ -387,7 +432,10 @@ impl Screen {
 
     pub fn frame_info(&self) -> FrameInfo {
         let scrolled = self.alternate || self.scroll_offset != 0;
-        FrameInfo { scroll_delta: if scrolled { 0 } else { self.scroll_delta }, sync_active: self.sync_active }
+        FrameInfo {
+            scroll_delta: if scrolled { 0 } else { self.scroll_delta },
+            sync_active: self.sync_active,
+        }
     }
 
     /// Like [`frame_info`](Self::frame_info) but resets `scroll_delta`.
@@ -421,8 +469,13 @@ impl Screen {
         // The flag belongs to the active buffer's cursor. The primary screen
         // is re-wrapped with its own cursor, so it only applies when the
         // primary screen is the active one.
-        for slot in self.lines.iter_mut().chain(&mut self.history).chain(&mut self.inactive) {
-            slot.strips.retain(|(id,_)|self.images.contains_key(id));
+        for slot in self
+            .lines
+            .iter_mut()
+            .chain(&mut self.history)
+            .chain(&mut self.inactive)
+        {
+            slot.strips.retain(|(id, _)| self.images.contains_key(id));
         }
         let mut primary_pending = !self.alternate && *pending;
         self.resize_primary(cols, rows, &mut primary_pending);
@@ -430,9 +483,12 @@ impl Screen {
         if !self.images.is_empty() {
             let mut surviving = std::collections::HashMap::new();
             for slot in self.history.iter().chain(&self.lines).chain(&self.inactive) {
-                for &(id,_) in &slot.strips { *surviving.entry(id).or_insert(0u16) += 1; }
+                for &(id, _) in &slot.strips {
+                    *surviving.entry(id).or_insert(0u16) += 1;
+                }
             }
-            self.images.retain(|id,img| surviving.get(id) == Some(&img.rows));
+            self.images
+                .retain(|id, img| surviving.get(id) == Some(&img.rows));
         }
         self.cols = cols;
         self.rows = rows;
@@ -504,8 +560,16 @@ impl Screen {
     pub(crate) fn resize_alternate(&mut self, new_cols: u16, new_rows: u16) {
         // The buffer is taken out so ids can be allocated while it is filled.
         let alternate = self.alternate;
-        let mut buf = if alternate { std::mem::take(&mut self.lines) } else { std::mem::take(&mut self.inactive) };
-        let mut cursor = if alternate { self.cursor } else { self.inactive_cursor };
+        let mut buf = if alternate {
+            std::mem::take(&mut self.lines)
+        } else {
+            std::mem::take(&mut self.inactive)
+        };
+        let mut cursor = if alternate {
+            self.cursor
+        } else {
+            self.inactive_cursor
+        };
         if !buf.is_empty() {
             buf.truncate(new_rows as usize);
             while buf.len() < new_rows as usize {
@@ -547,16 +611,34 @@ impl Screen {
     /// the cursor. Wide characters occupy two cells. Returns the number of
     /// cells written. This bypasses the parser: it is for tests, benchmarks
     /// and tests only.
-    pub fn put(&mut self, row: u16, col: u16, text: &str, fg: Color, bg: Color, attrs: Attrs) -> u16 {
+    pub fn put(
+        &mut self,
+        row: u16,
+        col: u16,
+        text: &str,
+        fg: Color,
+        bg: Color,
+        attrs: Attrs,
+    ) -> u16 {
         let cols = self.cols;
-        let Some(line) = self.live_line_mut(row) else { return 0 };
+        let Some(line) = self.live_line_mut(row) else {
+            return 0;
+        };
         let mut c = col;
         for cluster in crate::clusters(text) {
             let width = crate::cluster_width(cluster);
-            if width == 0 { continue; }
-            if c.saturating_add(width) > cols { break; }
+            if width == 0 {
+                continue;
+            }
+            if c.saturating_add(width) > cols {
+                break;
+            }
             let ch = cluster.chars().next().unwrap();
-            let style = if width == 2 { attrs.union(Attrs::WIDE) } else { attrs };
+            let style = if width == 2 {
+                attrs.union(Attrs::WIDE)
+            } else {
+                attrs
+            };
             line.write(c, Cell::new(ch, fg, bg, style));
             if width == 2 {
                 line.write(c + 1, Cell::new('\0', fg, bg, attrs.union(Attrs::SPACER)));
@@ -566,13 +648,13 @@ impl Screen {
             }
             c += width;
         }
-        self.touch_images(row,col..c);
+        self.touch_images(row, col..c);
         c - col
     }
 
     /// Clears `row` and writes `text` at its first column.
     pub fn put_line(&mut self, row: u16, text: &str, fg: Color, bg: Color, attrs: Attrs) -> u16 {
-        self.touch_images(row,0..u16::MAX);
+        self.touch_images(row, 0..u16::MAX);
         if let Some(line) = self.live_line_mut(row) {
             line.erase_all(Cell::BLANK);
         }

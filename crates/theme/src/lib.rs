@@ -315,14 +315,19 @@ impl Palette {
         }
         let background = resolve_color(theme.background, &table, 0x000000);
         let foreground = resolve_color(theme.foreground, &table, 0xFFFFFF);
-        let cursor = theme.cursor.map_or(foreground, |c| resolve_color(c, &table, foreground));
+        let cursor = theme
+            .cursor
+            .map_or(foreground, |c| resolve_color(c, &table, foreground));
         let cursor_text = theme
             .cursor_text
             .map_or(background, |c| resolve_color(c, &table, background));
-        let selection_background = theme
-            .selection_background
-            .map_or_else(|| blend(foreground, background, 0.3), |c| resolve_color(c, &table, 0));
-        let selection_foreground = theme.selection_foreground.map(|c| resolve_color(c, &table, foreground));
+        let selection_background = theme.selection_background.map_or_else(
+            || blend(foreground, background, 0.3),
+            |c| resolve_color(c, &table, 0),
+        );
+        let selection_foreground = theme
+            .selection_foreground
+            .map(|c| resolve_color(c, &table, foreground));
         let minimum_contrast = if theme.minimum_contrast.is_finite() {
             theme.minimum_contrast.max(1.0)
         } else {
@@ -365,7 +370,11 @@ impl Palette {
             selection_background,
             selection_foreground,
             table,
-            minimum_contrast: if minimum_contrast.is_finite() { minimum_contrast.max(1.0) } else { 1.0 },
+            minimum_contrast: if minimum_contrast.is_finite() {
+                minimum_contrast.max(1.0)
+            } else {
+                1.0
+            },
             base_foreground: foreground,
             base_background: background,
             generation: 0,
@@ -443,7 +452,7 @@ mod tests {
         assert_eq!(p.foreground, 0xFFFFFF);
         assert_eq!(p.cursor, 0xFFFFFF); // = foreground
         assert_eq!(p.cursor_text, 0x000000); // = background
-        // Selection: white blended 30 % over black.
+                                             // Selection: white blended 30 % over black.
         assert_eq!(p.selection_background, blend(0xFFFFFF, 0x000000, 0.3));
         assert_eq!(p.selection_foreground, None);
         assert_eq!(p.table[1], 0xCD0000);
@@ -528,7 +537,10 @@ mod tests {
 
         // Empty theme too (no optional fields, empty ansi/palette).
         let empty = Theme::default();
-        assert_eq!(Theme::from_toml_str(&empty.to_toml()).expect("roundtrip"), empty);
+        assert_eq!(
+            Theme::from_toml_str(&empty.to_toml()).expect("roundtrip"),
+            empty
+        );
     }
 
     #[test]

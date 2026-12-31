@@ -7,14 +7,13 @@ pub mod clipboard;
 mod ime;
 pub mod inbox;
 pub mod input;
+pub mod pane;
 pub mod paths;
 pub mod png;
 pub mod prompt;
 pub mod settings;
-pub mod pane;
 
 use std::path::PathBuf;
-
 
 /// Everything a test (or an embedding program) may override. `None`
 /// fields mean production behaviour.

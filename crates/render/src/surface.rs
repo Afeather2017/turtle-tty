@@ -5,8 +5,8 @@ use core::slice;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleDC, CreateDIBSection, CreateSolidBrush, DeleteDC, DeleteObject,
-    FillRect, SelectObject, BITMAPINFO, BITMAPINFOHEADER, HBITMAP, HBRUSH, HDC, HGDIOBJ,
-    SRCCOPY, DIB_RGB_COLORS, GdiFlush,
+    FillRect, GdiFlush, SelectObject, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP,
+    HBRUSH, HDC, HGDIOBJ, SRCCOPY,
 };
 
 use crate::{colorref, Rect};
@@ -49,23 +49,26 @@ impl Surface {
         };
         let mut bits: *mut core::ffi::c_void = core::ptr::null_mut();
         // SAFETY: bmi outlives the call; bits receives the pixel pointer.
-        let bitmap = match unsafe {
-            CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
-        } {
-            Ok(bitmap) => bitmap,
-            Err(e) => {
-                // SAFETY: the DC is owned by us and still valid.
-                unsafe { let _ = DeleteDC(dc); }
-                return Err(format!("CreateDIBSection({width}x{height}) failed: {e}"));
-            }
-        };
+        let bitmap =
+            match unsafe { CreateDIBSection(Some(dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0) } {
+                Ok(bitmap) => bitmap,
+                Err(e) => {
+                    // SAFETY: the DC is owned by us and still valid.
+                    unsafe {
+                        let _ = DeleteDC(dc);
+                    }
+                    return Err(format!("CreateDIBSection({width}x{height}) failed: {e}"));
+                }
+            };
         if bits.is_null() {
             // SAFETY: owned handles, created just above.
             unsafe {
                 let _ = DeleteObject(bitmap.into());
                 let _ = DeleteDC(dc);
             }
-            return Err(format!("CreateDIBSection({width}x{height}) returned no pixels"));
+            return Err(format!(
+                "CreateDIBSection({width}x{height}) returned no pixels"
+            ));
         }
         // SAFETY: bitmap was created compatible with dc.
         unsafe { SelectObject(dc, bitmap.into()) };
@@ -109,7 +112,9 @@ impl Surface {
     fn flush(&self) {
         if self.gdi_pending.replace(false) {
             // SAFETY: GDI operations are issued on this DC's owning thread.
-            unsafe { let _ = GdiFlush(); }
+            unsafe {
+                let _ = GdiFlush();
+            }
         }
     }
 
@@ -152,8 +157,12 @@ impl Surface {
         };
         if bits.is_null() {
             // SAFETY: owned handle created just above.
-            unsafe { let _ = DeleteObject(bitmap.into()); }
-            return Err(format!("CreateDIBSection({width}x{height}) returned no pixels"));
+            unsafe {
+                let _ = DeleteObject(bitmap.into());
+            }
+            return Err(format!(
+                "CreateDIBSection({width}x{height}) returned no pixels"
+            ));
         }
         // SAFETY: new bitmap is compatible with our dc; the old one is
         // replaced first, then deleted.
@@ -254,7 +263,9 @@ impl Surface {
             for &(_, brush) in &self.brushes {
                 // SAFETY: brushes here were created by CreateSolidBrush and
                 // are not selected into any DC (FillRect does not select).
-                unsafe { let _ = DeleteObject(brush.into()); }
+                unsafe {
+                    let _ = DeleteObject(brush.into());
+                }
             }
             self.brushes.clear();
         }

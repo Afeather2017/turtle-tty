@@ -13,10 +13,19 @@ static BUILTIN_SOURCES: &[(&str, &str)] = &[
     ("ayu-dark", include_str!("themes/ayu-dark.toml")),
     ("breeze", include_str!("themes/breeze.toml")),
     ("campbell", include_str!("themes/campbell.toml")),
-    ("catppuccin-latte", include_str!("themes/catppuccin-latte.toml")),
-    ("catppuccin-mocha", include_str!("themes/catppuccin-mocha.toml")),
+    (
+        "catppuccin-latte",
+        include_str!("themes/catppuccin-latte.toml"),
+    ),
+    (
+        "catppuccin-mocha",
+        include_str!("themes/catppuccin-mocha.toml"),
+    ),
     ("dracula", include_str!("themes/dracula.toml")),
-    ("everforest-dark", include_str!("themes/everforest-dark.toml")),
+    (
+        "everforest-dark",
+        include_str!("themes/everforest-dark.toml"),
+    ),
     ("gruvbox-dark", include_str!("themes/gruvbox-dark.toml")),
     ("gruvbox-light", include_str!("themes/gruvbox-light.toml")),
     ("kanagawa", include_str!("themes/kanagawa.toml")),
@@ -24,7 +33,10 @@ static BUILTIN_SOURCES: &[(&str, &str)] = &[
     ("one-dark", include_str!("themes/one-dark.toml")),
     ("rose-pine", include_str!("themes/rose-pine.toml")),
     ("solarized-dark", include_str!("themes/solarized-dark.toml")),
-    ("solarized-light", include_str!("themes/solarized-light.toml")),
+    (
+        "solarized-light",
+        include_str!("themes/solarized-light.toml"),
+    ),
     ("tokyo-night", include_str!("themes/tokyo-night.toml")),
     ("ubuntu", include_str!("themes/ubuntu.toml")),
 ];
@@ -44,7 +56,9 @@ impl fmt::Display for ImportError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             ImportError::Io(e) => write!(f, "cannot read theme: {e}"),
-            ImportError::Parse { path, reason } => write!(f, "cannot parse {}: {reason}", path.display()),
+            ImportError::Parse { path, reason } => {
+                write!(f, "cannot parse {}: {reason}", path.display())
+            }
             ImportError::Unsupported { path, reason } => {
                 write!(f, "cannot import {}: {reason}", path.display())
             }
@@ -85,9 +99,17 @@ pub fn builtin_themes() -> &'static [Theme] {
 pub fn safe_file_stem(name: &str) -> String {
     let mut stem: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.') { c } else { '-' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.') {
+                c
+            } else {
+                '-'
+            }
+        })
         .collect();
-    stem = stem.trim_matches(|c: char| c == '-' || c.is_whitespace()).to_string();
+    stem = stem
+        .trim_matches(|c: char| c == '-' || c.is_whitespace())
+        .to_string();
     if stem.is_empty() || stem == "." || stem == ".." {
         stem = "unnamed".to_string();
     }
@@ -107,7 +129,10 @@ fn detect_format(text: &str, path: &Path) -> Result<Theme, ImportError> {
                 path: path.to_path_buf(),
                 reason: "no schemes found in JSON".into(),
             }),
-            Err(e) => Err(ImportError::Parse { path: path.to_path_buf(), reason: e.to_string() }),
+            Err(e) => Err(ImportError::Parse {
+                path: path.to_path_buf(),
+                reason: e.to_string(),
+            }),
         };
     }
     let looks_like_konsole = text.lines().any(|l| {
@@ -121,14 +146,20 @@ fn detect_format(text: &str, path: &Path) -> Result<Theme, ImportError> {
     if looks_like_konsole {
         return match Theme::parse_konsole(text) {
             Ok(t) => Ok(t),
-            Err(e) => Err(ImportError::Parse { path: path.to_path_buf(), reason: e.to_string() }),
+            Err(e) => Err(ImportError::Parse {
+                path: path.to_path_buf(),
+                reason: e.to_string(),
+            }),
         };
     }
     // TOML last: it produces the most specific error message for text that
     // is supposed to be TOML.
     Theme::from_toml_str(text).map_err(|e| {
         if matches!(e, ThemeError::Toml(_)) {
-            ImportError::Parse { path: path.to_path_buf(), reason: e.to_string() }
+            ImportError::Parse {
+                path: path.to_path_buf(),
+                reason: e.to_string(),
+            }
         } else {
             ImportError::Unsupported {
                 path: path.to_path_buf(),
@@ -159,7 +190,11 @@ impl ThemeLibrary {
     /// in `user_dir`. A missing directory is not an error; a broken file is
     /// reported in `errors()` and skipped.
     pub fn load(user_dir: &Path) -> ThemeLibrary {
-        let mut library = ThemeLibrary { builtins: builtin_themes(), user: Vec::new(), errors: Vec::new() };
+        let mut library = ThemeLibrary {
+            builtins: builtin_themes(),
+            user: Vec::new(),
+            errors: Vec::new(),
+        };
         let entries = match std::fs::read_dir(user_dir) {
             Ok(entries) => entries,
             // A missing theme directory is fine (fresh install).
@@ -175,7 +210,10 @@ impl ThemeLibrary {
             .filter(|p| {
                 p.is_file()
                     && matches!(
-                        p.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref(),
+                        p.extension()
+                            .and_then(|e| e.to_str())
+                            .map(|e| e.to_ascii_lowercase())
+                            .as_deref(),
                         Some("toml") | Some("json") | Some("colorscheme")
                     )
             })
@@ -207,7 +245,12 @@ impl ThemeLibrary {
         let mut names: Vec<String> = self
             .builtins
             .iter()
-            .filter(|t| !self.user.iter().any(|u| u.name.eq_ignore_ascii_case(&t.name)))
+            .filter(|t| {
+                !self
+                    .user
+                    .iter()
+                    .any(|u| u.name.eq_ignore_ascii_case(&t.name))
+            })
             .map(|t| t.name.clone())
             .chain(self.user.iter().map(|t| t.name.clone()))
             .collect();
@@ -221,7 +264,9 @@ impl ThemeLibrary {
         if let Some(t) = self.user.iter().find(|t| t.name.eq_ignore_ascii_case(name)) {
             return Some(t);
         }
-        self.builtins.iter().find(|t| t.name.eq_ignore_ascii_case(name))
+        self.builtins
+            .iter()
+            .find(|t| t.name.eq_ignore_ascii_case(name))
     }
 
     /// The default theme ("Breeze"), always present.
@@ -245,10 +290,17 @@ impl ThemeLibrary {
     /// an existing *user* file with the same name is replaced. The parent
     /// directory is created if needed.
     pub fn install(&self, theme: &Theme, dir: &Path) -> std::io::Result<PathBuf> {
-        if self.builtins.iter().any(|t| t.name.eq_ignore_ascii_case(&theme.name)) {
+        if self
+            .builtins
+            .iter()
+            .any(|t| t.name.eq_ignore_ascii_case(&theme.name))
+        {
             return Err(std::io::Error::new(
                 std::io::ErrorKind::AlreadyExists,
-                format!("\"{}\" is a built-in theme and cannot be overwritten", theme.name),
+                format!(
+                    "\"{}\" is a built-in theme and cannot be overwritten",
+                    theme.name
+                ),
             ));
         }
         std::fs::create_dir_all(dir)?;
@@ -263,7 +315,12 @@ impl ThemeLibrary {
     /// from the content.
     pub fn import_file(&self, path: &Path) -> Result<Theme, ImportError> {
         let text = std::fs::read_to_string(path).map_err(ImportError::Io)?;
-        match path.extension().and_then(|e| e.to_str()).map(|e| e.to_ascii_lowercase()).as_deref() {
+        match path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|e| e.to_ascii_lowercase())
+            .as_deref()
+        {
             Some("colorscheme") => Theme::parse_konsole(&text)
                 .map(|mut t| {
                     if t.name.is_empty() {
@@ -271,24 +328,35 @@ impl ThemeLibrary {
                     }
                     t
                 })
-                .map_err(|e| ImportError::Parse { path: path.to_path_buf(), reason: e.to_string() }),
+                .map_err(|e| ImportError::Parse {
+                    path: path.to_path_buf(),
+                    reason: e.to_string(),
+                }),
             Some("json") => Theme::parse_windows_terminal_json(&text)
-                .map_err(|e| ImportError::Parse { path: path.to_path_buf(), reason: e.to_string() })
+                .map_err(|e| ImportError::Parse {
+                    path: path.to_path_buf(),
+                    reason: e.to_string(),
+                })
                 .and_then(|mut themes| {
                     themes.pop().ok_or_else(|| ImportError::Parse {
                         path: path.to_path_buf(),
                         reason: "no schemes found in JSON".into(),
                     })
                 }),
-            Some("toml") => Theme::from_toml_str(&text)
-                .map_err(|e| ImportError::Parse { path: path.to_path_buf(), reason: e.to_string() }),
+            Some("toml") => Theme::from_toml_str(&text).map_err(|e| ImportError::Parse {
+                path: path.to_path_buf(),
+                reason: e.to_string(),
+            }),
             _ => detect_format(&text, path),
         }
     }
 }
 
 fn stem_of(path: &Path) -> String {
-    path.file_stem().and_then(|s| s.to_str()).unwrap_or("unnamed").to_string()
+    path.file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("unnamed")
+        .to_string()
 }
 
 #[cfg(test)]
@@ -315,7 +383,8 @@ mod tests {
 
     #[test]
     fn user_dir_roundtrip_and_errors() {
-        let dir = std::env::temp_dir().join(format!("turtle-tty-theme-test-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("turtle-tty-theme-test-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
         let cleanup = || std::fs::remove_dir_all(&dir);
 
@@ -340,7 +409,8 @@ mod tests {
 
     #[test]
     fn install_refuses_builtins_and_writes_safe_names() {
-        let dir = std::env::temp_dir().join(format!("turtle-tty-theme-install-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("turtle-tty-theme-install-{}", std::process::id()));
         let lib = ThemeLibrary::load(Path::new(""));
 
         let mut clone = lib.default().clone();
@@ -359,15 +429,25 @@ mod tests {
 
     #[test]
     fn user_theme_shadows_builtin() {
-        let dir = std::env::temp_dir().join(format!("turtle-tty-theme-shadow-{}", std::process::id()));
+        let dir =
+            std::env::temp_dir().join(format!("turtle-tty-theme-shadow-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
         let mut theme = Theme::default();
         theme.name = "Nord".into();
         theme.background = Color::rgb(9, 9, 9);
         std::fs::write(dir.join("nord.toml"), theme.to_toml()).expect("write");
         let lib = ThemeLibrary::load(&dir);
-        assert_eq!(lib.get("nord").expect("get").background, Color::rgb(9, 9, 9));
-        assert_eq!(lib.names().iter().filter(|n| n.eq_ignore_ascii_case("nord")).count(), 1);
+        assert_eq!(
+            lib.get("nord").expect("get").background,
+            Color::rgb(9, 9, 9)
+        );
+        assert_eq!(
+            lib.names()
+                .iter()
+                .filter(|n| n.eq_ignore_ascii_case("nord"))
+                .count(),
+            1
+        );
         std::fs::remove_dir_all(&dir).expect("cleanup");
     }
 }

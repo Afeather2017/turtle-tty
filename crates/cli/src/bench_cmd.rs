@@ -14,7 +14,10 @@ pub fn run(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> i32 {
     match args.positional.get(1).map(String::as_str) {
         Some("parse") => bench_parse(out),
         Some(other) => {
-            let _ = writeln!(err, "turtle-tty: unknown bench target {other:?} (only `parse` exists)");
+            let _ = writeln!(
+                err,
+                "turtle-tty: unknown bench target {other:?} (only `parse` exists)"
+            );
             CliError::usage("usage: turtle-tty bench parse").report(err)
         }
         None => CliError::usage("usage: turtle-tty bench parse").report(err),
@@ -35,7 +38,9 @@ impl Rng {
     }
 
     fn word(&mut self) -> String {
-        let syllables = ["lo", "ips", "um", "do", "lor", "sit", "am", "et", "con", "sec"];
+        let syllables = [
+            "lo", "ips", "um", "do", "lor", "sit", "am", "et", "con", "sec",
+        ];
         let a = syllables[(self.next() % syllables.len() as u64) as usize];
         let b = syllables[(self.next() % syllables.len() as u64) as usize];
         let c = syllables[(self.next() % syllables.len() as u64) as usize];
@@ -59,7 +64,11 @@ fn feed_all(data: &[u8]) -> std::time::Duration {
 fn report(out: &mut dyn Write, label: &str, bytes: usize, elapsed: std::time::Duration) {
     let seconds = elapsed.as_secs_f64().max(1e-9);
     let mb = bytes as f64 / (1024.0 * 1024.0);
-    let _ = writeln!(out, "{label:<14}: {mb:7.2} MB in {seconds:5.2} s -> {:8.1} MB/s", mb / seconds);
+    let _ = writeln!(
+        out,
+        "{label:<14}: {mb:7.2} MB in {seconds:5.2} s -> {:8.1} MB/s",
+        mb / seconds
+    );
 }
 
 fn bench_parse(out: &mut dyn Write) -> i32 {

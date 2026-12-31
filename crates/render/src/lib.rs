@@ -33,8 +33,8 @@
 mod atlas;
 mod contrast;
 mod font;
-mod renderer;
 mod images;
+mod renderer;
 mod surface;
 mod symbols;
 
@@ -61,11 +61,21 @@ pub struct Rect {
 impl Rect {
     /// A rect spanning `[left, right) x [top, bottom)`.
     pub const fn new(left: i32, top: i32, right: i32, bottom: i32) -> Rect {
-        Rect { left, top, right, bottom }
+        Rect {
+            left,
+            top,
+            right,
+            bottom,
+        }
     }
 
     /// The empty rectangle at the origin.
-    pub const EMPTY: Rect = Rect { left: 0, top: 0, right: 0, bottom: 0 };
+    pub const EMPTY: Rect = Rect {
+        left: 0,
+        top: 0,
+        right: 0,
+        bottom: 0,
+    };
 
     pub fn width(&self) -> i32 {
         (self.right - self.left).max(0)
@@ -108,9 +118,7 @@ impl Rect {
 
 /// Converts a `0x00RRGGBB` colour to a GDI [`COLORREF`] (`0x00BBGGRR`).
 pub(crate) fn colorref(rgb: u32) -> COLORREF {
-    COLORREF(
-        ((rgb & 0x00FF_0000) >> 16) | (rgb & 0x0000_FF00) | ((rgb & 0x0000_00FF) << 16),
-    )
+    COLORREF(((rgb & 0x00FF_0000) >> 16) | (rgb & 0x0000_FF00) | ((rgb & 0x0000_00FF) << 16))
 }
 
 /// FNV-1a style mix of a `u64` word into a running hash. Used for the cheap

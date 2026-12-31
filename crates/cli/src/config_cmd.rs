@@ -62,7 +62,10 @@ fn show(out: &mut dyn Write) -> Result<(), CliError> {
             );
             Ok(())
         }
-        Err(e) => Err(CliError::error(format!("cannot read {}: {e}", path.display()))),
+        Err(e) => Err(CliError::error(format!(
+            "cannot read {}: {e}",
+            path.display()
+        ))),
     }
 }
 
@@ -72,17 +75,18 @@ fn get(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
         .get(2)
         .ok_or_else(|| CliError::usage("config get needs a KEY (dotted, e.g. theme)"))?;
     let loaded = Config::load_from(&config_file()).map_err(|e| CliError::error(format!("{e}")))?;
-    let value = serde_json::to_value(&loaded.config)
-        .map_err(|e| CliError::error(format!("{e}")))?;
-    let candidates = [
-        key.to_string(),
-        format!("general.{key}"),
-    ];
+    let value =
+        serde_json::to_value(&loaded.config).map_err(|e| CliError::error(format!("{e}")))?;
+    let candidates = [key.to_string(), format!("general.{key}")];
     let mut found: Option<&serde_json::Value> = None;
     for candidate in &candidates {
         let mut cursor = Some(&value);
         let mut ok = true;
-        for part in candidate.split('.').map(str::trim).filter(|p| !p.is_empty()) {
+        for part in candidate
+            .split('.')
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+        {
             match cursor.and_then(|v| v.get(part)) {
                 Some(next) => cursor = Some(next),
                 None => {
@@ -136,14 +140,21 @@ fn validate(out: &mut dyn Write) -> Result<(), CliError> {
             "{} is valid ({} profile{})",
             config_file().display(),
             loaded.config.profiles.len(),
-            if loaded.config.profiles.len() == 1 { "" } else { "s" },
+            if loaded.config.profiles.len() == 1 {
+                ""
+            } else {
+                "s"
+            },
         );
         Ok(())
     } else {
         for issue in &issues {
             let _ = writeln!(out, "{}", issue);
         }
-        Err(CliError::error(format!("{} problem(s) found", issues.len())))
+        Err(CliError::error(format!(
+            "{} problem(s) found",
+            issues.len()
+        )))
     }
 }
 

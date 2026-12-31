@@ -65,8 +65,7 @@ use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_APP};
 
 use crate::capture::CaptureOptions;
 use crate::schema::{
-    CaptureData, CaptureResult, IpcError, Request, Response, SendInput, SessionInfo,
-    ThemeInfo,
+    CaptureData, CaptureResult, IpcError, Request, Response, SendInput, SessionInfo, ThemeInfo,
 };
 use crate::Backend;
 
@@ -100,7 +99,10 @@ pub struct UiDispatcher<T: 'static> {
 impl<T: 'static> UiDispatcher<T> {
     /// Registers the window that will drain the queue.
     pub fn new(hwnd: HWND) -> UiDispatcher<T> {
-        UiDispatcher { hwnd: SendHwnd(hwnd), queue: Mutex::new(VecDeque::new()) }
+        UiDispatcher {
+            hwnd: SendHwnd(hwnd),
+            queue: Mutex::new(VecDeque::new()),
+        }
     }
 
     /// The wake-up message: `WM_APP + 1`. The WndProc compares incoming
@@ -121,19 +123,17 @@ impl<T: 'static> UiDispatcher<T> {
             // If nobody waits for the answer any more, dropping it is fine.
             let _ = tx.send(f(state));
         }));
-        rx.recv_timeout(DISPATCH_TIMEOUT).map_err(|_| {
-            IpcError::timeout("the Turtle TTY UI thread did not answer within 10 s")
-        })
+        rx.recv_timeout(DISPATCH_TIMEOUT)
+            .map_err(|_| IpcError::timeout("the Turtle TTY UI thread did not answer within 10 s"))
     }
 
     /// Runs every queued closure against `target`. Call from the WndProc
     /// when [`WAKE_MESSAGE`] arrives (and optionally before, to catch up).
     pub fn pump(&self, target: &mut T) {
-        let jobs: VecDeque<Box<dyn FnOnce(&mut T) + Send>> =
-            match self.queue.lock() {
-                Ok(mut queue) => std::mem::take(&mut *queue),
-                Err(_) => return, // a panicked call-site; nothing to drain
-            };
+        let jobs: VecDeque<Box<dyn FnOnce(&mut T) + Send>> = match self.queue.lock() {
+            Ok(mut queue) => std::mem::take(&mut *queue),
+            Err(_) => return, // a panicked call-site; nothing to drain
+        };
         for job in jobs {
             job(target);
         }
@@ -153,12 +153,7 @@ impl<T: 'static> UiDispatcher<T> {
             // SAFETY: `hwnd` is the registered window handle; the parameters
             // carry no data beyond the message id.
             unsafe {
-                let _ = PostMessageW(
-                    Some(self.hwnd.0),
-                    WAKE_MESSAGE,
-                    WPARAM(0),
-                    LPARAM(0),
-                );
+                let _ = PostMessageW(Some(self.hwnd.0), WAKE_MESSAGE, WPARAM(0), LPARAM(0));
             }
         }
     }
@@ -186,7 +181,10 @@ impl<T: 'static> UiBackend<T> {
     /// full wiring recipe).
     pub fn new(hwnd: HWND, handler: UiHandler<T>) -> (UiBackend<T>, Arc<UiDispatcher<T>>) {
         let dispatcher = Arc::new(UiDispatcher::new(hwnd));
-        let backend = UiBackend { dispatcher: dispatcher.clone(), handler };
+        let backend = UiBackend {
+            dispatcher: dispatcher.clone(),
+            handler,
+        };
         (backend, dispatcher)
     }
 
@@ -196,7 +194,10 @@ impl<T: 'static> UiBackend<T> {
         dispatcher: Arc<UiDispatcher<T>>,
         handler: UiHandler<T>,
     ) -> UiBackend<T> {
-        UiBackend { dispatcher, handler }
+        UiBackend {
+            dispatcher,
+            handler,
+        }
     }
 
     /// The dispatcher this backend dispatches through (for the WndProc).
@@ -218,7 +219,9 @@ impl<T: 'static> UiBackend<T> {
 
 impl<T: 'static> Backend for UiBackend<T> {
     fn sessions(&mut self) -> Result<Vec<SessionInfo>, IpcError> {
-        Ok(self.typed::<crate::schema::SessionsResult>(Request::Sessions)?.sessions)
+        Ok(self
+            .typed::<crate::schema::SessionsResult>(Request::Sessions)?
+            .sessions)
     }
 
     fn capture(&mut self, session: &str, opts: &CaptureOptions) -> Result<CaptureData, IpcError> {
@@ -239,7 +242,8 @@ impl<T: 'static> Backend for UiBackend<T> {
             text: input.text.clone(),
             keys: Some(keys),
             enter: input.enter,
-        })?.into_result()?;
+        })?
+        .into_result()?;
         Ok(())
     }
 
@@ -248,17 +252,23 @@ impl<T: 'static> Backend for UiBackend<T> {
             session: session.to_string(),
             cols,
             rows,
-        })?.into_result()?;
+        })?
+        .into_result()?;
         Ok(())
     }
 
     fn close(&mut self, session: &str) -> Result<(), IpcError> {
-        self.dispatch(Request::Close { session: session.to_string() })?.into_result()?;
+        self.dispatch(Request::Close {
+            session: session.to_string(),
+        })?
+        .into_result()?;
         Ok(())
     }
 
     fn set_theme(&mut self, name: Option<&str>) -> Result<ThemeInfo, IpcError> {
-        self.typed::<ThemeInfo>(Request::SetTheme { name: name.map(str::to_string) })
+        self.typed::<ThemeInfo>(Request::SetTheme {
+            name: name.map(str::to_string),
+        })
     }
 
     fn reload_config(&mut self) -> Result<(), IpcError> {

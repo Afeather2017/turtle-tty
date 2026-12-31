@@ -9,7 +9,7 @@ use turtle_tty_render::{
     TextQuality, ViewSettings,
 };
 use turtle_tty_theme::Palette;
-use turtle_tty_vt::{Cursor, Screen, Selection, Pos};
+use turtle_tty_vt::{Cursor, Pos, Screen, Selection};
 
 // ---- helpers ---------------------------------------------------------------
 
@@ -37,14 +37,7 @@ fn test_palette() -> Palette {
         };
     }
     Palette::new(
-        0x101020,
-        0xC0C0C0,
-        0x00FF00,
-        0x000000,
-        0x204080,
-        None,
-        table,
-        1.0,
+        0x101020, 0xC0C0C0, 0x00FF00, 0x000000, 0x204080, None, table, 1.0,
     )
 }
 
@@ -94,7 +87,9 @@ fn count_pixels(surface: &Surface, rect: Rect, pred: impl Fn(u32) -> bool) -> u3
 /// Full repaint and returns the dirty rect.
 fn frame(r: &mut Renderer, screen: &mut Screen, v: &ViewSettings) -> Rect {
     r.invalidate();
-    r.render(screen, v).expect("render ok").expect("dirty after invalidate")
+    r.render(screen, v)
+        .expect("render ok")
+        .expect("dirty after invalidate")
 }
 
 fn cell_rect(r: &Renderer, row: u16, col: i32, ncols: i32) -> Rect {
@@ -117,7 +112,11 @@ fn blank_screen_fills_theme_background() {
     let (w, h) = r.pixel_size_for(10, 4);
     r.resize_pixels(w, h);
     let dirty = frame(&mut r, &mut screen, &view());
-    assert_eq!(dirty, Rect::new(0, 0, w, h), "first frame is a full repaint");
+    assert_eq!(
+        dirty,
+        Rect::new(0, 0, w, h),
+        "first frame is a full repaint"
+    );
     let surf = r.backbuffer();
     for (x, y) in [(0, 0), (w / 2, h / 2), (w - 1, h - 1)] {
         assert_eq!(px(surf, x, y), 0x101020, "background at {x},{y}");
@@ -177,7 +176,14 @@ fn selection_uses_theme_colours_and_ignores_inverse() {
     let fg = Color::rgb(0xE0, 0xE0, 0x00);
     screen.put_line(1, "abcdefghij", fg, Color::DEFAULT, Attrs::EMPTY);
     // The selection also covers an INVERSE cell to show it ignores inversion.
-    screen.put(2, 0, "kl", Color::rgb(1, 2, 3), Color::rgb(200, 200, 200), Attrs::INVERSE);
+    screen.put(
+        2,
+        0,
+        "kl",
+        Color::rgb(1, 2, 3),
+        Color::rgb(200, 200, 200),
+        Attrs::INVERSE,
+    );
     // Selection: row 1 cols 0..4 plus row 2 cols 0..2.
     screen.set_selection(Some(Selection::new(Pos::new(1, 0), Pos::new(2, 2))));
     let (w, h) = r.pixel_size_for(20, 3);
@@ -185,7 +191,11 @@ fn selection_uses_theme_colours_and_ignores_inverse() {
     frame(&mut r, &mut screen, &view());
     let surf = r.backbuffer();
     let sel_cell = cell_rect(&r, 1, 0, 1);
-    assert_eq!(px(surf, sel_cell.left + 1, sel_cell.top + 1), 0x204080, "selection bg");
+    assert_eq!(
+        px(surf, sel_cell.left + 1, sel_cell.top + 1),
+        0x204080,
+        "selection bg"
+    );
     // Outside the selection (row 2 col 9): default background.
     let off = cell_rect(&r, 2, 9, 1);
     assert_eq!(px(surf, off.left + 1, off.top + 1), 0x101020);
@@ -194,7 +204,11 @@ fn selection_uses_theme_colours_and_ignores_inverse() {
     assert!(fg_px > 0, "selected text keeps its foreground");
     // INVERSE cell under selection: selection bg wins, no swap.
     let inv = cell_rect(&r, 2, 0, 1);
-    assert_eq!(px(surf, inv.left + 1, inv.top + 1), 0x204080, "selection beats inverse");
+    assert_eq!(
+        px(surf, inv.left + 1, inv.top + 1),
+        0x204080,
+        "selection beats inverse"
+    );
 }
 
 // ---- 5. faint blends toward the background ---------------------------------
@@ -203,13 +217,24 @@ fn selection_uses_theme_colours_and_ignores_inverse() {
 fn faint_blends_foreground_toward_background() {
     let mut r = make_renderer(&[], 12.0, (0, 0));
     let mut screen = Screen::new(10, 2);
-    screen.put_line(0, "█", Color::rgb(0xFF, 0xFF, 0xFF), Color::DEFAULT, Attrs::FAINT);
+    screen.put_line(
+        0,
+        "█",
+        Color::rgb(0xFF, 0xFF, 0xFF),
+        Color::DEFAULT,
+        Attrs::FAINT,
+    );
     let (w, h) = r.pixel_size_for(10, 2);
     r.resize_pixels(w, h);
     frame(&mut r, &mut screen, &view());
     let area = cell_rect(&r, 0, 0, 1);
-    let got = count_pixels(r.backbuffer(), area, |c| c == blend(0xFFFFFF, 0x101020, 0.5));
-    assert!(got > 0, "faint glyph pixels = 50% blend onto the background");
+    let got = count_pixels(r.backbuffer(), area, |c| {
+        c == blend(0xFFFFFF, 0x101020, 0.5)
+    });
+    assert!(
+        got > 0,
+        "faint glyph pixels = 50% blend onto the background"
+    );
     assert_eq!(blend(0xFFFFFF, 0x101020, 0.5), 0x888890);
 }
 
@@ -223,8 +248,17 @@ fn minimum_contrast_lifts_dark_on_dark() {
     r.set_palette(&pal);
     let mut screen = Screen::new(10, 2);
     let dark = 0x1C1C1C;
-    assert!(contrast_ratio(dark, 0x101020) < 2.0, "the test colour starts below 2.0");
-    screen.put_line(0, "█", Color::from_packed_rgb(dark), Color::DEFAULT, Attrs::EMPTY);
+    assert!(
+        contrast_ratio(dark, 0x101020) < 2.0,
+        "the test colour starts below 2.0"
+    );
+    screen.put_line(
+        0,
+        "█",
+        Color::from_packed_rgb(dark),
+        Color::DEFAULT,
+        Attrs::EMPTY,
+    );
     let (w, h) = r.pixel_size_for(10, 2);
     r.resize_pixels(w, h);
     frame(&mut r, &mut screen, &view());
@@ -260,7 +294,12 @@ fn make_rows(prefix: &str, rows: usize) -> Vec<RowSpec> {
     (0..rows)
         .map(|i| {
             let (fg, bg, attrs) = colors[i % colors.len()];
-            (format!("{prefix} line {i:03} the quick brown fox"), fg, bg, attrs)
+            (
+                format!("{prefix} line {i:03} the quick brown fox"),
+                fg,
+                bg,
+                attrs,
+            )
         })
         .collect()
 }
@@ -290,8 +329,10 @@ fn vt_pair(
     prefix: &str,
     v: &ViewSettings,
 ) -> (turtle_tty_vt::Terminal, turtle_tty_vt::Terminal) {
-    let lines: Vec<String> =
-        make_rows(prefix, rows as usize).into_iter().map(|(t, _, _, _)| t).collect();
+    let lines: Vec<String> = make_rows(prefix, rows as usize)
+        .into_iter()
+        .map(|(t, _, _, _)| t)
+        .collect();
     let mut term_full = vt_with_lines(cols, rows, &lines);
     let mut term_scroll = vt_with_lines(cols, rows, &lines);
     let (w, h) = r_full.pixel_size_for(cols, rows);
@@ -343,7 +384,10 @@ fn scroll_frame_matches_full_repaint_byte_for_byte() {
         let screen = term_full.screen_mut();
         let _ = screen.take_frame_info();
         r_full.invalidate();
-        r_full.render(screen, &view()).expect("render ok").expect("dirty");
+        r_full
+            .render(screen, &view())
+            .expect("render ok")
+            .expect("dirty");
     }
     // Candidate: the scroll path (delta still pending).
     r_scroll
@@ -365,24 +409,33 @@ fn scroll_frame_with_cursor_matches_full_repaint() {
     let mut v = view();
     v.show_cursor = true;
 
-    let (mut term_full, mut term_scroll) =
-        vt_pair(&mut r_full, &mut r_scroll, cols, rows, "S", &v);
+    let (mut term_full, mut term_scroll) = vt_pair(&mut r_full, &mut r_scroll, cols, rows, "S", &v);
 
     vt_append(&mut term_full, 2, "n");
     vt_append(&mut term_scroll, 2, "n");
     // The cursor moves with the shell's output (after 2 scrolled lines the
     // cursor sits on the bottom area).
     for t in [&mut term_full, &mut term_scroll] {
-        t.screen_mut().set_cursor(Cursor { row: 6, col: 3, ..Cursor::default() });
+        t.screen_mut().set_cursor(Cursor {
+            row: 6,
+            col: 3,
+            ..Cursor::default()
+        });
     }
 
     {
         let screen = term_full.screen_mut();
         let _ = screen.take_frame_info();
         r_full.invalidate();
-        r_full.render(screen, &v).expect("render ok").expect("dirty");
+        r_full
+            .render(screen, &v)
+            .expect("render ok")
+            .expect("dirty");
     }
-    r_scroll.render(term_scroll.screen_mut(), &v).expect("render ok").expect("dirty");
+    r_scroll
+        .render(term_scroll.screen_mut(), &v)
+        .expect("render ok")
+        .expect("dirty");
     assert_eq!(r_full.backbuffer().pixels(), r_scroll.backbuffer().pixels());
 }
 
@@ -393,7 +446,13 @@ fn unchanged_rows_are_not_repainted() {
     let mut r = make_renderer(&[], 12.0, (0, 0));
     let mut screen = Screen::new(20, 6);
     for i in 0..5u16 {
-        screen.put_line(i, "hello world", Color::DEFAULT, Color::DEFAULT, Attrs::EMPTY);
+        screen.put_line(
+            i,
+            "hello world",
+            Color::DEFAULT,
+            Color::DEFAULT,
+            Attrs::EMPTY,
+        );
     }
     let (w, h) = r.pixel_size_for(20, 6);
     r.resize_pixels(w, h);
@@ -409,11 +468,24 @@ fn unchanged_rows_are_not_repainted() {
 
     // Change one row: exactly that row is redrawn (default colours, so the
     // trailing blank cells merge into the same single run).
-    screen.put_line(2, "goodbye worl", Color::DEFAULT, Color::DEFAULT, Attrs::EMPTY);
-    let dirty = r.render(&mut screen, &v).expect("render ok").expect("dirty");
+    screen.put_line(
+        2,
+        "goodbye worl",
+        Color::DEFAULT,
+        Color::DEFAULT,
+        Attrs::EMPTY,
+    );
+    let dirty = r
+        .render(&mut screen, &v)
+        .expect("render ok")
+        .expect("dirty");
     assert_eq!(r.runs_drawn(), n1 + 1, "only the changed row redraws");
     let ch = r.cell_size().1;
-    assert_eq!(dirty, Rect::new(0, 2 * ch, w, 3 * ch), "dirty = changed row");
+    assert_eq!(
+        dirty,
+        Rect::new(0, 2 * ch, w, 3 * ch),
+        "dirty = changed row"
+    );
 }
 
 // ---- 9. cell size is integral and stable -----------------------------------
@@ -431,7 +503,10 @@ fn cell_size_is_integral_and_stable() {
     opts.font_size_pt = 9.5;
     let c = Renderer::new(&opts).expect("renderer");
     let (cw, ch) = c.cell_size();
-    assert!((cw, ch) != (aw, ah), "different pt sizes give different cells");
+    assert!(
+        (cw, ch) != (aw, ah),
+        "different pt sizes give different cells"
+    );
 }
 
 // ---- 10. padding and cell sizes --------------------------------------------
@@ -471,10 +546,20 @@ fn wide_char_and_fallback_do_not_disturb_the_grid() {
 
     let not_bg = |c: u32| c != 0x101020;
     // 'a' in cell 0, 'b' in cell 3: ink present.
-    assert!(count_pixels(surf, cell_rect(&r, 0, 0, 1), not_bg) > 0, "'a' drawn");
-    assert!(count_pixels(surf, cell_rect(&r, 0, 3, 1), not_bg) > 0, "'b' drawn after the wide char");
+    assert!(
+        count_pixels(surf, cell_rect(&r, 0, 0, 1), not_bg) > 0,
+        "'a' drawn"
+    );
+    assert!(
+        count_pixels(surf, cell_rect(&r, 0, 3, 1), not_bg) > 0,
+        "'b' drawn after the wide char"
+    );
     // Cell 4 is empty: no ink.
-    assert_eq!(count_pixels(surf, cell_rect(&r, 0, 4, 1), not_bg), 0, "grid advanced by the pair");
+    assert_eq!(
+        count_pixels(surf, cell_rect(&r, 0, 4, 1), not_bg),
+        0,
+        "grid advanced by the pair"
+    );
     // The CJK glyph (from the fallback font) fills the 2-cell rectangle.
     let p1 = cell_rect(&r, 0, 1, 1);
     let p2 = cell_rect(&r, 0, 2, 1);
@@ -491,14 +576,27 @@ fn wide_char_and_fallback_do_not_disturb_the_grid() {
 #[test]
 fn powerline_joins_tmux_segments_without_changing_colours_or_cell_width() {
     let mut fonts = FontCache::new().unwrap();
-    if fonts.try_get_id("PowerlineExtraSymbols", 15, 400, false, TextQuality::ClearType).is_none() {
+    if fonts
+        .try_get_id(
+            "PowerlineExtraSymbols",
+            15,
+            400,
+            false,
+            TextQuality::ClearType,
+        )
+        .is_none()
+    {
         eprintln!("PowerlineExtraSymbols is optional, skipping installed-font checks");
         return;
     }
     let fg = Color::from_packed_rgb(0x181818);
     let bg = Color::from_packed_rgb(0x080808);
     for (pt, spacing) in [(11.0, 1.0), (16.0, 1.35)] {
-        let opts = RenderOptions { font_size_pt: pt, line_spacing: spacing, ..Default::default() };
+        let opts = RenderOptions {
+            font_size_pt: pt,
+            line_spacing: spacing,
+            ..Default::default()
+        };
         let mut r = Renderer::new(&opts).unwrap();
         let mut palette = test_palette();
         palette.minimum_contrast = 1.5;
@@ -523,7 +621,10 @@ fn powerline_joins_tmux_segments_without_changing_colours_or_cell_width() {
             assert_eq!(px(s, x, 0), 0x080808);
             assert_ne!(px(s, x, h / 2), 0x080808);
         }
-        assert_eq!(count_pixels(s, cell_rect(&r, 0, 2, 1), |p| p != 0x080808), 0);
+        assert_eq!(
+            count_pixels(s, cell_rect(&r, 0, 2, 1), |p| p != 0x080808),
+            0
+        );
         for x in [3 * cw, 5 * cw - 1] {
             assert_eq!(px(s, x, h / 2), 0x181818);
             assert_ne!(px(s, x, h - 1), 0x080808);
@@ -531,7 +632,11 @@ fn powerline_joins_tmux_segments_without_changing_colours_or_cell_width() {
         // The neighbouring text still gets the theme's contrast adjustment.
         assert!(count_pixels(s, cell_rect(&r, 0, 5, 1), |p| p > 0x181818) > 0);
         let expected = s.pixels().to_vec();
-        screen.set_cursor(Cursor { row: 0, col: 0, ..Cursor::default() });
+        screen.set_cursor(Cursor {
+            row: 0,
+            col: 0,
+            ..Cursor::default()
+        });
         frame(&mut r, &mut screen, &ViewSettings::default());
         assert_eq!(px(r.backbuffer(), 0, h / 2), 0x000000);
         assert_eq!(px(r.backbuffer(), cw - 1, 0), 0x00FF00);
@@ -546,7 +651,13 @@ fn powerline_joins_tmux_segments_without_changing_colours_or_cell_width() {
 fn reverse_video_swaps_cells_and_margins() {
     let mut r = make_renderer(&[], 12.0, (0, 0));
     let mut screen = Screen::new(10, 3);
-    screen.put_line(1, "█", Color::rgb(0xFF, 0xFF, 0xFF), Color::DEFAULT, Attrs::EMPTY);
+    screen.put_line(
+        1,
+        "█",
+        Color::rgb(0xFF, 0xFF, 0xFF),
+        Color::DEFAULT,
+        Attrs::EMPTY,
+    );
     let (w, h) = r.pixel_size_for(10, 3);
     r.resize_pixels(w, h);
     let mut v = view();
@@ -573,7 +684,13 @@ fn blink_cells_follow_the_blink_phase() {
     let mut screen = Screen::new(10, 12);
     let red = Color::rgb(0xE0, 0x00, 0x00);
     screen.put_line(1, "█", red, Color::DEFAULT, Attrs::BLINK);
-    screen.put_line(2, "█", Color::rgb(0x00, 0x00, 0xE0), Color::DEFAULT, Attrs::EMPTY);
+    screen.put_line(
+        2,
+        "█",
+        Color::rgb(0x00, 0x00, 0xE0),
+        Color::DEFAULT,
+        Attrs::EMPTY,
+    );
     for i in 3..12u16 {
         screen.put_line(i, "abcdefgh", Color::DEFAULT, Color::DEFAULT, Attrs::EMPTY);
     }
@@ -584,7 +701,10 @@ fn blink_cells_follow_the_blink_phase() {
     frame(&mut r, &mut screen, &v);
     let blink_cell = cell_rect(&r, 1, 0, 1);
     let solid_cell = cell_rect(&r, 2, 0, 1);
-    assert!(count_pixels(r.backbuffer(), blink_cell, |c| c == 0xE00000) > 0, "visible in phase on");
+    assert!(
+        count_pixels(r.backbuffer(), blink_cell, |c| c == 0xE00000) > 0,
+        "visible in phase on"
+    );
 
     v.blink_phase_on = false;
     frame(&mut r, &mut screen, &v);
@@ -593,7 +713,10 @@ fn blink_cells_follow_the_blink_phase() {
         0,
         "blink text hidden in phase off"
     );
-    assert_eq!(px(r.backbuffer(), solid_cell.left + 1, solid_cell.top + 1), 0x0000E0);
+    assert_eq!(
+        px(r.backbuffer(), solid_cell.left + 1, solid_cell.top + 1),
+        0x0000E0
+    );
     // The non-blink row is untouched by the phase change: only the blink row
     // redraws per flip (measured with incremental renders; a full repaint of
     // this screen would cost 3 text runs).
@@ -639,15 +762,30 @@ fn cursor_shapes_paint_correctly() {
     });
     frame(&mut r, &mut screen, &v);
     let cell = cell_rect(&r, 0, 0, 1);
-    assert_eq!(px(r.backbuffer(), cell.left + 1, cell.top + 1), 0x000000, "glyph in cursor_text");
+    assert_eq!(
+        px(r.backbuffer(), cell.left + 1, cell.top + 1),
+        0x000000,
+        "glyph in cursor_text"
+    );
 
     // Unfocused block over the glyph: outline in cursor colour, glyph keeps
     // its own colour in the interior.
     v.focused = false;
     frame(&mut r, &mut screen, &v);
-    assert_eq!(px(r.backbuffer(), cell.left, cell.top), 0x00FF00, "outline edge");
-    let interior = px(r.backbuffer(), cell.left + cell.width() / 2, cell.top + cell.height() / 2);
-    assert_eq!(interior, 0xFFFFFF, "interior keeps the normal glyph when unfocused");
+    assert_eq!(
+        px(r.backbuffer(), cell.left, cell.top),
+        0x00FF00,
+        "outline edge"
+    );
+    let interior = px(
+        r.backbuffer(),
+        cell.left + cell.width() / 2,
+        cell.top + cell.height() / 2,
+    );
+    assert_eq!(
+        interior, 0xFFFFFF,
+        "interior keeps the normal glyph when unfocused"
+    );
     v.focused = true;
 
     // Shapes over an EMPTY cell (row 3): the block fills the cell.
@@ -660,7 +798,11 @@ fn cursor_shapes_paint_correctly() {
     });
     frame(&mut r, &mut screen, &v);
     let blank = cell_rect(&r, 3, 0, 1);
-    assert_eq!(px(r.backbuffer(), blank.left + 1, blank.top + 1), 0x00FF00, "block fill");
+    assert_eq!(
+        px(r.backbuffer(), blank.left + 1, blank.top + 1),
+        0x00FF00,
+        "block fill"
+    );
 
     // Underline cursor: bottom strip coloured, top of the cell untouched.
     screen.set_cursor(Cursor {
@@ -672,8 +814,16 @@ fn cursor_shapes_paint_correctly() {
     });
     frame(&mut r, &mut screen, &v);
     let c1 = cell_rect(&r, 3, 1, 1);
-    assert_eq!(px(r.backbuffer(), c1.left + 1, c1.bottom - 1), 0x00FF00, "underline strip");
-    assert_eq!(px(r.backbuffer(), c1.left + 1, c1.top + 1), 0x101020, "top not filled");
+    assert_eq!(
+        px(r.backbuffer(), c1.left + 1, c1.bottom - 1),
+        0x00FF00,
+        "underline strip"
+    );
+    assert_eq!(
+        px(r.backbuffer(), c1.left + 1, c1.top + 1),
+        0x101020,
+        "top not filled"
+    );
 
     // Bar cursor: left edge coloured, rest untouched.
     screen.set_cursor(Cursor {
@@ -685,8 +835,16 @@ fn cursor_shapes_paint_correctly() {
     });
     frame(&mut r, &mut screen, &v);
     let c2 = cell_rect(&r, 3, 2, 1);
-    assert_eq!(px(r.backbuffer(), c2.left, c2.top + 1), 0x00FF00, "bar at left edge");
-    assert_eq!(px(r.backbuffer(), c2.right - 2, c2.top + 1), 0x101020, "bar is narrow");
+    assert_eq!(
+        px(r.backbuffer(), c2.left, c2.top + 1),
+        0x00FF00,
+        "bar at left edge"
+    );
+    assert_eq!(
+        px(r.backbuffer(), c2.right - 2, c2.top + 1),
+        0x101020,
+        "bar is narrow"
+    );
 
     // Block cursor over the first half of a wide char spans both cells.
     screen.set_cursor(Cursor {
@@ -716,10 +874,18 @@ fn cursor_shapes_paint_correctly() {
     });
     v.cursor_blink_on = false;
     frame(&mut r, &mut screen, &v);
-    assert_eq!(px(r.backbuffer(), cell.left + 1, cell.top + 1), 0xFFFFFF, "glyph visible, no cursor");
+    assert_eq!(
+        px(r.backbuffer(), cell.left + 1, cell.top + 1),
+        0xFFFFFF,
+        "glyph visible, no cursor"
+    );
     v.cursor_blink_on = true;
     frame(&mut r, &mut screen, &v);
-    assert_eq!(px(r.backbuffer(), cell.left + 1, cell.top + 1), 0x000000, "cursor back in phase on");
+    assert_eq!(
+        px(r.backbuffer(), cell.left + 1, cell.top + 1),
+        0x000000,
+        "cursor back in phase on"
+    );
 }
 
 // ---- public API surface ----------------------------------------------------
@@ -740,7 +906,8 @@ fn api_surface_smoke() {
 
     let mut dst = Surface::new(300, 100).expect("surface 2");
     dst.fill_rect(Rect::new(0, 0, 300, 100), 0x000000);
-    src.blit_to(dst.hdc(), 10, 5, Rect::new(0, 0, 120, 40)).expect("blit");
+    src.blit_to(dst.hdc(), 10, 5, Rect::new(0, 0, 120, 40))
+        .expect("blit");
     assert_eq!(px(&dst, 14, 20), px(&src, 4, 15), "blit moved pixels");
     assert_eq!(px(&dst, 5, 5), 0x000000, "outside the blit stays black");
 
@@ -762,7 +929,11 @@ fn api_surface_smoke() {
     let mut bad = opts.clone();
     bad.font_family = "Definitely Not A Font 123".to_string();
     assert!(r.set_options(&bad).is_err(), "unknown family errors out");
-    assert_eq!(r.cell_size(), cell14, "old metrics survive a failed set_options");
+    assert_eq!(
+        r.cell_size(),
+        cell14,
+        "old metrics survive a failed set_options"
+    );
     assert_eq!(r.options().font_family, "Consolas");
 
     // Over-sized buffers fail cleanly and report via take_error.
@@ -798,7 +969,11 @@ fn mixed_screen(cols: u16, rows: u16) -> Screen {
             let len = (next() % 6 + 2) as u16;
             let len = len.min(cols - col);
             let fg = Color::indexed((next() % 7 + 1) as u8);
-            let bg = if next() % 5 == 0 { Color::indexed((next() % 8) as u8) } else { Color::DEFAULT };
+            let bg = if next() % 5 == 0 {
+                Color::indexed((next() % 8) as u8)
+            } else {
+                Color::DEFAULT
+            };
             let mut attrs = Attrs::EMPTY;
             if next() % 3 == 0 {
                 attrs = attrs.union(Attrs::BOLD);
@@ -809,7 +984,9 @@ fn mixed_screen(cols: u16, rows: u16) -> Screen {
             if next() % 11 == 0 {
                 attrs = attrs.union(Attrs::ITALIC);
             }
-            let text: String = (0..len).map(|_| chars[(next() as usize) % chars.len()]).collect();
+            let text: String = (0..len)
+                .map(|_| chars[(next() as usize) % chars.len()])
+                .collect();
             screen.put(row, col, &text, fg, bg, attrs);
             col += len;
         }
@@ -855,7 +1032,14 @@ fn ls_like_screen(cols: u16, rows: u16) -> Screen {
             col += width;
             if col < cols {
                 let gap = 2u16.min(cols - col);
-                screen.put(row, col, &" ".repeat(gap as usize), Color::DEFAULT, Color::DEFAULT, Attrs::EMPTY);
+                screen.put(
+                    row,
+                    col,
+                    &" ".repeat(gap as usize),
+                    Color::DEFAULT,
+                    Color::DEFAULT,
+                    Attrs::EMPTY,
+                );
                 col += gap;
             }
             k += 1;
@@ -904,10 +1088,14 @@ fn benchmarks() {
         let _ = r.render(&mut ls, &v);
         r.runs_drawn() - n0
     };
-    bench(&format!("full repaint 200x50 ls-like ({ls_runs} runs)"), 100, || {
-        r.invalidate();
-        let _ = r.render(&mut ls, &v);
-    });
+    bench(
+        &format!("full repaint 200x50 ls-like ({ls_runs} runs)"),
+        100,
+        || {
+            r.invalidate();
+            let _ = r.render(&mut ls, &v);
+        },
+    );
 
     let mut screen = mixed_screen(cols, rows);
     let start = std::time::Instant::now();
@@ -919,10 +1107,14 @@ fn benchmarks() {
         let _ = r.render(&mut screen, &v);
         r.runs_drawn() - n0
     };
-    bench(&format!("full repaint 200x50 worst-case TUI ({mixed_runs} runs)"), 100, || {
-        r.invalidate();
-        let _ = r.render(&mut screen, &v);
-    });
+    bench(
+        &format!("full repaint 200x50 worst-case TUI ({mixed_runs} runs)"),
+        100,
+        || {
+            r.invalidate();
+            let _ = r.render(&mut screen, &v);
+        },
+    );
 
     // New numbers on every frame prevent an all-identical workload from
     // hiding the cost of frequently changing data.
@@ -930,7 +1122,14 @@ fn benchmarks() {
     bench("changing numbers in 50 dense rows", 100, || {
         for row in 0..rows {
             let number = format!("{n:08}");
-            ls.put(row, 0, &number, Color::indexed(3), Color::DEFAULT, Attrs::EMPTY);
+            ls.put(
+                row,
+                0,
+                &number,
+                Color::indexed(3),
+                Color::DEFAULT,
+                Attrs::EMPTY,
+            );
             n += 1;
         }
         let _ = r.render(&mut ls, &v);
@@ -939,28 +1138,43 @@ fn benchmarks() {
 
     // Vary every group of digits. Exercise scrolling logs or a process
     // monitor rather than only redrawing the exact same strings.
-    let mut dynamic = Screen::new(cols,rows);
+    let mut dynamic = Screen::new(cols, rows);
     let mut rng: u32 = 0x1278_94ab;
     bench("all-new coloured numbers (1250 fields)", 20, || {
         for row in 0..rows {
-            for field in 0..cols/8 {
+            for field in 0..cols / 8 {
                 rng ^= rng << 13;
                 rng ^= rng >> 17;
                 rng ^= rng << 5;
                 let text = format!("{rng:08x}");
-                dynamic.put(row,field*8,&text,Color::indexed((field%6+1) as u8),Color::DEFAULT,Attrs::EMPTY);
+                dynamic.put(
+                    row,
+                    field * 8,
+                    &text,
+                    Color::indexed((field % 6 + 1) as u8),
+                    Color::DEFAULT,
+                    Attrs::EMPTY,
+                );
             }
         }
-        let _ = r.render(&mut dynamic,&v);
+        let _ = r.render(&mut dynamic, &v);
     });
 
-    println!("{} glyph atlas runs",r.atlas_hits());
+    println!("{} glyph atlas runs", r.atlas_hits());
     // 10 changed rows per frame (like output trickling into a few lines).
     let variants = [
         ("changed alpha beta gamma", Color::indexed(1), Attrs::EMPTY),
         ("changed delta epsilon", Color::indexed(2), Attrs::BOLD),
-        ("changed zeta eta theta", Color::indexed(3), Attrs::UNDERLINE),
-        ("49,8 Millions of tokens/sec", Color::indexed(6), Attrs::EMPTY),
+        (
+            "changed zeta eta theta",
+            Color::indexed(3),
+            Attrs::UNDERLINE,
+        ),
+        (
+            "49,8 Millions of tokens/sec",
+            Color::indexed(6),
+            Attrs::EMPTY,
+        ),
     ];
     let mut i = 0u32;
     bench("10 changed rows", 200, || {
@@ -977,12 +1191,13 @@ fn benchmarks() {
     // vt each frame, `take_frame_info` reports delta = 3, and the renderer
     // takes the scroll path (blit + repaint of the 3 new bottom rows).
     let mut vt = turtle_tty_vt::Terminal::new(cols, rows, 1000);
-    let lines: Vec<String> =
-        make_rows("L", rows as usize).into_iter().map(|(t, _, _, _)| t).collect();
+    let lines: Vec<String> = make_rows("L", rows as usize)
+        .into_iter()
+        .map(|(t, _, _, _)| t)
+        .collect();
     {
         let mut replies = Vec::new();
-        let body: String =
-            lines.iter().map(|l| format!("{l}\r\n")).collect();
+        let body: String = lines.iter().map(|l| format!("{l}\r\n")).collect();
         vt.feed(body.as_bytes(), &mut replies);
     }
     r.invalidate();
@@ -1017,11 +1232,20 @@ fn bench_phases() {
         r.invalidate();
         let _ = r.render(&mut blank, &v);
     }
-    println!("blank 200x50 frame: {:.0} us/frame", t.elapsed().as_secs_f64() / 200.0 * 1e6);
+    println!(
+        "blank 200x50 frame: {:.0} us/frame",
+        t.elapsed().as_secs_f64() / 200.0 * 1e6
+    );
 
     let mut plain = Screen::new(cols, rows);
     for i in 0..rows {
-        plain.put_line(i, &"abcdefghij".repeat(20), Color::DEFAULT, Color::DEFAULT, Attrs::EMPTY);
+        plain.put_line(
+            i,
+            &"abcdefghij".repeat(20),
+            Color::DEFAULT,
+            Color::DEFAULT,
+            Attrs::EMPTY,
+        );
     }
     frame(&mut r, &mut plain, &v);
     let t = std::time::Instant::now();
@@ -1029,7 +1253,10 @@ fn bench_phases() {
         r.invalidate();
         let _ = r.render(&mut plain, &v);
     }
-    println!("plain text 200x50 (50 long runs): {:.0} us/frame", t.elapsed().as_secs_f64() / 100.0 * 1e6);
+    println!(
+        "plain text 200x50 (50 long runs): {:.0} us/frame",
+        t.elapsed().as_secs_f64() / 100.0 * 1e6
+    );
 }
 
 // ---- decoration styles -----------------------------------------------------
@@ -1046,9 +1273,21 @@ fn decoration_styles_paint_lines() {
         (Attrs::CURLY_UNDERLINE, "curly"),
     ];
     for (row, (attr, _)) in styles.iter().enumerate() {
-        screen.put_line(row as u16, "MMMM", Color::rgb(0xF0, 0xF0, 0x00), Color::DEFAULT, *attr);
+        screen.put_line(
+            row as u16,
+            "MMMM",
+            Color::rgb(0xF0, 0xF0, 0x00),
+            Color::DEFAULT,
+            *attr,
+        );
     }
-    screen.put_line(5, "MMMM", Color::rgb(0xF0, 0xF0, 0x00), Color::DEFAULT, Attrs::OVERLINE.union(Attrs::STRIKE));
+    screen.put_line(
+        5,
+        "MMMM",
+        Color::rgb(0xF0, 0xF0, 0x00),
+        Color::DEFAULT,
+        Attrs::OVERLINE.union(Attrs::STRIKE),
+    );
     let (w, h) = r.pixel_size_for(20, 6);
     r.resize_pixels(w, h);
     frame(&mut r, &mut screen, &view());
@@ -1074,14 +1313,20 @@ fn decoration_styles_paint_lines() {
         r.options().pad_x + 4 * cw,
         r.options().pad_y + 5 * ch + 2,
     );
-    assert!(count_pixels(r.backbuffer(), top, |c| c == fg) > 0, "overline paints at the top");
+    assert!(
+        count_pixels(r.backbuffer(), top, |c| c == fg) > 0,
+        "overline paints at the top"
+    );
     let mid = Rect::new(
         r.options().pad_x,
         r.options().pad_y + 5 * ch + (ch * 2) / 5,
         r.options().pad_x + 4 * cw,
         r.options().pad_y + 5 * ch + (ch * 3) / 5,
     );
-    assert!(count_pixels(r.backbuffer(), mid, |c| c == fg) > 0, "strike paints mid-cell");
+    assert!(
+        count_pixels(r.backbuffer(), mid, |c| c == fg) > 0,
+        "strike paints mid-cell"
+    );
 }
 
 #[test]
@@ -1101,14 +1346,20 @@ fn cached_spans_preserve_gdi_pixels_and_scroll_position() {
     r.invalidate();
     frame(&mut r, vt.screen_mut(), &view());
     assert!(r.cached_runs() > hits);
-    assert!(original == r.backbuffer().pixels(), "cached span differs from first paint");
+    assert!(
+        original == r.backbuffer().pixels(),
+        "cached span differs from first paint"
+    );
     for n in [-3, -2, 1, 4] {
         vt.screen_mut().scroll_lines(n);
         frame(&mut r, vt.screen_mut(), &view());
         let mut reference = make_renderer(&["Microsoft YaHei UI"], 12.0, (3, 4));
         reference.resize_pixels(w, h);
         frame(&mut reference, vt.screen_mut(), &view());
-        assert!(reference.backbuffer().pixels() == r.backbuffer().pixels(), "stale scrollback after {n}");
+        assert!(
+            reference.backbuffer().pixels() == r.backbuffer().pixels(),
+            "stale scrollback after {n}"
+        );
     }
 }
 
@@ -1126,24 +1377,27 @@ fn combining_mark_alone_dirties_the_row() {
 
 #[test]
 fn clear_type_batches_match_native_rows_including_wide_and_styled_text() {
-    for pt in [10.,11.,12.,14.,16.] {
-        let options = RenderOptions {font_size_pt:pt,..Default::default()};
+    for pt in [10., 11., 12., 14., 16.] {
+        let options = RenderOptions {
+            font_size_pt: pt,
+            ..Default::default()
+        };
         let mut grouped = Renderer::new(&options).unwrap();
         let mut native = Renderer::new(&options).unwrap();
-        let mut screen = mixed_screen(128,16);
-        let mut one_row = Screen::new(128,1);
-        let (w,h)=grouped.pixel_size_for(128,16);
-        grouped.resize_pixels(w,h);
-        native.resize_pixels(w,h/16);
-        frame(&mut grouped,&mut screen,&view());
+        let mut screen = mixed_screen(128, 16);
+        let mut one_row = Screen::new(128, 1);
+        let (w, h) = grouped.pixel_size_for(128, 16);
+        grouped.resize_pixels(w, h);
+        native.resize_pixels(w, h / 16);
+        frame(&mut grouped, &mut screen, &view());
         for y in 0..16 {
             *one_row.live_line_mut(0).unwrap() = screen.visible_line(y).clone();
-            frame(&mut native,&mut one_row,&view());
+            frame(&mut native, &mut one_row, &view());
             let expected = native.backbuffer().pixels();
-            let offset = y as usize*expected.len();
-            let got = &grouped.backbuffer().pixels()[offset..offset+expected.len()];
-            if let Some(i) = expected.iter().zip(got).position(|(a,b)| a!=b) {
-                let col = i/4%w as usize / grouped.cell_size().0 as usize;
+            let offset = y as usize * expected.len();
+            let got = &grouped.backbuffer().pixels()[offset..offset + expected.len()];
+            if let Some(i) = expected.iter().zip(got).position(|(a, b)| a != b) {
+                let col = i / 4 % w as usize / grouped.cell_size().0 as usize;
                 panic!("size {pt}, row {y}, col {col}, cell {:?}, at pixel {} row {}: {} vs {}, neighbours {:?}",screen.visible_line(y).get(col as u16), i/4%w as usize, i/4/w as usize,got[i],expected[i],&screen.visible_line(y).cells()[col.saturating_sub(2)..(col+3).min(128)]);
             }
         }
@@ -1152,29 +1406,48 @@ fn clear_type_batches_match_native_rows_including_wide_and_styled_text() {
 
 #[test]
 fn changing_coloured_digits_and_punctuation_match_native_pixels() {
-    for quality in [TextQuality::ClearType,TextQuality::Aliased,TextQuality::Grayscale] {
-        for pt in [11.,12.] {
-            let options = RenderOptions {quality,font_size_pt:pt,..Default::default()};
+    for quality in [
+        TextQuality::ClearType,
+        TextQuality::Aliased,
+        TextQuality::Grayscale,
+    ] {
+        for pt in [11., 12.] {
+            let options = RenderOptions {
+                quality,
+                font_size_pt: pt,
+                ..Default::default()
+            };
             let mut optimized = Renderer::new(&options).unwrap();
             let mut direct = Renderer::new(&options).unwrap();
-            let (w,h)=optimized.pixel_size_for(48,16);
-            optimized.resize_pixels(w,h);
-            direct.resize_pixels(w,h/16);
+            let (w, h) = optimized.pixel_size_for(48, 16);
+            optimized.resize_pixels(w, h);
+            direct.resize_pixels(w, h / 16);
             optimized.set_palette(&test_palette());
-            let mut screen = Screen::new(48,16);
-            let mut one_row = Screen::new(48,1);
+            let mut screen = Screen::new(48, 16);
+            let mut one_row = Screen::new(48, 1);
             let mut rng = 123_u32;
             for n in 0..12 {
                 for row in 0..16 {
                     for field in 0..6 {
                         rng = rng.wrapping_mul(1664525).wrapping_add(1013904223);
-                        let text = if n<5 {format!("{rng:08x}")} else {
-                            (0..8).map(|j| (32+((rng>>(j*3))%95) as u8) as char).collect()
+                        let text = if n < 5 {
+                            format!("{rng:08x}")
+                        } else {
+                            (0..8)
+                                .map(|j| (32 + ((rng >> (j * 3)) % 95) as u8) as char)
+                                .collect()
                         };
-                        screen.put(row,field*8,&text,Color::indexed((field%3+1) as u8),Color::DEFAULT,Attrs::EMPTY);
+                        screen.put(
+                            row,
+                            field * 8,
+                            &text,
+                            Color::indexed((field % 3 + 1) as u8),
+                            Color::DEFAULT,
+                            Attrs::EMPTY,
+                        );
                     }
                 }
-                frame(&mut optimized,&mut screen,&view());
+                frame(&mut optimized, &mut screen, &view());
                 for row in 0..16 {
                     *one_row.live_line_mut(0).unwrap() = screen.visible_line(row).clone();
                     // Compare against the same text rendered as a fresh
@@ -1182,12 +1455,18 @@ fn changing_coloured_digits_and_punctuation_match_native_pixels() {
                     let mut p = test_palette();
                     p.generation = (row + 1) as _;
                     direct.set_palette(&p);
-                    frame(&mut direct,&mut one_row,&view());
+                    frame(&mut direct, &mut one_row, &view());
                     let expected = direct.backbuffer().pixels();
-                    let offset = row as usize*expected.len();
-                    let got = &optimized.backbuffer().pixels()[offset..offset+expected.len()];
-                    if let Some(i)=expected.iter().zip(got).position(|(a,b)| a!=b) {
-                        panic!("{quality:?} {pt} pt row {row} frame {n} x {} y {}: {} vs {}",i/4%w as usize,i/4/w as usize,got[i],expected[i]);
+                    let offset = row as usize * expected.len();
+                    let got = &optimized.backbuffer().pixels()[offset..offset + expected.len()];
+                    if let Some(i) = expected.iter().zip(got).position(|(a, b)| a != b) {
+                        panic!(
+                            "{quality:?} {pt} pt row {row} frame {n} x {} y {}: {} vs {}",
+                            i / 4 % w as usize,
+                            i / 4 / w as usize,
+                            got[i],
+                            expected[i]
+                        );
                     }
                 }
             }
@@ -1198,22 +1477,25 @@ fn changing_coloured_digits_and_punctuation_match_native_pixels() {
 #[test]
 fn async_image_invalidates_a_blank_row_and_erase_restores_it() {
     let mut r = make_renderer(&[], 11.0, (0, 0));
-    let (cw,ch) = r.cell_size();
-    r.resize_pixels(cw*10,ch*5);
-    let mut t = turtle_tty_vt::Terminal::new(10,5,0);
-    t.set_cell_pixel_size(cw as u16,ch as u16);
+    let (cw, ch) = r.cell_size();
+    r.resize_pixels(cw * 10, ch * 5);
+    let mut t = turtle_tty_vt::Terminal::new(10, 5, 0);
+    t.set_cell_pixel_size(cw as u16, ch as u16);
     t.set_images_enabled(true);
     t.feed(b"\x1b]1337;File=inline=1;width=4:iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGP4z8AAAAMBAQDJ/pLvAAAAAElFTkSuQmCC\x07", &mut vec![]);
-    let turtle_tty_vt::Event::Image { id, bytes } = t.drain_events().pop().unwrap() else { panic!() };
+    let turtle_tty_vt::Event::Image { id, bytes } = t.drain_events().pop().unwrap() else {
+        panic!()
+    };
     r.render(t.screen_mut(), &view()).unwrap();
-    assert_eq!(px(r.backbuffer(),0,0),0x101020);
-    t.screen_mut().complete_image(id,Some(turtle_tty_image::decode(&bytes).unwrap()));
+    assert_eq!(px(r.backbuffer(), 0, 0), 0x101020);
+    t.screen_mut()
+        .complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
     assert!(r.render(t.screen_mut(), &view()).unwrap().is_some());
-    assert_eq!(px(r.backbuffer(),0,0),0xff0000);
+    assert_eq!(px(r.backbuffer(), 0, 0), 0xff0000);
     assert!(r.render(t.screen_mut(), &view()).unwrap().is_none());
     t.feed(b"\x1b[2J", &mut vec![]);
     assert!(r.render(t.screen_mut(), &view()).unwrap().is_some());
-    assert_eq!(px(r.backbuffer(),0,0),0x101020);
+    assert_eq!(px(r.backbuffer(), 0, 0), 0x101020);
 }
 
 #[test]
@@ -1231,12 +1513,16 @@ fn kitty_preview_scales_to_the_requested_rectangle_and_leaves_no_ghosts() {
     let turtle_tty_vt::Event::Image { id, bytes } = t.drain_events().pop().unwrap() else {
         panic!()
     };
-    t.screen_mut().complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
+    t.screen_mut()
+        .complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
     r.render(t.screen_mut(), &view()).unwrap();
     assert_eq!(px(r.backbuffer(), 3 * cw - 1, 4 * ch - 1), 0xff0000);
     assert_eq!(px(r.backbuffer(), 3 * cw, 4 * ch - 1), 0x101020);
     assert_eq!(px(r.backbuffer(), cw, 4 * ch), 0x101020);
-    t.feed(b"\x1b[2;6H\x1b_Ga=d,d=i,i=7,q=2;\x1b\\\x1b_Ga=p,i=7,c=2,r=3,C=1,q=2;\x1b\\", &mut vec![]);
+    t.feed(
+        b"\x1b[2;6H\x1b_Ga=d,d=i,i=7,q=2;\x1b\\\x1b_Ga=p,i=7,c=2,r=3,C=1,q=2;\x1b\\",
+        &mut vec![],
+    );
     r.render(t.screen_mut(), &view()).unwrap();
     assert_eq!(px(r.backbuffer(), cw, ch), 0x101020);
     assert_eq!(px(r.backbuffer(), 5 * cw, ch), 0xff0000);

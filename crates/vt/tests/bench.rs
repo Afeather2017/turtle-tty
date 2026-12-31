@@ -3,8 +3,8 @@
 //! Run with:
 //!   cargo test --release -p turtle-tty-vt -- --ignored bench --nocapture
 
-use turtle_tty_vt::Terminal;
 use std::time::Instant;
+use turtle_tty_vt::Terminal;
 
 #[test]
 #[ignore = "bench"]
@@ -28,7 +28,10 @@ fn bench_plain_text_throughput() {
     let single = start.elapsed();
     let mbps = total as f64 / (1024.0 * 1024.0) / single.as_secs_f64();
     println!("plain text, one 48 MiB feed: {mbps:.0} MB/s ({single:?} for {total} bytes)");
-    assert!(mbps >= 200.0, "plain text throughput {mbps:.0} MB/s is below the 200 MB/s target");
+    assert!(
+        mbps >= 200.0,
+        "plain text throughput {mbps:.0} MB/s is below the 200 MB/s target"
+    );
 
     // Chunked feeds (8 KiB), closer to a real socket.
     let mut t = Terminal::new(80, 24, 1000);
@@ -39,7 +42,10 @@ fn bench_plain_text_throughput() {
     let chunked = start.elapsed();
     let mbps = total as f64 / (1024.0 * 1024.0) / chunked.as_secs_f64();
     println!("plain text, 8 KiB chunks:    {mbps:.0} MB/s ({chunked:?})");
-    assert!(mbps >= 200.0, "chunked throughput {mbps:.0} MB/s is below the 200 MB/s target");
+    assert!(
+        mbps >= 200.0,
+        "chunked throughput {mbps:.0} MB/s is below the 200 MB/s target"
+    );
 }
 
 #[test]
@@ -47,10 +53,11 @@ fn bench_plain_text_throughput() {
 fn bench_full_width_repaints() {
     // A Claude-Code-style full-width repaint: `\r` + `CSI 2 K` + a line of
     // full-width (CJK) text, repeated — the worst case for a weak CPU.
-    let cjk: String = "中文测试数据完整的一行整八十列宽度中文中文中文中文中文中文中文中文中文中文中文中文中文"
-        .chars()
-        .take(40)
-        .collect();
+    let cjk: String =
+        "中文测试数据完整的一行整八十列宽度中文中文中文中文中文中文中文中文中文中文中文中文中文"
+            .chars()
+            .take(40)
+            .collect();
     assert_eq!(cjk.chars().count(), 40); // 80 cells
     let mut payload = Vec::new();
     while payload.len() < 16 * 1024 * 1024 {
@@ -66,7 +73,10 @@ fn bench_full_width_repaints() {
     let elapsed = start.elapsed();
     let mbps = total as f64 / (1024.0 * 1024.0) / elapsed.as_secs_f64();
     println!("full-width repaints (CJK + EL): {mbps:.0} MB/s ({elapsed:?} for {total} bytes)");
-    assert!(mbps >= 50.0, "full-width throughput {mbps:.0} MB/s is below the 50 MB/s target");
+    assert!(
+        mbps >= 50.0,
+        "full-width throughput {mbps:.0} MB/s is below the 50 MB/s target"
+    );
 }
 
 #[test]
@@ -97,7 +107,10 @@ fn bench_print_ascii_path_has_no_allocations() {
     let elapsed = start.elapsed();
     let mbps = total as f64 / (1024.0 * 1024.0) / elapsed.as_secs_f64();
     println!("ASCII into a full-scrollback terminal: {mbps:.0} MB/s ({elapsed:?})");
-    assert!(mbps >= 100.0, "throughput with full scrollback {mbps:.0} MB/s");
+    assert!(
+        mbps >= 100.0,
+        "throughput with full scrollback {mbps:.0} MB/s"
+    );
 }
 
 #[test]
@@ -106,7 +119,9 @@ fn bench_sgr_mixed_text() {
     // A realistic mixed stream: SGR attribute changes every few characters.
     let mut payload = Vec::new();
     while payload.len() < 16 * 1024 * 1024 {
-        payload.extend_from_slice(b"\x1b[1;32mok\x1b[0m \x1b[38;5;100midx\x1b[0m \x1b[38;2;10;20;30mrgb\x1b[0m ");
+        payload.extend_from_slice(
+            b"\x1b[1;32mok\x1b[0m \x1b[38;5;100midx\x1b[0m \x1b[38;2;10;20;30mrgb\x1b[0m ",
+        );
     }
     let total = payload.len() as u64;
     let mut t = Terminal::new(80, 24, 1000);

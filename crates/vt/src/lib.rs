@@ -19,17 +19,17 @@
 //!
 //! The crate is `Send` throughout and never panics on malformed input.
 
-pub use turtle_tty_model::{Attrs, Cell, Color, Line, LineFlags, MAX_COLS, Underline, mark};
+pub use turtle_tty_model::{mark, Attrs, Cell, Color, Line, LineFlags, Underline, MAX_COLS};
 
 mod base64;
 mod images;
-pub use images::{ImagePlacement, encode_image};
+pub use images::{encode_image, ImagePlacement};
 pub use turtle_tty_image::ImageData;
 mod charset;
 mod decode;
 mod events;
-mod keys;
 mod grapheme;
+mod keys;
 pub use grapheme::{cluster_width, clusters, emoji_cell};
 mod osc;
 mod parser;
@@ -39,7 +39,7 @@ mod search;
 pub use search::{SearchHit, SearchSpan};
 mod terminal;
 
-pub use events::{Event, MouseKind, MouseMode, MouseEvent, Modes};
+pub use events::{Event, Modes, MouseEvent, MouseKind, MouseMode};
 pub use keys::{encode_key, Key, Mods};
 pub use screen::Screen;
 pub use terminal::{Encoding, Terminal, DEFAULT_PALETTE};
@@ -71,7 +71,13 @@ pub struct Cursor {
 
 impl Default for Cursor {
     fn default() -> Cursor {
-        Cursor { row: 0, col: 0, shape: CursorShape::Block, blinking: true, visible: true }
+        Cursor {
+            row: 0,
+            col: 0,
+            shape: CursorShape::Block,
+            blinking: true,
+            visible: true,
+        }
     }
 }
 
@@ -121,9 +127,17 @@ impl Selection {
     /// A selection between `a` and `b`, in either order.
     pub fn new(a: Pos, b: Pos) -> Selection {
         if a <= b {
-            Selection { start: a, end: b, rectangular: false }
+            Selection {
+                start: a,
+                end: b,
+                rectangular: false,
+            }
         } else {
-            Selection { start: b, end: a, rectangular: false }
+            Selection {
+                start: b,
+                end: a,
+                rectangular: false,
+            }
         }
     }
 
@@ -150,9 +164,19 @@ impl Selection {
         if self.is_empty() || line < self.start.line || line > self.end.line {
             return None;
         }
-        if self.rectangular { return Some(self.start.col..self.end.col); }
-        let from = if line == self.start.line { self.start.col } else { 0 };
-        let to = if line == self.end.line { self.end.col } else { u16::MAX };
+        if self.rectangular {
+            return Some(self.start.col..self.end.col);
+        }
+        let from = if line == self.start.line {
+            self.start.col
+        } else {
+            0
+        };
+        let to = if line == self.end.line {
+            self.end.col
+        } else {
+            u16::MAX
+        };
         (from < to).then_some(from..to)
     }
 }
@@ -165,7 +189,13 @@ mod tests {
     fn put_and_read_text() {
         let mut s = Screen::new(20, 4);
         s.put_line(1, "hello", Color::indexed(1), Color::DEFAULT, Attrs::BOLD);
-        s.put_line(2, "中文ab", Color::DEFAULT, Color::rgb(1, 2, 3), Attrs::EMPTY);
+        s.put_line(
+            2,
+            "中文ab",
+            Color::DEFAULT,
+            Color::rgb(1, 2, 3),
+            Attrs::EMPTY,
+        );
         assert_eq!(s.cols(), 20);
         assert_eq!(s.rows(), 4);
         assert_eq!(s.text(), "\nhello\n中文ab");
@@ -194,7 +224,13 @@ mod tests {
     #[test]
     fn resize_keeps_content() {
         let mut s = Screen::new(10, 2);
-        s.put_line(0, "0123456789", Color::DEFAULT, Color::DEFAULT, Attrs::EMPTY);
+        s.put_line(
+            0,
+            "0123456789",
+            Color::DEFAULT,
+            Color::DEFAULT,
+            Attrs::EMPTY,
+        );
         s.resize(4, 3);
         assert_eq!(s.cols(), 4);
         assert_eq!(s.rows(), 3);

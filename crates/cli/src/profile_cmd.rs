@@ -6,8 +6,7 @@ use std::io::Write;
 use std::path::PathBuf;
 
 use turtle_tty_config::{
-    config_file, Config, ConfigStore, Profile, ProfileKind, ProfilePatch,
-    SetOpt,
+    config_file, Config, ConfigStore, Profile, ProfileKind, ProfilePatch, SetOpt,
 };
 
 use crate::args::Args;
@@ -57,10 +56,13 @@ fn config_path() -> PathBuf {
 }
 
 fn list(out: &mut dyn Write) -> Result<(), CliError> {
-    let entries = ConfigStore::list_profiles(&config_path())
-        .map_err(|e| CliError::error(format!("{e}")))?;
+    let entries =
+        ConfigStore::list_profiles(&config_path()).map_err(|e| CliError::error(format!("{e}")))?;
     if entries.is_empty() {
-        let _ = writeln!(out, "no profiles (add one with `turtle-tty profile add --name N --kind local`)");
+        let _ = writeln!(
+            out,
+            "no profiles (add one with `turtle-tty profile add --name N --kind local`)"
+        );
         return Ok(());
     }
     for entry in entries {
@@ -156,8 +158,13 @@ fn set(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
     let (key, value) = (key.trim(), value.trim());
 
     let patch = match key {
-        "kind" if !value.is_empty() => ProfilePatch { kind: Some(parse_kind(value)?), ..Default::default() },
-        _ => ProfilePatch { ..setopt_patch(key, value)? },
+        "kind" if !value.is_empty() => ProfilePatch {
+            kind: Some(parse_kind(value)?),
+            ..Default::default()
+        },
+        _ => ProfilePatch {
+            ..setopt_patch(key, value)?
+        },
     };
     ConfigStore::update_profile(&config_path(), name, &patch)
         .map_err(|e| CliError::error(format!("{e}")))?;
@@ -195,7 +202,11 @@ fn setopt_patch(key: &str, value: &str) -> Result<ProfilePatch, CliError> {
             }
         }
         "cwd" => {
-            patch.cwd = if empty { SetOpt::Unset } else { SetOpt::from(PathBuf::from(value)) }
+            patch.cwd = if empty {
+                SetOpt::Unset
+            } else {
+                SetOpt::from(PathBuf::from(value))
+            }
         }
         "env" => {
             patch.env = if empty {

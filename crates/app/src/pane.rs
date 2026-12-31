@@ -52,9 +52,9 @@ impl Pane {
         if requested && !bundled && self.control.is_some() {
             // SAFETY: static nul-terminated string.
             unsafe {
-                windows::Win32::System::Diagnostics::Debug::OutputDebugStringW(
-                    windows::core::w!("turtle-tty: images disabled, system ConPTY may rewrite graphics sequences\n")
-                );
+                windows::Win32::System::Diagnostics::Debug::OutputDebugStringW(windows::core::w!(
+                    "turtle-tty: images disabled, system ConPTY may rewrite graphics sequences\n"
+                ));
             }
         }
         self.terminal.set_images_enabled(requested && bundled);
@@ -71,14 +71,16 @@ impl Pane {
         }
         let pane = self.id;
         let sender = self.decoder.get_or_insert_with(|| {
-            let (tx,rx) = std::sync::mpsc::sync_channel::<(u64,Vec<u8>)>(1);
+            let (tx, rx) = std::sync::mpsc::sync_channel::<(u64, Vec<u8>)>(1);
             let inbox = Arc::clone(inbox);
-            let _ = std::thread::Builder::new().name("turtle-tty-image".into()).spawn(move || {
-                for (id, bytes) in rx {
-                    let data = turtle_tty_image::decode(&bytes).ok();
-                    inbox.push(SessionEvent::Image { pane, id, data });
-                }
-            });
+            let _ = std::thread::Builder::new()
+                .name("turtle-tty-image".into())
+                .spawn(move || {
+                    for (id, bytes) in rx {
+                        let data = turtle_tty_image::decode(&bytes).ok();
+                        inbox.push(SessionEvent::Image { pane, id, data });
+                    }
+                });
             tx
         });
         // Reserve the second queue slot for the newest frame. During a
@@ -90,7 +92,9 @@ impl Pane {
                     self.terminal.screen_mut().complete_image(old, None);
                 }
             }
-            Err(TrySendError::Disconnected(_)) => self.terminal.screen_mut().complete_image(id, None),
+            Err(TrySendError::Disconnected(_)) => {
+                self.terminal.screen_mut().complete_image(id, None)
+            }
         }
     }
 
@@ -303,20 +307,20 @@ pub fn open_session(
 ) -> Result<(), String> {
     let cols = pane.terminal.screen().cols();
     let rows = pane.terminal.screen().rows();
-            let (pane, general, profile, inbox) = (
-                pane.id,
-                config.general.clone(),
-                profile.clone(),
-                inbox.clone(),
-            );
-            std::thread::Builder::new()
-                .name(format!("turtle-tty-local-start-{pane}"))
-                .spawn(move || {
-                    let session = turtle_tty_cli::spawn_local(&profile, &general, cols, rows);
-                    inbox.push(SessionEvent::Connected { pane, session });
-                })
-                .map_err(|e| format!("cannot start terminal worker: {e}"))?;
-            Ok(())
+    let (pane, general, profile, inbox) = (
+        pane.id,
+        config.general.clone(),
+        profile.clone(),
+        inbox.clone(),
+    );
+    std::thread::Builder::new()
+        .name(format!("turtle-tty-local-start-{pane}"))
+        .spawn(move || {
+            let session = turtle_tty_cli::spawn_local(&profile, &general, cols, rows);
+            inbox.push(SessionEvent::Connected { pane, session });
+        })
+        .map_err(|e| format!("cannot start terminal worker: {e}"))?;
+    Ok(())
 }
 
 #[cfg(test)]
@@ -327,8 +331,14 @@ mod tests {
     #[test]
     fn busy_decoder_keeps_final_sidebar_frame() {
         let mut pane = new_pane(
-            1, "test", &Profile::default(), &General::default(), 80, 24,
-            &turtle_tty_theme::Theme::default(), SendHwnd(0),
+            1,
+            "test",
+            &Profile::default(),
+            &General::default(),
+            80,
+            24,
+            &turtle_tty_theme::Theme::default(),
+            SendHwnd(0),
         );
         pane.terminal.set_images_enabled(true);
         let inbox = Arc::new(Inbox::new());
@@ -355,7 +365,9 @@ mod tests {
         pane.resume_image_decode(&inbox);
         let (id, bytes) = rx.try_recv().unwrap();
         assert_eq!(id, last);
-        pane.terminal.screen_mut().complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
+        pane.terminal
+            .screen_mut()
+            .complete_image(id, Some(turtle_tty_image::decode(&bytes).unwrap()));
         let (p, _) = pane.terminal.screen().image_strips(2).next().unwrap();
         assert_eq!(p.cols, 16);
         assert!(p.data.is_some());

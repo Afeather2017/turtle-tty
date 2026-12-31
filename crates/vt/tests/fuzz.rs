@@ -57,10 +57,36 @@ fn structured_fuzz_mixed_with_random() {
     let mut rng = Rng::new(99);
     // Hand-picked sequence fragments, spliced with random bytes.
     let fragments: &[&[u8]] = &[
-        b"\x1b[", b"\x1b]", b"\x1b(", b"\x1bP", b"\x1b_", b"\x1b^", b"\x1b[?", b"\x1b[>",
-        b"38;2;", b"4:3", b"?1049h", b"?2026l", b"999999999999999999;", b"\x07", b"\x1b\\",
-        b"m", b"H", b"J", b"K", b"r", b"t", b"$p", b" q", "你好中文字".as_bytes(), b"\xe4\xb8", b"\xff\xfe\x80",
-        b"\x1b[2J\x1b[H", b"\x1b[38:2::1:2:3m", b"\x1b]52;c;?\x1b\\", b"\x1b]4;1;?\x07",
+        b"\x1b[",
+        b"\x1b]",
+        b"\x1b(",
+        b"\x1bP",
+        b"\x1b_",
+        b"\x1b^",
+        b"\x1b[?",
+        b"\x1b[>",
+        b"38;2;",
+        b"4:3",
+        b"?1049h",
+        b"?2026l",
+        b"999999999999999999;",
+        b"\x07",
+        b"\x1b\\",
+        b"m",
+        b"H",
+        b"J",
+        b"K",
+        b"r",
+        b"t",
+        b"$p",
+        b" q",
+        "你好中文字".as_bytes(),
+        b"\xe4\xb8",
+        b"\xff\xfe\x80",
+        b"\x1b[2J\x1b[H",
+        b"\x1b[38:2::1:2:3m",
+        b"\x1b]52;c;?\x1b\\",
+        b"\x1b]4;1;?\x07",
     ];
     let mut t = sized(80, 24);
     for round in 0..2000 {
@@ -107,11 +133,18 @@ fn byte_by_byte_feeding_matches_whole_feeding() {
             feed(bytewise, &[*b]);
         }
     }
-    assert_eq!(whole.screen().text(), bytewise.screen().text(), "same screen either way");
+    assert_eq!(
+        whole.screen().text(),
+        bytewise.screen().text(),
+        "same screen either way"
+    );
     assert_eq!(whole.title(), bytewise.title());
     assert_eq!(whole.screen().cursor().row, bytewise.screen().cursor().row);
     assert_eq!(whole.screen().cursor().col, bytewise.screen().cursor().col);
-    assert_eq!(whole.screen().is_alternate(), bytewise.screen().is_alternate());
+    assert_eq!(
+        whole.screen().is_alternate(),
+        bytewise.screen().is_alternate()
+    );
 }
 
 #[test]
@@ -153,7 +186,10 @@ fn legacy_encodings_survive_chunk_splits() {
     // Names resolve.
     assert_eq!(Encoding::from_name("UTF-8"), Some(Encoding::Utf8));
     assert_eq!(Encoding::from_name("gbk"), Some(Encoding::Gbk));
-    assert_eq!(Encoding::from_name("windows-1252"), Some(Encoding::Windows1252));
+    assert_eq!(
+        Encoding::from_name("windows-1252"),
+        Some(Encoding::Windows1252)
+    );
     assert_eq!(Encoding::from_name("nope"), None);
     // Switching back to UTF-8 on a fresh terminal.
     let t = &mut sized(10, 3);

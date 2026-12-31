@@ -45,9 +45,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::clipboard;
 use crate::ime;
-use crate::inbox::{
-    Inbox, SendHwnd, SessionEvent, WM_APP_EVENT, WM_APP_OUTPUT,
-};
+use crate::inbox::{Inbox, SendHwnd, SessionEvent, WM_APP_EVENT, WM_APP_OUTPUT};
 use crate::input;
 use crate::pane::{self, Pane, PaneState};
 use crate::paths::AppPaths;
@@ -482,7 +480,9 @@ impl App {
         unsafe {
             let _ = GetClientRect(self.hwnd, &mut rect);
         }
-        if self.search.is_some() { rect.bottom -= self.dip(38); }
+        if self.search.is_some() {
+            rect.bottom -= self.dip(38);
+        }
         rect
     }
 
@@ -538,12 +538,7 @@ impl App {
         );
         let (cw, ch) = self.renderer.cell_size();
         pane.terminal.set_cell_pixel_size(cw as u16, ch as u16);
-        let result = pane::open_session(
-            &mut pane,
-            &profile,
-            &self.config,
-            &self.inbox,
-        );
+        let result = pane::open_session(&mut pane, &profile, &self.config, &self.inbox);
         if let Err(message) = result {
             pane.state = PaneState::Exited { reason: message };
         }
@@ -608,7 +603,9 @@ impl App {
                     let _ = control.resize(cols, rows);
                 }
                 self.renderer.invalidate();
-                if let Some(bar) = &mut self.search { bar.dirty = true; }
+                if let Some(bar) = &mut self.search {
+                    bar.dirty = true;
+                }
             }
         }
         self.request_paint();
@@ -828,7 +825,9 @@ impl App {
         let mut replies = Vec::new();
         let mouse = pane.terminal.modes().mouse;
         pane.terminal.feed(&data, &mut replies);
-        if let Some(bar) = &mut self.search { bar.dirty = true; }
+        if let Some(bar) = &mut self.search {
+            bar.dirty = true;
+        }
         pane.terminal.tick(now_ms(), &mut replies);
         if self.config.general.scroll_on_output && pane.terminal.screen().is_scrolled_back() {
             pane.terminal.screen_mut().scroll_to_bottom();
@@ -958,7 +957,11 @@ impl App {
                         self.schedule(Action::Error(format!("无法导出图片。\n{message}")));
                     }
                 },
-                SessionEvent::Image { pane: id, id: image, data } => {
+                SessionEvent::Image {
+                    pane: id,
+                    id: image,
+                    data,
+                } => {
                     if let Some(pane) = self.pane.as_mut().filter(|p| p.id == id) {
                         pane.terminal.screen_mut().complete_image(image, data);
                         pane.resume_image_decode(&self.inbox);
@@ -1261,7 +1264,9 @@ impl App {
         view.cursor_shape = self.config.general.cursor.map(|shape| match shape {
             turtle_tty_config::CursorShapeSetting::Bar => turtle_tty_vt::CursorShape::Bar,
             turtle_tty_config::CursorShapeSetting::Block => turtle_tty_vt::CursorShape::Block,
-            turtle_tty_config::CursorShapeSetting::Underline => turtle_tty_vt::CursorShape::Underline,
+            turtle_tty_config::CursorShapeSetting::Underline => {
+                turtle_tty_vt::CursorShape::Underline
+            }
         });
         view.show_cursor = modes.cursor_visible && !pane.terminal.screen().is_scrolled_back();
         view.cursor_blink_on = !self.config.general.cursor_blink
@@ -1462,8 +1467,10 @@ impl App {
                         Some(PaneState::Running | PaneState::Connecting { .. }),
                     ) => {}
                     _ => {
-                        if !matches!(action, Shortcut::NewWindow | Shortcut::Fullscreen | Shortcut::OpenImage)
-                            || lparam.0 & (1 << 30) == 0
+                        if !matches!(
+                            action,
+                            Shortcut::NewWindow | Shortcut::Fullscreen | Shortcut::OpenImage
+                        ) || lparam.0 & (1 << 30) == 0
                         {
                             self.run_shortcut(action);
                         }
@@ -2376,7 +2383,8 @@ impl Window {
                 }
                 if message.hwnd != hwnd && self.app.borrow().search.is_some() {
                     if matches!(message.message, WM_KEYDOWN | WM_SYSKEYDOWN)
-                        && self.app.borrow_mut().search_key(message.wParam.0 as u32) {
+                        && self.app.borrow_mut().search_key(message.wParam.0 as u32)
+                    {
                         continue;
                     }
                     let _ = win::TranslateMessage(&message);
@@ -2451,7 +2459,10 @@ impl Window {
             if let Some(target) = &image {
                 // The shortcut always opens the most recent image, even when
                 // the user points at an older picture in scrollback.
-                if recent.as_ref().is_some_and(|last| Arc::ptr_eq(target, last)) {
+                if recent
+                    .as_ref()
+                    .is_some_and(|last| Arc::ptr_eq(target, last))
+                {
                     item(11, "打开此图片", Shortcut::OpenImage);
                 } else {
                     add(menu, 11, "打开此图片", win::MF_STRING);
@@ -2701,7 +2712,13 @@ fn stroke_to_bytes(
 pub(crate) fn probe_font_family(family: &str) -> bool {
     match turtle_tty_render::FontCache::new() {
         Ok(mut cache) => cache
-            .try_get_id(family, 16, 400, false, turtle_tty_render::TextQuality::ClearType)
+            .try_get_id(
+                family,
+                16,
+                400,
+                false,
+                turtle_tty_render::TextQuality::ClearType,
+            )
             .is_some(),
         Err(_) => false,
     }

@@ -14,9 +14,9 @@ use windows::Win32::Foundation::{
 use windows::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_FLAG_OVERLAPPED, FILE_SHARE_MODE, OPEN_EXISTING,
 };
-use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 use windows::Win32::System::Pipes::WaitNamedPipeW;
 use windows::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows::Win32::System::IO::{CancelIoEx, GetOverlappedResult, OVERLAPPED};
 
 use crate::pipe::{default_token_path, pipe_name};
 use crate::schema::{Envelope, Request, Response};
@@ -102,7 +102,12 @@ impl IpcClient {
                     // The server's instances are all busy: wait for one.
                     let remaining = remaining_ms(deadline);
                     // SAFETY: `wide` is NUL-terminated.
-                    let _signalled = unsafe { WaitNamedPipeW(windows::core::PCWSTR::from_raw(wide.as_ptr()), remaining.max(1)) };
+                    let _signalled = unsafe {
+                        WaitNamedPipeW(
+                            windows::core::PCWSTR::from_raw(wide.as_ptr()),
+                            remaining.max(1),
+                        )
+                    };
                 }
                 Err(e)
                     if e.code() == HRESULT::from_win32(ERROR_FILE_NOT_FOUND.0)
@@ -131,16 +136,18 @@ impl IpcClient {
     /// for nothing — a new client should be created).
     pub fn request(&self, req: &Request) -> Result<Response, IpcError> {
         let timeout = match req {
-            Request::Wait { timeout_ms, .. } => {
-                Duration::from_millis(*timeout_ms) + WAIT_SLACK
-            }
+            Request::Wait { timeout_ms, .. } => Duration::from_millis(*timeout_ms) + WAIT_SLACK,
             _ => REQUEST_TIMEOUT,
         }
         .max(REQUEST_TIMEOUT);
-        let deadline = Instant::now().checked_add(timeout)
+        let deadline = Instant::now()
+            .checked_add(timeout)
             .ok_or_else(|| IpcError::bad_request("wait timeout is too large"))?;
 
-        let envelope = Envelope { token: self.token.clone(), request: req.clone() };
+        let envelope = Envelope {
+            token: self.token.clone(),
+            request: req.clone(),
+        };
         let body = serde_json::to_vec(&envelope)
             .map_err(|e| IpcError::internal(format!("cannot serialize the request: {e}")))?;
         let mut frame = Vec::with_capacity(4 + body.len());
@@ -151,20 +158,25 @@ impl IpcClient {
         let mut len_bytes = [0u8; 4];
         let got = self.transfer_into(&mut len_bytes, deadline, "reading the response length")?;
         if got != 4 {
-            return Err(IpcError::internal("the GUI closed the connection mid-response"));
+            return Err(IpcError::internal(
+                "the GUI closed the connection mid-response",
+            ));
         }
         let len = u32::from_le_bytes(len_bytes) as usize;
         if len > 256 * 1024 * 1024 {
-            return Err(IpcError::internal("the GUI sent an implausibly large response"));
+            return Err(IpcError::internal(
+                "the GUI sent an implausibly large response",
+            ));
         }
         let mut body = vec![0u8; len];
         let got = self.transfer_into(&mut body, deadline, "reading the response")?;
         if got != len {
-            return Err(IpcError::internal("the GUI closed the connection mid-response"));
+            return Err(IpcError::internal(
+                "the GUI closed the connection mid-response",
+            ));
         }
-        serde_json::from_slice::<Response>(&body).map_err(|e| {
-            IpcError::internal(format!("the GUI sent a malformed response: {e}"))
-        })
+        serde_json::from_slice::<Response>(&body)
+            .map_err(|e| IpcError::internal(format!("the GUI sent a malformed response: {e}")))
     }
 
     /// Overlapped write followed by an overlapped read, all under
@@ -182,7 +194,12 @@ impl IpcClient {
     }
 
     /// Overlapped read into `buf`, under `deadline`; returns bytes read.
-    fn transfer_into(&self, buf: &mut [u8], deadline: Instant, what: &str) -> Result<usize, IpcError> {
+    fn transfer_into(
+        &self,
+        buf: &mut [u8],
+        deadline: Instant,
+        what: &str,
+    ) -> Result<usize, IpcError> {
         let event = create_event()?;
         let result = self.overlapped_op(None, buf, deadline, &event, what);
         // SAFETY: `event` is a valid event handle we own.

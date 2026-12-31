@@ -165,10 +165,7 @@ mod tests {
         let low = key(0, 0, 0xDE00, true, 0);
         let mut both = encode_win32_input(&high);
         both.extend_from_slice(&encode_win32_input(&low));
-        assert_eq!(
-            both,
-            b"\x1b[0;0;55357;1;0;1_\x1b[0;0;56832;1;0;1_".to_vec()
-        );
+        assert_eq!(both, b"\x1b[0;0;55357;1;0;1_\x1b[0;0;56832;1;0;1_".to_vec());
     }
 
     #[test]
