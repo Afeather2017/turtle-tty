@@ -114,18 +114,14 @@ impl Pane {
         }
     }
 
-    /// Shells often send the whole executable path. Keep the profile
-    /// visible and retain succinct titles (e.g. an editor or a directory).
+    /// Use the display title in the taskbar, falling back to the profile
+    /// when a shell sends its full executable path.
     pub fn label(&self) -> String {
-        let title = self.title.trim();
-        if title.is_empty()
-            || title == self.profile
-            || title.contains(":\\")
-            || title.contains(":/")
-        {
-            return self.profile.clone();
+        if self.title.contains(":\\") || self.title.contains(":/") {
+            self.profile.clone()
+        } else {
+            self.display_title()
         }
-        format!("{}  ·  {}", self.profile, title)
     }
 
     pub fn update_palette(&mut self, palette: Palette) {
@@ -333,9 +329,8 @@ mod tests {
     use super::*;
     use turtle_tty_vt::Event;
 
-    #[test]
-    fn busy_decoder_keeps_final_sidebar_frame() {
-        let mut pane = new_pane(
+    fn test_pane() -> Pane {
+        new_pane(
             1,
             "test",
             &Profile::default(),
@@ -344,7 +339,24 @@ mod tests {
             24,
             &turtle_tty_theme::Theme::default(),
             SendHwnd(0),
-        );
+        )
+    }
+
+    #[test]
+    fn label_uses_the_title_without_a_profile_prefix() {
+        let mut pane = test_pane();
+        pane.title = "  editor  ".into();
+        assert_eq!(pane.label(), "editor");
+
+        for title in ["", "  ", r"C:\cmd.exe", "C:/cmd.exe"] {
+            pane.title = title.into();
+            assert_eq!(pane.label(), "test");
+        }
+    }
+
+    #[test]
+    fn busy_decoder_keeps_final_sidebar_frame() {
+        let mut pane = test_pane();
         pane.terminal.set_images_enabled(true);
         let inbox = Arc::new(Inbox::new());
         // Hold the worker so a burst deterministically fills the queue.
