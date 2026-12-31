@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# Avoid starting rustfmt or creating a snapshot for unrelated commits.
+if git diff --cached --quiet --no-renames --diff-filter=AMT -- '*.rs'; then
+    exit 0
+fi
+
+# Git can pass a relative path or a temporary index (git commit -a).
+# Keep using that same index when comparing it to the rustfmt snapshot.
+GIT_INDEX_FILE=$(git rev-parse --path-format=absolute --git-path index)
+export GIT_INDEX_FILE
+tmp=$(mktemp -d "$GIT_INDEX_FILE.fmt.XXXXXXXX")
+trap 'rm -rf -- "$tmp"' EXIT
+
+git diff --cached --raw -z --no-renames --diff-filter=AMT -- '*.rs' > "$tmp/changes"
+
+# Never copy unstaged edits into the commit or overwrite them with rustfmt.
+git diff --name-only -z --no-renames -- '*.rs' > "$tmp/unstaged"
+declare -A dirty=()
+while IFS= read -r -d '' path; do
+    dirty["$path"]=1
+done < "$tmp/unstaged"
+
+clean=()
+partial=()
+while IFS=' ' read -r -d '' _ mode _ && IFS= read -r -d '' path; do
+    # Ignore symlinks and submodules even if their names end in .rs.
+    [[ $mode == 100644 || $mode == 100755 ]] || continue
+    if [[ ${dirty["$path"]:-} ]]; then
+        partial+=("$path")
+    else
+        clean+=("$path")
+    fi
+done < "$tmp/changes"
+
+files=("${clean[@]}" "${partial[@]}")
+(( ${#files[@]} )) || exit 0
+git checkout-index --prefix="$tmp/tree/" -- "${files[@]}"
+root=$PWD
+(
+    cd "$tmp/tree"
+    # Match workspace.package.edition. Only visit explicitly staged modules.
+    rustfmt --edition 2021 --config-path "$root" --config skip_children=true -- "${files[@]}"
+)
+
+apply_formatting() {
+    local target=$1
+    shift
+    (( $# )) || return 0
+    git -c core.safecrlf=false --no-optional-locks --work-tree="$tmp/tree" --literal-pathspecs diff \
+        --no-ext-diff --no-textconv --no-color -U3 --src-prefix=a/ --dst-prefix=b/ \
+        -- "$@" > "$tmp/fmt.patch"
+    if [[ -s $tmp/fmt.patch ]]; then
+        git apply "$target" --whitespace=nowarn "$tmp/fmt.patch"
+        # A path-limited commit keeps a second index for the next commit.
+        # Apply just this patch there, preserving other staged paths.
+        if [[ $GIT_INDEX_FILE == */next-index-*.lock && -f ${GIT_INDEX_FILE%/*}/index.lock ]]; then
+            GIT_INDEX_FILE="${GIT_INDEX_FILE%/*}/index.lock" \
+                git apply --cached --whitespace=nowarn "$tmp/fmt.patch"
+        fi
+    fi
+}
+
+apply_formatting --index "${clean[@]}"
+apply_formatting --cached "${partial[@]}"

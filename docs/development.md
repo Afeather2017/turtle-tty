@@ -2,6 +2,26 @@
 
 [实现索引](README.md) · [使用手册](../README.md) · [项目状态](../STATUS.md) · [性能记录](performance.md)
 
+## 格式与静态检查
+
+新克隆后，在仓库根目录执行一次以下命令，启用[提交前自动格式化](../.githooks/pre-commit)。Windows 上使用 Git for Windows 自带的 Bash。
+
+```powershell
+rustup component add rustfmt clippy
+git config --local core.hooksPath .githooks
+```
+
+`git commit` 会自动格式化本次暂存的 Rust 文件并将结果纳入提交。完整暂存的文件会同步更新工作副本。部分暂存的文件只格式化暂存区版本，工作副本保留原样。没有 Rust 改动时直接跳过。若暂存的代码无法解析，修复后重新暂存再提交。
+
+[GitHub Actions](../.github/workflows/ci.yml) 在推送和拉取请求时检查整个工作区。使用稳定版 Rust，在 Windows 上运行以下命令可复现 CI 检查。
+
+```powershell
+cargo fmt --all -- --check
+cargo clippy --workspace --all-targets --locked -- -D warnings
+```
+
+用 `cargo fmt --all` 修复格式差异。Clippy 规则集中在工作区的 [Cargo.toml](../Cargo.toml)，新 crate 在自己的 Cargo.toml 中添加 `[lints]` 和 `workspace = true` 即可继承。涉及像素、终端网格和 Win32 参数的代码在相应模块中注明了数值运算、类型转换和索引的例外。测试断言的例外见 [clippy.toml](../clippy.toml)。
+
 ## 从源码构建
 
 工作区使用 [Cargo.toml](../Cargo.toml) 和 [Cargo.lock](../Cargo.lock)。在 Windows x64 上安装 Rust 的 `x86_64-pc-windows-msvc` 工具链、MSVC 和 Windows SDK。完整回归还需要 PowerShell 7 和 Python。全量测试前先退出正在运行的 Turtle TTY，`default_start_and_connect_use_the_state_dir` 要用当前用户的默认管道，重定向状态目录不会改变管道名。从源码根目录打开单独的 PowerShell 运行下列命令。临时文件和测试设置都放在当前仓库的忽略目录内。
