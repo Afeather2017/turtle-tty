@@ -1,3 +1,10 @@
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "Cell ranges are clamped to the line width, stored as u16."
+)]
+
 use core::fmt;
 use core::hash::{Hash, Hasher};
 use core::ops::Range;
@@ -210,8 +217,8 @@ impl Line {
     /// character in a cell is replaced: they also drop the cell's extras.
     #[inline]
     pub fn cells_mut(&mut self) -> &mut [Cell] {
-        self.materialise();
-        self.cells.as_mut().expect("materialised")
+        self.cells
+            .get_or_insert_with(|| vec![Cell::BLANK; self.len as usize])
     }
 
     pub fn get(&self, col: u16) -> Cell {
@@ -234,8 +241,7 @@ impl Line {
             self.remove_extras(col..col + 1);
             return;
         }
-        self.materialise();
-        self.cells.as_mut().expect("materialised")[col as usize] = cell;
+        self.cells_mut()[col as usize] = cell;
         self.remove_extras(col..col + 1);
     }
 
@@ -247,9 +253,7 @@ impl Line {
             return;
         }
         if !fill.is_blank() {
-            self.materialise();
-            self.cells.as_mut().expect("materialised")[range.start as usize..range.end as usize]
-                .fill(fill);
+            self.cells_mut()[range.start as usize..range.end as usize].fill(fill);
         } else if let Some(cells) = &mut self.cells {
             cells[range.start as usize..range.end as usize].fill(Cell::BLANK);
         }
@@ -269,17 +273,14 @@ impl Line {
         if self.is_blank() && fill.is_blank() {
             return;
         }
-        self.materialise();
         let (len, at, count) = (
             self.len as usize,
             at as usize,
             (count.min(self.len - at)) as usize,
         );
-        self.cells
-            .as_mut()
-            .expect("materialised")
-            .copy_within(at..len - count, at + count);
-        self.cells.as_mut().expect("materialised")[at..at + count].fill(fill);
+        let cells = self.cells_mut();
+        cells.copy_within(at..len - count, at + count);
+        cells[at..at + count].fill(fill);
         if let Some(extras) = &mut self.extras {
             extras.retain_mut(|e| {
                 if e.col as usize >= at {
@@ -299,14 +300,11 @@ impl Line {
         if self.is_blank() && fill.is_blank() {
             return;
         }
-        self.materialise();
         let count = (count.min(self.len - at)) as usize;
         let (len, at) = (self.len as usize, at as usize);
-        self.cells
-            .as_mut()
-            .expect("materialised")
-            .copy_within(at + count..len, at);
-        self.cells.as_mut().expect("materialised")[len - count..].fill(fill);
+        let cells = self.cells_mut();
+        cells.copy_within(at + count..len, at);
+        cells[len - count..].fill(fill);
         if let Some(extras) = &mut self.extras {
             let end = at + count;
             extras.retain_mut(|e| {
@@ -359,11 +357,9 @@ impl Line {
 
     /// The zero-width text attached to column `col`, if any.
     pub fn extra(&self, col: u16) -> Option<&str> {
-        self.extras
-            .as_deref()?
-            .binary_search_by_key(&col, |e| e.col)
-            .ok()
-            .map(|i| self.extras.as_deref().unwrap()[i].text.as_ref())
+        let extras = self.extras.as_deref()?;
+        let i = extras.binary_search_by_key(&col, |e| e.col).ok()?;
+        Some(&extras[i].text)
     }
 
     /// All extras, in column order.
@@ -445,12 +441,6 @@ impl Line {
 
     fn clamp(&self, range: Range<u16>) -> Range<u16> {
         range.start.min(self.len)..range.end.min(self.len)
-    }
-
-    fn materialise(&mut self) {
-        if self.cells.is_none() {
-            self.cells = Some(vec![Cell::BLANK; self.len as usize]);
-        }
     }
 }
 

@@ -192,7 +192,7 @@ pub fn split_command_line(line: &str) -> Option<(String, Vec<String>)> {
                 let mut backslashes = 1usize;
                 while chars.peek() == Some(&'\\') {
                     chars.next();
-                    backslashes += 1;
+                    backslashes = backslashes.saturating_add(1);
                 }
                 if chars.peek() == Some(&'"') {
                     // 2n backslashes + quote -> n backslashes + toggle;
@@ -260,7 +260,7 @@ mod tests {
             "POSIX shell gets TERM"
         );
         assert!(
-            spec.env.get("COLUMNS").is_none(),
+            !spec.env.contains_key("COLUMNS"),
             "local shells resize via ConPTY"
         );
         std::fs::remove_dir_all(&dir).ok();
@@ -277,7 +277,7 @@ mod tests {
         let spec = profile.local_spawn_spec(&gen, 80, 24);
         assert_eq!(spec.program, "pwsh.exe");
         assert_eq!(spec.args, vec!["-NoLogo"]);
-        assert!(spec.env.get("TERM").is_none(), "pwsh is not POSIX");
+        assert!(!spec.env.contains_key("TERM"), "pwsh is not POSIX");
 
         gen.default_shell = None;
         let spec = profile.local_spawn_spec(&gen, 80, 24);
@@ -355,7 +355,7 @@ mod tests {
         assert_eq!(spec.env.get("COLORTERM"), Some(&"truecolor".to_string()));
         assert_eq!(spec.env.get("COLUMNS"), Some(&"132".to_string()));
         assert_eq!(spec.env.get("LINES"), Some(&"43".to_string()));
-        assert!(spec.env.get("TERM").is_none());
+        assert!(!spec.env.contains_key("TERM"));
 
         // Empty command falls back to the shell resolution.
         profile.command = Some("   ".into());

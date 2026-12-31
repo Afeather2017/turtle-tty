@@ -3,6 +3,11 @@
 //! the main window, coalesced with per-pipe "pending" flags so a `cat` of a
 //! huge file cannot flood the message queue.
 
+#![expect(
+    clippy::as_conversions,
+    reason = "Window messages carry native-sized handles and pane IDs."
+)]
+
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
@@ -88,9 +93,10 @@ impl OutputPipe {
             if q.closed {
                 return false;
             }
-            let n = bytes.len().min(PIPE_CAPACITY - q.bytes.len());
-            q.bytes.extend(&bytes[..n]);
-            bytes = &bytes[n..];
+            let n = bytes.len().min(PIPE_CAPACITY.saturating_sub(q.bytes.len()));
+            let (chunk, remaining) = bytes.split_at(n);
+            q.bytes.extend(chunk);
+            bytes = remaining;
             self.wake(&mut q);
         }
         true
@@ -190,6 +196,12 @@ impl Inbox {
     pub fn drain(&self) -> Vec<SessionEvent> {
         let mut q = lock(&self.events);
         q.drain(..).collect()
+    }
+}
+
+impl Default for Inbox {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

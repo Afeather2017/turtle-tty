@@ -5,6 +5,9 @@ edition.workspace = true
 publish.workspace = true
 description = "VT/ANSI terminal emulator for turtle-tty: parser, screen with history, input encoding"
 
+[lints]
+workspace = true
+
 [dependencies]
 turtle-tty-image.workspace = true
 turtle-tty-model = { workspace = true }

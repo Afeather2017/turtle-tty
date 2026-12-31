@@ -1,6 +1,11 @@
 //! The Windows plumbing: pipe name, the security descriptor (current user
 //! + SYSTEM + Administrators only), the token file, randomness.
 
+#![expect(
+    clippy::as_conversions,
+    reason = "Win32 security descriptors require typed pointer casts and DWORD sizes."
+)]
+
 use std::ffi::c_void;
 use std::path::PathBuf;
 
@@ -71,7 +76,7 @@ pub fn new_session_id() -> String {
         // on the same id length are vanishingly unlikely to collide.
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.subsec_nanos() as u64 ^ d.as_secs())
+            .map(|d| u64::from(d.subsec_nanos()) ^ d.as_secs())
             .unwrap_or(0);
         return format!("{nanos:08x}");
     }
@@ -254,7 +259,7 @@ pub(crate) fn write_secure_file(path: &std::path::Path, text: &str) -> Result<()
     drop_security_descriptor(&mut sa);
     let file =
         file.map_err(|e| IpcError::internal(format!("cannot create {}: {e}", path.display())))?;
-    let write = (|| {
+    let write = {
         let bytes = text.as_bytes();
         let mut written = 0u32;
         // SAFETY: `file` is a valid handle and `bytes` outlives the call.
@@ -262,7 +267,7 @@ pub(crate) fn write_secure_file(path: &std::path::Path, text: &str) -> Result<()
             WriteFile(file, Some(bytes), Some(&mut written), None)
                 .map_err(|e| IpcError::internal(format!("cannot write {}: {e}", path.display())))
         }
-    })();
+    };
     // SAFETY: `file` is a valid handle from CreateFileW.
     unsafe {
         let _ = CloseHandle(file);
@@ -321,6 +326,12 @@ fn drop_security_descriptor(sa: &mut windows::Win32::Security::SECURITY_ATTRIBUT
 /// ever passed to handle APIs (which the OS synchronises); nothing here
 /// dereferences it.
 pub(crate) struct SendHandle(pub windows::Win32::Foundation::HANDLE);
+
+impl SendHandle {
+    pub(crate) fn into_raw(self) -> windows::Win32::Foundation::HANDLE {
+        self.0
+    }
+}
 // SAFETY: HANDLE is an opaque process-wide value; all uses go through
 // Win32 calls that are safe from any thread that owns the handle.
 unsafe impl Send for SendHandle {}

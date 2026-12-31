@@ -49,10 +49,10 @@ impl Utf8Decoder {
         };
         if self.need == 0 {
             match b {
-                0x00..=0x7F => return (Decoded::Char(b as u32), 1),
+                0x00..=0x7F => return (Decoded::Char(u32::from(b)), 1),
                 0xC2..=0xDF => {
                     self.need = 1;
-                    self.cp = (b & 0x1F) as u32;
+                    self.cp = u32::from(b & 0x1F);
                     self.lo = 0x80;
                     self.hi = 0xBF;
                 }
@@ -64,7 +64,7 @@ impl Utf8Decoder {
                 }
                 0xE1..=0xEC | 0xEE..=0xEF => {
                     self.need = 2;
-                    self.cp = (b & 0x0F) as u32;
+                    self.cp = u32::from(b & 0x0F);
                     self.lo = 0x80;
                     self.hi = 0xBF;
                 }
@@ -82,7 +82,7 @@ impl Utf8Decoder {
                 }
                 0xF1..=0xF3 => {
                     self.need = 3;
-                    self.cp = (b & 0x07) as u32;
+                    self.cp = u32::from(b & 0x07);
                     self.lo = 0x80;
                     self.hi = 0xBF;
                 }
@@ -106,7 +106,7 @@ impl Utf8Decoder {
         // Only the first continuation byte is range-checked.
         self.lo = 0x80;
         self.hi = 0xBF;
-        self.cp = (self.cp << 6) | (b & 0x3F) as u32;
+        self.cp = (self.cp << 6) | u32::from(b & 0x3F);
         self.need -= 1;
         if self.need != 0 {
             return (Decoded::Incomplete, 1);
@@ -253,6 +253,6 @@ mod tests {
         let mut d = Utf8Decoder::default();
         assert_eq!(d.next(b"\xE4"), (Decoded::Incomplete, 1));
         assert_eq!(d.next(b"x"), (Decoded::Invalid, 0));
-        assert_eq!(d.next(b"x"), (Decoded::Char(b'x' as u32), 1));
+        assert_eq!(d.next(b"x"), (Decoded::Char(u32::from(b'x')), 1));
     }
 }

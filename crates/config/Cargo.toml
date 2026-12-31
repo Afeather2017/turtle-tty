@@ -5,6 +5,9 @@ edition.workspace = true
 publish.workspace = true
 description = "User configuration for turtle-tty: profiles, settings and storage"
 
+[lints]
+workspace = true
+
 [dependencies]
 turtle-tty-theme = { workspace = true }
 serde = { workspace = true }

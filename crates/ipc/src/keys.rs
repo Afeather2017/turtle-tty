@@ -107,10 +107,10 @@ pub fn parse_key_stroke(text: &str) -> Result<KeyStroke, String> {
         shift: false,
         alt: false,
     };
-    let parts: Vec<&str> = text.split('+').collect();
-    for (i, part) in parts.iter().enumerate() {
+    let mut parts = text.split('+').peekable();
+    while let Some(part) = parts.next() {
         let part = part.trim();
-        let last = i + 1 == parts.len();
+        let last = parts.peek().is_none();
         let lower = part.to_ascii_lowercase();
         if !last {
             // Every part before the last one must be a modifier.

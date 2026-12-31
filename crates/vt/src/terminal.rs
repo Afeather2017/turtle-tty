@@ -405,7 +405,11 @@ fn write_ascii(cells: &mut [Cell], bytes: &[u8], template: Cell) {
     debug_assert_eq!(cells.len(), bytes.len());
     #[cfg(target_arch = "x86_64")]
     {
-        use std::arch::x86_64::*;
+        use std::arch::x86_64::{
+            __m128i, _mm_cvtsi32_si128, _mm_loadu_si128, _mm_or_si128, _mm_setzero_si128,
+            _mm_storeu_si128, _mm_unpackhi_epi32, _mm_unpackhi_epi64, _mm_unpacklo_epi16,
+            _mm_unpacklo_epi32, _mm_unpacklo_epi64, _mm_unpacklo_epi8,
+        };
         const {
             assert!(std::mem::size_of::<Cell>() == 16 && std::mem::offset_of!(Cell, ch) == 0);
         }
@@ -420,10 +424,10 @@ fn write_ascii(cells: &mut [Cell], bytes: &[u8], template: Cell) {
                 return expand_ascii_ssse3(cells, bytes, attrs);
             }
             // Expand four consecutive bytes to four cells with one source load.
-            let mut dst = cells.chunks_exact_mut(4);
-            let mut src = bytes.chunks_exact(4);
-            for (chunk, b) in dst.by_ref().zip(src.by_ref()) {
-                let word = i32::from_ne_bytes([b[0], b[1], b[2], b[3]]);
+            let (dst, dst_tail) = cells.as_chunks_mut::<4>();
+            let (src, src_tail) = bytes.as_chunks::<4>();
+            for (chunk, b) in dst.iter_mut().zip(src) {
+                let word = i32::from_ne_bytes(*b);
                 let lanes = _mm_cvtsi32_si128(word);
                 let lanes = _mm_unpacklo_epi8(lanes, _mm_setzero_si128());
                 let lanes = _mm_unpacklo_epi16(lanes, _mm_setzero_si128());
@@ -445,7 +449,7 @@ fn write_ascii(cells: &mut [Cell], bytes: &[u8], template: Cell) {
                     _mm_or_si128(attrs, _mm_unpackhi_epi64(hi, zero)),
                 );
             }
-            for (cell, &b) in dst.into_remainder().iter_mut().zip(src.remainder()) {
+            for (cell, &b) in dst_tail.iter_mut().zip(src_tail) {
                 let value = _mm_or_si128(attrs, _mm_cvtsi32_si128(i32::from(b)));
                 _mm_storeu_si128(std::ptr::from_mut(cell).cast(), value);
             }
@@ -454,7 +458,7 @@ fn write_ascii(cells: &mut [Cell], bytes: &[u8], template: Cell) {
     #[cfg(not(target_arch = "x86_64"))]
     for (cell, &b) in cells.iter_mut().zip(bytes) {
         *cell = Cell {
-            ch: b as char,
+            ch: char::from(b),
             ..template
         };
     }
@@ -465,13 +469,16 @@ fn write_ascii(cells: &mut [Cell], bytes: &[u8], template: Cell) {
 #[cfg(target_arch = "x86_64")]
 #[target_feature(enable = "ssse3")]
 unsafe fn expand_ascii_ssse3(cells: &mut [Cell], bytes: &[u8], attrs: std::arch::x86_64::__m128i) {
-    use std::arch::x86_64::*;
+    use std::arch::x86_64::{
+        __m128i, _mm_cvtsi32_si128, _mm_loadl_epi64, _mm_or_si128, _mm_set_epi32, _mm_shuffle_epi8,
+        _mm_storeu_si128,
+    };
     // SAFETY: as in write_ascii, the low byte of the scalar is the only
     // lane written on top of the zero-codepoint template.
     unsafe {
-        let mut dst = cells.chunks_exact_mut(8);
-        let mut src = bytes.chunks_exact(8);
-        for (chunk, b) in dst.by_ref().zip(src.by_ref()) {
+        let (dst, dst_tail) = cells.as_chunks_mut::<8>();
+        let (src, src_tail) = bytes.as_chunks::<8>();
+        for (chunk, b) in dst.iter_mut().zip(src) {
             let word = _mm_loadl_epi64(b.as_ptr().cast());
             let ptr = chunk.as_mut_ptr().cast::<__m128i>();
             for i in 0..8 {
@@ -480,7 +487,7 @@ unsafe fn expand_ascii_ssse3(cells: &mut [Cell], bytes: &[u8], attrs: std::arch:
                 _mm_storeu_si128(ptr.add(i), _mm_or_si128(attrs, ch));
             }
         }
-        for (cell, &b) in dst.into_remainder().iter_mut().zip(src.remainder()) {
+        for (cell, &b) in dst_tail.iter_mut().zip(src_tail) {
             let v = _mm_or_si128(attrs, _mm_cvtsi32_si128(b.into()));
             _mm_storeu_si128(std::ptr::from_mut(cell).cast(), v);
         }
@@ -494,7 +501,10 @@ fn ascii_run(bytes: &[u8]) -> usize {
     let mut i = 0;
     #[cfg(target_arch = "x86_64")]
     {
-        use std::arch::x86_64::*;
+        use std::arch::x86_64::{
+            _mm_cmpeq_epi8, _mm_cmplt_epi8, _mm_loadu_si128, _mm_movemask_epi8, _mm_or_si128,
+            _mm_set1_epi8,
+        };
         // SAFETY: each unaligned load stays within bytes, and every
         // x86-64 processor supports the SSE2 intrinsics used here.
         unsafe {
@@ -753,10 +763,11 @@ impl Terminal {
         self.screen.set_alternate(false);
         self.screen.clear_everything();
         self.screen.set_sync_active(false);
-        let mut cursor = crate::Cursor::default();
-        cursor.blinking = true;
-        cursor.visible = true;
-        self.screen.cursor = cursor;
+        self.screen.cursor = crate::Cursor {
+            blinking: true,
+            visible: true,
+            ..Default::default()
+        };
     }
 
     // ---- input encoding ----------------------------------------------------
@@ -931,7 +942,7 @@ impl Terminal {
         while i < bytes.len() {
             let b = bytes[i];
             if self.state == State::Ground && !dec.pending() {
-                if b >= 0x20 && b < 0x7F {
+                if (0x20..0x7F).contains(&b) {
                     // The hot path: a run of plain ASCII with no character set
                     // in the way goes straight into the grid.
                     if self.charsets.is_plain() {
@@ -998,7 +1009,7 @@ impl Terminal {
             }
             if !dec.pending() && b < 0x80 {
                 i += 1;
-                self.process_char(b as u32);
+                self.process_char(u32::from(b));
                 continue;
             }
             let (got, used) = dec.next(&bytes[i..]);
@@ -1034,7 +1045,7 @@ impl Terminal {
         let pen = self.pen;
         let spacer = Cell::new('\0', pen.fg, pen.bg, pen.attrs.union(Attrs::SPACER));
         let mut end = start;
-        for triplet in bytes.chunks_exact(3).take(room) {
+        for triplet in bytes.as_chunks::<3>().0.iter().take(room) {
             let (a, b, c) = (triplet[0], triplet[1], triplet[2]);
             if !(0xe4..=0xe9).contains(&a)
                 || b & 0xc0 != 0x80
@@ -1332,10 +1343,10 @@ impl Terminal {
         };
         if !base.is_wide() && width == 2 && self.screen.cols >= 2 {
             let tail = line.extra(x).unwrap_or("").to_owned();
-            self.screen
-                .live_line_mut(row)
-                .unwrap()
-                .write(x, Cell::BLANK);
+            let Some(line) = self.screen.live_line_mut(row) else {
+                return false;
+            };
+            line.write(x, Cell::BLANK);
             self.screen.cursor.col = x;
             self.pending_wrap = false;
             if x + 1 == self.screen.cols && !self.modes.autowrap {
@@ -1415,7 +1426,7 @@ impl Terminal {
             0x07 => self.events.push(Event::Bell),
             0x08 => self.cursor_left(1),
             0x09 => self.tab_forward(1),
-            0x0A | 0x0B | 0x0C => {
+            0x0A..=0x0C => {
                 self.index();
                 if self.modes.linefeed_newline {
                     self.screen.cursor.col = 0;
@@ -1702,12 +1713,10 @@ impl Terminal {
         } else {
             let mut window: Vec<Slot> = screen.lines.drain(t..b + 1).collect();
             window.rotate_right(n);
-            for k in 0..n {
-                let mut slot = window[k].take();
+            for slot in window.iter_mut().take(n) {
                 let id = screen.fresh_id();
                 slot.drop_images(&mut screen.images);
                 slot.reuse(cols, id);
-                window[k] = slot;
             }
             for (k, slot) in window.into_iter().enumerate() {
                 screen.lines.insert(t + k, slot);
@@ -1866,7 +1875,7 @@ impl Terminal {
     pub(crate) fn erase_chars(&mut self, n: u32) {
         let (row, col) = (self.screen.cursor.row, self.screen.cursor.col);
         let cols = self.screen.cols;
-        let end = (col as u32 + n).min(u32::from(cols)) as u16;
+        let end = (u32::from(col) + n).min(u32::from(cols)) as u16;
         if end > col {
             self.erase_in_row(row, col..end, false);
         }

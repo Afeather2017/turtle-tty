@@ -4,8 +4,12 @@ use std::sync::LazyLock;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
+#[expect(
+    clippy::expect_used,
+    reason = "The Unicode property pattern is a source constant."
+)]
 static PRESENTATION: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"\p{Emoji_Presentation}").unwrap());
+    LazyLock::new(|| Regex::new(r"\p{Emoji_Presentation}").expect("valid emoji property"));
 
 pub fn clusters(text: &str) -> impl Iterator<Item = &str> {
     text.graphemes(true)

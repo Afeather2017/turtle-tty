@@ -16,7 +16,7 @@ pub fn blend(fg: u32, bg: u32, alpha: f32) -> u32 {
 
 /// sRGB channel to linear light (the WCAG formula).
 fn linear(channel: u32) -> f64 {
-    let c = (channel & 0xFF) as f64 / 255.0;
+    let c = f64::from(channel & 0xFF) / 255.0;
     if c <= 0.04045 {
         c / 12.92
     } else {
@@ -41,7 +41,7 @@ pub fn contrast_ratio(a: u32, b: u32) -> f64 {
 /// white and towards black) and keeping the one that needs less blending.
 /// Returns `fg` unchanged when it already qualifies or `minimum <= 1.0`.
 pub fn ensure_contrast(fg: u32, bg: u32, minimum: f32) -> u32 {
-    let minimum = minimum.max(1.0) as f64;
+    let minimum = f64::from(minimum.max(1.0));
     if minimum <= 1.0 || contrast_ratio(fg, bg) >= minimum {
         return fg;
     }

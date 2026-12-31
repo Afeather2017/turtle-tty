@@ -3,6 +3,11 @@
 //! Run with:
 //!   cargo test --release -p turtle-tty-vt -- --ignored bench --nocapture
 
+#![expect(
+    clippy::as_conversions,
+    reason = "Throughput measurements use floating-point byte counts."
+)]
+
 use std::time::Instant;
 use turtle_tty_vt::Terminal;
 

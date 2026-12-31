@@ -77,7 +77,7 @@ fn get(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
     let loaded = Config::load_from(&config_file()).map_err(|e| CliError::error(format!("{e}")))?;
     let value =
         serde_json::to_value(&loaded.config).map_err(|e| CliError::error(format!("{e}")))?;
-    let candidates = [key.to_string(), format!("general.{key}")];
+    let candidates = [key.clone(), format!("general.{key}")];
     let mut found: Option<&serde_json::Value> = None;
     for candidate in &candidates {
         let mut cursor = Some(&value);
@@ -115,11 +115,9 @@ fn get(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
 /// `config set KEY VALUE` — [general] keys only (profiles go through
 /// `profile set`).
 fn set(link: &mut dyn IpcLink, args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
-    let rest = args.positional_from(2);
-    if rest.len() != 2 {
+    let [key, value] = args.positional_from(2) else {
         return Err(CliError::usage("usage: turtle-tty config set KEY VALUE"));
-    }
-    let (key, value) = (rest[0].as_str(), rest[1].as_str());
+    };
     let path = config_file();
     ConfigStore::set_general_value(&path, key, value)
         .map_err(|e| CliError::error(format!("{e}")))?;

@@ -1,3 +1,9 @@
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    reason = "Encoded lengths are bounded by the image size limit."
+)]
+
 use crate::{args::Args, CliError};
 use std::{
     fs::File,

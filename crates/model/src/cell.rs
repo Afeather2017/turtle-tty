@@ -1,3 +1,8 @@
+#![expect(
+    clippy::as_conversions,
+    reason = "Packing and unpacking the four 32-bit cell fields uses explicit truncation."
+)]
+
 use core::fmt;
 
 use crate::{Attrs, Color};
@@ -62,9 +67,9 @@ impl Cell {
     /// their bits are equal; this exists so callers can hash cells quickly.
     pub fn to_bits(self) -> u128 {
         ((self.ch as u128) << 96)
-            | ((self.fg.to_bits() as u128) << 64)
-            | ((self.bg.to_bits() as u128) << 32)
-            | self.attrs.to_bits() as u128
+            | (u128::from(self.fg.to_bits()) << 64)
+            | (u128::from(self.bg.to_bits()) << 32)
+            | u128::from(self.attrs.to_bits())
     }
 
     pub fn from_bits(bits: u128) -> Cell {
@@ -140,6 +145,6 @@ mod tests {
         ] {
             assert_eq!(Cell::from_bits(c.to_bits()), c);
         }
-        assert_eq!(Cell::BLANK.to_bits(), (b' ' as u128) << 96);
+        assert_eq!(Cell::BLANK.to_bits(), u128::from(b' ') << 96);
     }
 }

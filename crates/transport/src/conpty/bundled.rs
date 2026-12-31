@@ -118,7 +118,10 @@ fn install(path: &Path, bytes: &[u8]) -> io::Result<File> {
     }
     // Publish whole files, including when two GUI/CLI processes start at
     // once. A peer may already have installed and locked the same image.
-    let mut temp = tempfile::NamedTempFile::new_in(path.parent().expect("cache directory"))?;
+    let dir = path
+        .parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "missing cache directory"))?;
+    let mut temp = tempfile::NamedTempFile::new_in(dir)?;
     temp.write_all(bytes)?;
     let result = temp.into_temp_path().persist(path);
     verified().map_err(|e| result.err().map_or(e, |err| err.error))

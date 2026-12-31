@@ -330,7 +330,7 @@ impl Terminal {
     ) -> Option<u64> {
         let (cw, ch) = match self.cell_px {
             (0, _) | (_, 0) => (8, 16),
-            (x, y) => (x as u64, y as u64),
+            (x, y) => (u64::from(x), u64::from(y)),
         };
         let wrap = !layout.keep_cursor && self.pending_wrap && self.modes.autowrap;
         let col = if wrap { 0 } else { self.screen.cursor.col };

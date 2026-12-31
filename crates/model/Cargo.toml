@@ -5,6 +5,9 @@ edition.workspace = true
 publish.workspace = true
 description = "Terminal grid data model shared by the turtle-tty emulator, renderer and tooling"
 
+[lints]
+workspace = true
+
 [dependencies]
 serde = { workspace = true }
 

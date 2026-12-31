@@ -53,7 +53,7 @@ impl Mods {
 
     /// The xterm modifier parameter: shift = 1, alt = 2, ctrl = 4.
     pub fn param(self) -> u8 {
-        self.shift as u8 + 2 * self.alt as u8 + 4 * self.ctrl as u8
+        u8::from(self.shift) + 2 * u8::from(self.alt) + 4 * u8::from(self.ctrl)
     }
 }
 

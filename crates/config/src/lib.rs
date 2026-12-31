@@ -567,7 +567,7 @@ impl Config {
             }
         }
         if let Some(size) = self.general.font_size {
-            if !(size > 0.0) {
+            if size.is_nan() || size <= 0.0 {
                 issues.push(ConfigIssue {
                     path: "general.font_size".into(),
                     message: format!("font size must be > 0, got {size}"),
@@ -584,7 +584,7 @@ impl Config {
                 });
             }
             if let Some(size) = profile.font_size {
-                if !(size > 0.0) {
+                if size.is_nan() || size <= 0.0 {
                     issues.push(ConfigIssue {
                         path: format!("{path}.font_size"),
                         message: format!("font size must be > 0, got {size}"),

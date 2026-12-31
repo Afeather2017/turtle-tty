@@ -48,7 +48,7 @@ pub fn handle_request(backend: &mut dyn Backend, request: &Request) -> Response 
                 trailing_blank_rows: *trailing_blank_rows,
             };
             match backend.capture(session, &opts) {
-                Ok(data) => Response::ok(&CaptureResult::new(session.clone(), data)),
+                Ok(data) => Response::ok(CaptureResult::new(session.clone(), data)),
                 Err(e) => Response::err(&e),
             }
         }
@@ -82,7 +82,7 @@ pub fn handle_request(backend: &mut dyn Backend, request: &Request) -> Response 
                 ));
             }
             match backend.send(session, &input) {
-                Ok(()) => Response::ok(&()),
+                Ok(()) => Response::ok(()),
                 Err(e) => Response::err(&e),
             }
         }
@@ -101,23 +101,23 @@ pub fn handle_request(backend: &mut dyn Backend, request: &Request) -> Response 
             cols,
             rows,
         } => match backend.resize(session, *cols, *rows) {
-            Ok(()) => Response::ok(&()),
+            Ok(()) => Response::ok(()),
             Err(e) => Response::err(&e),
         },
         Request::Close { session } => match backend.close(session) {
-            Ok(()) => Response::ok(&()),
+            Ok(()) => Response::ok(()),
             Err(e) => Response::err(&e),
         },
         Request::Quit => {
             backend.quit();
-            Response::ok(&())
+            Response::ok(())
         }
         Request::SetTheme { name } => match backend.set_theme(name.as_deref()) {
             Ok(info) => Response::ok(&info),
             Err(e) => Response::err(&e),
         },
         Request::ReloadConfig => match backend.reload_config() {
-            Ok(()) => Response::ok(&()),
+            Ok(()) => Response::ok(()),
             Err(e) => Response::err(&e),
         },
     }

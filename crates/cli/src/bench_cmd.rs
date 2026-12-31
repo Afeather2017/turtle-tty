@@ -1,6 +1,13 @@
 //! `turtle-tty bench parse` — feed generated streams through the VT
 //! emulator and report throughput.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "The benchmark generates bounded samples and converts byte counts to throughput."
+)]
+
 use std::io::Write;
 use std::time::Instant;
 

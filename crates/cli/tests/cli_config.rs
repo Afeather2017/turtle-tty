@@ -52,7 +52,7 @@ fn config_path_show_get_set_validate() {
     let (code, out, err) = run_cli(&link, &["config", "path"]);
     assert_eq!(code, 0, "{err}");
     assert!(out.contains("config.toml"), "{out}");
-    assert!(out.contains(&guard.dir.to_string_lossy().as_ref()), "{out}");
+    assert!(out.contains(guard.dir.to_string_lossy().as_ref()), "{out}");
 
     // show on a missing file -> defaults with a note
     let (code, out, _) = run_cli(&link, &["config", "show"]);

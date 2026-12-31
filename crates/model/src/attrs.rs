@@ -17,16 +17,12 @@ pub enum Underline {
 impl Underline {
     /// The single [`Attrs`] bit that selects this underline style.
     pub const fn attrs(self) -> Attrs {
-        Attrs(1 << (3 + self.bit_index()))
-    }
-
-    const fn bit_index(self) -> u32 {
         match self {
-            Underline::Single => 0,
-            Underline::Double => 1,
-            Underline::Curly => 2,
-            Underline::Dotted => 3,
-            Underline::Dashed => 4,
+            Underline::Single => Attrs::UNDERLINE,
+            Underline::Double => Attrs::DOUBLE_UNDERLINE,
+            Underline::Curly => Attrs::CURLY_UNDERLINE,
+            Underline::Dotted => Attrs::DOTTED_UNDERLINE,
+            Underline::Dashed => Attrs::DASHED_UNDERLINE,
         }
     }
 }

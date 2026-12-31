@@ -1,6 +1,12 @@
 //! The GUI-driving commands: ping/sessions/open/capture/send/wait/resize/
 //! close/quit.
 
+#![expect(
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "Commands check positional argument counts and numeric ranges before use."
+)]
+
 use std::io::Write;
 
 use turtle_tty_ipc::{CaptureFormat, CaptureOptions, Request, Response, SessionInfo};

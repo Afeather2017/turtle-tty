@@ -4,6 +4,11 @@
 //!
 //! Each integration test binary compiles this module separately, so some
 //! helpers are unused in some binaries.
+
+#![expect(
+    clippy::expect_used,
+    reason = "IPC fixtures require a temporary directory and a running test server."
+)]
 #![allow(dead_code)]
 
 use std::path::PathBuf;

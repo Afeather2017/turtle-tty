@@ -38,6 +38,12 @@ pub const VK_F24: u32 = 0x87;
 /// The `Key` for every virtual key that maps to a non-character key
 /// (arrows, F-keys, editing keys). Character-producing keys return `None`
 /// — their char comes from `ToUnicode`/`WM_CHAR`.
+#[expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "Each match arm bounds the virtual-key offset before conversion or lookup."
+)]
 pub fn vk_to_key(vk: u32) -> Option<Key> {
     match vk {
         VK_BACK => Some(Key::Backspace),
@@ -206,7 +212,7 @@ mod tests {
         let shifted = encode_press(VK_UP, shift, None, false, app, false, false).expect("encodes");
         assert_eq!(&shifted[..2], &[0x1B, b'[']);
         assert_eq!(shifted.last(), Some(&b'A'));
-        assert!(shifted.windows(3).any(|w| w == [b'1', b';', b'2']));
+        assert!(shifted.windows(3).any(|w| w == *b"1;2"));
     }
 
     #[test]

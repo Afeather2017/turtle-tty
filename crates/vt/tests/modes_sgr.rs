@@ -195,42 +195,42 @@ fn bce_uses_the_pen_background() {
 #[test]
 fn decscnm_reverse_video() {
     let t = &mut sized(10, 3);
-    assert_eq!(t.modes().reverse_video, false);
+    assert!(!t.modes().reverse_video);
     feed(t, b"\x1b[?5h");
-    assert_eq!(t.modes().reverse_video, true);
+    assert!(t.modes().reverse_video);
     feed(t, b"\x1b[?5l");
-    assert_eq!(t.modes().reverse_video, false);
+    assert!(!t.modes().reverse_video);
     // DECSTR resets it.
     feed(t, b"\x1b[?5h\x1b[!p");
-    assert_eq!(t.modes().reverse_video, false);
+    assert!(!t.modes().reverse_video);
 }
 
 #[test]
 fn decckm_and_keypad() {
     let t = &mut sized(10, 3);
     feed(t, b"\x1b[?1h");
-    assert_eq!(t.modes().application_cursor_keys, true);
+    assert!(t.modes().application_cursor_keys);
     feed(t, b"\x1b[?1l");
-    assert_eq!(t.modes().application_cursor_keys, false);
+    assert!(!t.modes().application_cursor_keys);
     feed(t, b"\x1b=");
-    assert_eq!(t.modes().application_keypad, true);
+    assert!(t.modes().application_keypad);
     feed(t, b"\x1b>");
-    assert_eq!(t.modes().application_keypad, false);
+    assert!(!t.modes().application_keypad);
 }
 
 #[test]
 fn cursor_visibility_and_blink() {
     let t = &mut sized(10, 3);
     feed(t, b"\x1b[?25l");
-    assert_eq!(t.screen().cursor().visible, false);
-    assert_eq!(t.modes().cursor_visible, false);
+    assert!(!t.screen().cursor().visible);
+    assert!(!t.modes().cursor_visible);
     feed(t, b"\x1b[?25h");
-    assert_eq!(t.screen().cursor().visible, true);
+    assert!(t.screen().cursor().visible);
     feed(t, b"\x1b[?12l");
-    assert_eq!(t.screen().cursor().blinking, false);
-    assert_eq!(t.modes().cursor_blink, false);
+    assert!(!t.screen().cursor().blinking);
+    assert!(!t.modes().cursor_blink);
     feed(t, b"\x1b[?12h");
-    assert_eq!(t.screen().cursor().blinking, true);
+    assert!(t.screen().cursor().blinking);
 }
 
 #[test]
@@ -276,19 +276,15 @@ fn mouse_modes() {
     assert_eq!(t.modes().mouse, MouseMode::None);
     // Encodings are sticky flags.
     feed(t, b"\x1b[?1006h");
-    assert_eq!(t.modes().sgr_mouse, true);
+    assert!(t.modes().sgr_mouse);
     feed(t, b"\x1b[?1015h\x1b[?1005h");
-    assert_eq!(t.modes().utf8_mouse, true);
-    assert_eq!(
-        t.modes().urxvt_mouse,
-        false,
+    assert!(t.modes().utf8_mouse);
+    assert!(
+        !t.modes().urxvt_mouse,
         "the encodings are mutually exclusive"
     );
     feed(t, b"\x1b[?1006l\x1b[?1015l\x1b[?1005l");
-    assert_eq!(
-        t.modes().sgr_mouse || t.modes().urxvt_mouse || t.modes().utf8_mouse,
-        false
-    );
+    assert!(!(t.modes().sgr_mouse || t.modes().urxvt_mouse || t.modes().utf8_mouse));
 }
 
 #[test]
@@ -296,12 +292,12 @@ fn alternate_screen_round_trip() {
     let t = &mut sized(10, 3);
     feed(t, b"\x1b[2;1Hmain\x1b[1;1H\x1b[s"); // primary content, cursor saved
     feed(t, b"\x1b[?1049h");
-    assert_eq!(t.screen().is_alternate(), true);
+    assert!(t.screen().is_alternate());
     assert_eq!(t.screen().text(), "", "the alternate screen starts blank");
     feed(t, b"\x1b[1;1Halt\x1b[2;1Hstuff");
     assert_screen(t, &["alt", "stuff"]);
     feed(t, b"\x1b[?1049l");
-    assert_eq!(t.screen().is_alternate(), false);
+    assert!(!t.screen().is_alternate());
     assert_eq!(row(t, 1), "main", "the primary screen is restored");
     assert_eq!(
         (t.screen().cursor().row, t.screen().cursor().col),
@@ -316,12 +312,12 @@ fn alternate_screen_round_trip() {
     feed(t, b"\x1b[?47l");
     // 47 switches without saving: the alt screen kept the changes while
     // active and the primary screen still shows "main".
-    assert_eq!(t.screen().is_alternate(), false);
+    assert!(!t.screen().is_alternate());
     assert_eq!(row(t, 0), "main");
     // 1047 clears the alt screen on exit; 1048 is save/restore only.
     let t = &mut sized(10, 3);
     feed(t, b"\x1b[?1047h\x1b[1;1Halt\x1b[?1047l");
-    assert_eq!(t.screen().is_alternate(), false);
+    assert!(!t.screen().is_alternate());
     let t = &mut sized(10, 3);
     feed(t, b"\x1b[3;3H\x1b7\x1b[?1048l");
     assert_eq!(
@@ -352,32 +348,29 @@ fn deccolm_clears_and_homes() {
 fn synchronized_output() {
     let t = &mut sized(20, 3);
     feed(t, b"\x1b[?2026h");
-    assert_eq!(t.screen().frame_info().sync_active, true);
+    assert!(t.screen().frame_info().sync_active);
     feed(t, b"partial frame");
-    assert_eq!(
+    assert!(
         t.screen().frame_info().sync_active,
-        true,
         "still open while painting"
     );
     feed(t, b"\x1b[?2026l");
-    assert_eq!(t.screen().frame_info().sync_active, false);
+    assert!(!t.screen().frame_info().sync_active);
     assert_eq!(row(t, 0), "partial frame");
     // The 150 ms safety timeout in tick().
     let t = &mut Terminal::new(10, 3, 0);
     feed(t, b"\x1b[?2026h");
     let mut replies = Vec::new();
     t.tick(1000, &mut replies);
-    assert_eq!(t.screen().frame_info().sync_active, true);
+    assert!(t.screen().frame_info().sync_active);
     t.tick(1149, &mut replies);
-    assert_eq!(
+    assert!(
         t.screen().frame_info().sync_active,
-        true,
         "149 ms has not elapsed yet"
     );
     t.tick(1150, &mut replies);
-    assert_eq!(
-        t.screen().frame_info().sync_active,
-        false,
+    assert!(
+        !t.screen().frame_info().sync_active,
         "the safety timeout fired at 150 ms"
     );
 }
@@ -385,11 +378,11 @@ fn synchronized_output() {
 #[test]
 fn bracketed_paste_mode_flag() {
     let t = &mut sized(10, 3);
-    assert_eq!(t.modes().bracketed_paste, false);
+    assert!(!t.modes().bracketed_paste);
     feed(t, b"\x1b[?2004h");
-    assert_eq!(t.modes().bracketed_paste, true);
+    assert!(t.modes().bracketed_paste);
     feed(t, b"\x1b[?2004l");
-    assert_eq!(t.modes().bracketed_paste, false);
+    assert!(!t.modes().bracketed_paste);
 }
 
 #[test]
@@ -397,7 +390,7 @@ fn unknown_modes_are_ignored() {
     let t = &mut sized(10, 3);
     feed(t, b"\x1b[?7777h\x1b[?7777l\x1b[42h\x1b[42l\x1b[=5h");
     // Nothing changed; the stream stays in sync.
-    assert_eq!(t.modes().bracketed_paste, false);
+    assert!(!t.modes().bracketed_paste);
     feed(t, b"ok");
     assert_eq!(row(t, 0), "ok");
 }
@@ -413,8 +406,8 @@ fn decstr_and_ris_differences() {
     feed(t, b"\x1bc");
     assert_eq!(t.screen().text(), "", "RIS clears the screen");
     assert_eq!(t.screen().history_len(), 0, "RIS clears the scrollback");
-    assert_eq!(t.modes().bracketed_paste, false, "RIS resets modes");
+    assert!(!t.modes().bracketed_paste, "RIS resets modes");
     // RIS switches back from the alternate screen.
     feed(t, b"\x1b[?1049h\x1bc");
-    assert_eq!(t.screen().is_alternate(), false);
+    assert!(!t.screen().is_alternate());
 }

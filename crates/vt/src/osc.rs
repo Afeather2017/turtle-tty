@@ -145,9 +145,8 @@ impl Terminal {
         }
         // 1 MiB decoded; the base64 text is longer, and the OSC body cap
         // already bounds it.
-        match base64::decode(data, 1024 * 1024) {
-            Some(bytes) => self.push_event(Event::SetClipboard(bytes)),
-            None => {}
+        if let Some(bytes) = base64::decode(data, 1024 * 1024) {
+            self.push_event(Event::SetClipboard(bytes));
         }
     }
 

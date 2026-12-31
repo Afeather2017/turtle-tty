@@ -90,15 +90,15 @@ impl Chord {
             "DELETE" | "DEL" => 46,
             "=" | "PLUS" => 0xbb,
             "-" | "MINUS" => 0xbd,
-            key if key.len() == 1 && key.as_bytes()[0].is_ascii_alphanumeric() => {
-                key.as_bytes()[0] as u32
-            }
-            key => key
-                .strip_prefix('F')
-                .and_then(|n| n.parse::<u32>().ok())
-                .filter(|n| (1..=24).contains(n))
-                .map(|n| 111 + n)
-                .ok_or_else(|| format!("unknown key {key:?}"))?,
+            key => match key.as_bytes() {
+                [byte] if byte.is_ascii_alphanumeric() => u32::from(*byte),
+                _ => key
+                    .strip_prefix('F')
+                    .and_then(|n| n.parse::<u32>().ok())
+                    .filter(|n| (1..=24).contains(n))
+                    .and_then(|n| n.checked_add(111))
+                    .ok_or_else(|| format!("unknown key {key:?}"))?,
+            },
         };
         if result.alt && matches!(result.vk, 32 | 0x73) {
             return Err("Alt+Space and Alt+F4 are reserved by Windows".into());
@@ -143,6 +143,10 @@ impl TryFrom<Bindings> for Keys {
     }
 }
 impl Default for Keys {
+    #[expect(
+        clippy::expect_used,
+        reason = "Only the built-in shortcuts are parsed here."
+    )]
     fn default() -> Self {
         Bindings::new()
             .try_into()
@@ -163,9 +167,9 @@ impl Keys {
             .map(|(_, a)| *a)
     }
     pub fn label(&self, action: Shortcut) -> &str {
-        self.bindings[&action]
-            .split(',')
-            .next()
+        self.bindings
+            .get(&action)
+            .and_then(|label| label.split(',').next())
             .unwrap_or_default()
             .trim()
     }

@@ -4,6 +4,13 @@
 //! happens on the GUI thread. Per-pane reader threads push bytes into
 //! [`OutputPipe`]s. Startup and exit events arrive via the inbox.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "Win32 message handling translates packed parameters to grid and pixel coordinates."
+)]
+
 use std::cell::{Cell, RefCell};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
@@ -104,11 +111,11 @@ fn fill_rect(hdc: HDC, rect: RECT, rgb: u32) {
 }
 
 fn loword(lparam: LPARAM) -> i32 {
-    (lparam.0 & 0xFFFF) as u16 as i16 as i32
+    i32::from((lparam.0 & 0xFFFF) as u16 as i16)
 }
 
 fn hiword(lparam: LPARAM) -> i32 {
-    ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as i32
+    i32::from(((lparam.0 >> 16) & 0xFFFF) as u16 as i16)
 }
 
 fn dropped_path(hdrop: HDROP, index: u32) -> Option<String> {
@@ -382,7 +389,7 @@ impl App {
                 height,
                 None,
                 None,
-                Some(instance.into()),
+                Some(instance),
                 Some(std::ptr::from_ref(window).cast()),
             )
         };
@@ -701,7 +708,7 @@ impl App {
         opts: &CaptureOptions,
     ) -> Result<CaptureResult, IpcError> {
         let pane = self.session_mut(session)?;
-        let mut data = turtle_tty_ipc::capture_screen(&pane.terminal.screen(), opts);
+        let mut data = turtle_tty_ipc::capture_screen(pane.terminal.screen(), opts);
         data.exit = match &pane.state {
             PaneState::Exited { reason } => Some(reason.clone()),
             _ => pane
@@ -919,10 +926,10 @@ impl App {
                     pane.palette.set_default_bg(color);
                     palette_changed = true;
                 }
-                Event::RequestWindowResize { cols, rows } => {
-                    if self.check_size(cols, rows).is_ok() {
-                        self.resize_window_to(cols, rows);
-                    }
+                Event::RequestWindowResize { cols, rows }
+                    if self.check_size(cols, rows).is_ok() =>
+                {
+                    self.resize_window_to(cols, rows);
                 }
                 _ => {}
             }
@@ -1440,7 +1447,7 @@ impl App {
             let mut buf = [0u16; 8];
             let n = ToUnicode(vk, scancode, Some(&state), &mut buf, 0);
             if n == 1 {
-                char::from_u32(buf[0] as u32)
+                char::from_u32(u32::from(buf[0]))
             } else {
                 None
             }
@@ -1890,7 +1897,7 @@ impl App {
         let shift = keys & MK_SHIFT != 0;
         let cell = self.mouse_cell(x, y);
         let now = now_ms();
-        let dbl_ms = (unsafe { GetDoubleClickTime() }) as u64;
+        let dbl_ms = u64::from(unsafe { GetDoubleClickTime() });
         if now.saturating_sub(self.last_click_ms) <= dbl_ms && self.last_click_cell == Some(cell) {
             self.click_count = (self.click_count + 1).min(3);
         } else {
@@ -2137,7 +2144,7 @@ impl App {
                 unsafe {
                     let hdc = BeginPaint(self.hwnd, &mut ps);
                     ps.hdc = hdc;
-                    self.paint(&mut ps);
+                    self.paint(&ps);
                     let _ = EndPaint(self.hwnd, &ps);
                 }
                 Some(LRESULT(0))
@@ -2158,8 +2165,8 @@ impl App {
                 let mut rect = RECT {
                     left: 0,
                     top: 0,
-                    right: cw * MIN_COLS as i32,
-                    bottom: chh * MIN_ROWS as i32,
+                    right: cw * i32::from(MIN_COLS),
+                    bottom: chh * i32::from(MIN_ROWS),
                 };
                 // SAFETY: rect math + MINMAXINFO write for our window.
                 unsafe {
@@ -2757,7 +2764,7 @@ fn ipc_handle(app: &mut App, req: Request) -> Result<Response, IpcError> {
             enter,
         } => {
             app.ipc_send(&session, text, keys, enter)?;
-            Ok(Response::ok(&()))
+            Ok(Response::ok(()))
         }
         Request::Resize {
             session,
@@ -2765,27 +2772,31 @@ fn ipc_handle(app: &mut App, req: Request) -> Result<Response, IpcError> {
             rows,
         } => {
             app.resize_session(&session, cols, rows)?;
-            Ok(Response::ok(&()))
+            Ok(Response::ok(()))
         }
         Request::Close { session } => {
             app.session_mut(&session)?;
             app.request_quit();
-            Ok(Response::ok(&()))
+            Ok(Response::ok(()))
         }
         Request::Quit => {
             app.request_quit();
-            Ok(Response::ok(&()))
+            Ok(Response::ok(()))
         }
         Request::SetTheme { name } => Ok(Response::ok(&app.set_theme(name.as_deref())?)),
         Request::ReloadConfig => {
             app.reload_config()?;
-            Ok(Response::ok(&()))
+            Ok(Response::ok(()))
         }
         _ => Err(IpcError::bad_request("handled by the IPC layer")),
     }
 }
 
 /// Runs the GUI to completion (message loop) and returns the exit code.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "The public entry point takes ownership of startup options for the message loop."
+)]
 pub fn run_app(options: AppOptions, ready: Option<mpsc::Sender<isize>>) -> i32 {
     // SAFETY: opting into per-monitor-v2 DPI awareness before any window
     // or GDI object exists.

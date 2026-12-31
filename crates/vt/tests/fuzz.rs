@@ -1,6 +1,11 @@
 //! Robustness: malformed and random input must never panic, must leave the
 //! parser in sync, and `ESC c` must recover.
 
+#![expect(
+    clippy::as_conversions,
+    reason = "The generator deliberately takes part of each random word."
+)]
+
 mod common;
 
 use common::*;
@@ -46,7 +51,7 @@ fn one_megabyte_of_pseudo_random_bytes_never_panics() {
     assert_eq!(t.screen().history_len(), 0);
     assert_eq!(t.screen().cursor().row, 0);
     assert_eq!(t.screen().cursor().col, 0);
-    assert_eq!(t.modes().bracketed_paste, false);
+    assert!(!t.modes().bracketed_paste);
     // And the parser still works.
     feed(&mut t, b"hello");
     assert_eq!(row(&t, 0), "hello");
@@ -152,7 +157,7 @@ fn osc_interrupted_by_escape_stays_in_sync() {
     let t = &mut sized(10, 3);
     feed(t, b"\x1b]52;c;aGVSbG8"); // unterminated OSC with junk
     feed(t, b"\x1b[2J\x1b[Hok"); // ESC aborts the OSC; the CSI runs
-    assert_eq!(row(&t, 0), "ok");
+    assert_eq!(row(t, 0), "ok");
 }
 
 #[test]

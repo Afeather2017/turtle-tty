@@ -91,7 +91,7 @@ fn osc_palette_set_query_reset() {
     let t = &mut sized(10, 3);
     feed(t, b"\x1b]4;1;#ff0000\x1b\\");
     assert_eq!(t.palette_color(1), Color::rgb(0xff, 0, 0));
-    assert_eq!(t.screen().is_alternate(), false);
+    assert!(!t.screen().is_alternate());
     assert_events(
         t,
         &[Event::PaletteColor {

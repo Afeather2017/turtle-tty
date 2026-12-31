@@ -102,8 +102,8 @@ pub fn render_options(general: &General, look: &Look) -> RenderOptions {
             1.0
         },
         dpi: look.dpi,
-        pad_x: general.pad_x as i32,
-        pad_y: general.pad_y as i32,
+        pad_x: i32::from(general.pad_x),
+        pad_y: i32::from(general.pad_y),
     }
 }
 

@@ -2,6 +2,13 @@
 //! with `PATHEXT`, environment blocks, Windows command-line quoting, the OS
 //! build number and the account name.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "Win32 string and environment APIs use counted UTF-16 buffers and native sizes."
+)]
+
 use std::ffi::{OsStr, OsString};
 use std::io;
 use std::mem;
@@ -154,8 +161,10 @@ unsafe fn rtl_get_version() -> Option<OSVERSIONINFOW> {
     let ntdll = GetModuleHandleW(PCWSTR::from_raw(w!("ntdll.dll").as_ptr())).ok()?;
     let proc = GetProcAddress(ntdll, s!("RtlGetVersion"));
     let f: unsafe extern "system" fn(*mut OSVERSIONINFOW) -> i32 = mem::transmute(proc?);
-    let mut vi = OSVERSIONINFOW::default();
-    vi.dwOSVersionInfoSize = mem::size_of::<OSVERSIONINFOW>() as u32;
+    let mut vi = OSVERSIONINFOW {
+        dwOSVersionInfoSize: mem::size_of::<OSVERSIONINFOW>() as u32,
+        ..Default::default()
+    };
     if f(&mut vi) == 0 {
         Some(vi)
     } else {
@@ -172,14 +181,14 @@ pub(crate) fn build_env_block(overrides: &[(OsString, OsString)]) -> io::Result<
     let mut pairs: Vec<(Vec<u16>, Vec<u16>)> = current_env_pairs();
     for (name, value) in overrides {
         let name_w = wide(name.as_os_str());
-        if name_w.is_empty() || name_w[0] == b'=' as u16 {
+        if name_w.is_empty() || name_w[0] == u16::from(b'=') {
             continue;
         }
         let key = env_key(&name_w);
         pairs.retain(|(n, _)| env_key(n) != key);
         pairs.push((name_w, wide(value.as_os_str())));
     }
-    pairs.sort_by(|a, b| env_key(&a.0).cmp(&env_key(&b.0)));
+    pairs.sort_by_key(|a| env_key(&a.0));
 
     let mut block = Vec::with_capacity(
         pairs
@@ -190,7 +199,7 @@ pub(crate) fn build_env_block(overrides: &[(OsString, OsString)]) -> io::Result<
     );
     for (name, value) in &pairs {
         block.extend_from_slice(name);
-        block.push(b'=' as u16);
+        block.push(u16::from(b'='));
         block.extend_from_slice(value);
         block.push(0);
     }
@@ -203,7 +212,7 @@ fn env_key(name: &[u16]) -> Vec<u16> {
     name.iter()
         .map(|&c| {
             if c < 0x80 {
-                (c as u8).to_ascii_uppercase() as u16
+                u16::from((c as u8).to_ascii_uppercase())
             } else {
                 c
             }
@@ -233,7 +242,7 @@ fn current_env_pairs() -> Vec<(Vec<u16>, Vec<u16>)> {
                 }
                 let len = p.offset_from(start) as usize;
                 let entry = std::slice::from_raw_parts(start, len);
-                if let Some(eq) = entry.iter().position(|&c| c == b'=' as u16) {
+                if let Some(eq) = entry.iter().position(|&c| c == u16::from(b'=')) {
                     if eq > 0 {
                         out.push((entry[..eq].to_vec(), entry[eq + 1..].to_vec()));
                     }

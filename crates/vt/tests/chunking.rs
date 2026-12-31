@@ -95,7 +95,7 @@ fn ascii_records_in_a_full_history_match_bytewise_input() {
         let mut reference = Terminal::new(w, h, capacity);
         let mut t = Terminal::new(w, h, capacity);
         let mut out = vec![];
-        for _ in 0..capacity + h as usize {
+        for _ in 0..capacity + usize::from(h) {
             for term in [&mut t, &mut reference] {
                 term.feed("旧行e\u{301}中\r\n".as_bytes(), &mut out);
             }

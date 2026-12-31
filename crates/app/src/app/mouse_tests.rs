@@ -185,7 +185,7 @@ fn open_recent_image_after_tmux_repaint_stays_local() {
     let shortcut = app
         .config
         .keys
-        .lookup(b'O' as u32, true, true, false)
+        .lookup(u32::from(b'O'), true, true, false)
         .unwrap();
     app.run_shortcut(shortcut);
     let until = Instant::now() + Duration::from_secs(5);

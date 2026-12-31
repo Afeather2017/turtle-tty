@@ -1,4 +1,11 @@
 //! Route session commands to the window that reported the session.
+
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    reason = "Win32 process startup needs the structure size and double-escaped argument lengths."
+)]
+
 use turtle_tty_ipc::{IpcClient, IpcError, Request, Response, SessionsResult};
 
 use std::time::{Duration, Instant};
@@ -128,7 +135,7 @@ impl IpcLink for LiveLink {
                 .into_result()?;
             session = read_session()?;
         }
-        Ok(Response::ok(&serde_json::json!({"session":session})))
+        Ok(Response::ok(serde_json::json!({"session":session})))
     }
 }
 
@@ -166,9 +173,9 @@ pub fn start_gui_detached(profile: Option<&str>) -> std::io::Result<u32> {
         args.extend(std::iter::repeat_n('\\', slashes * 2));
         args.push('"');
     }
-    let mut command: Vec<u16> = std::iter::once(b'"' as u16)
+    let mut command: Vec<u16> = std::iter::once(u16::from(b'"'))
         .chain(exe.as_os_str().encode_wide())
-        .chain([b'"' as u16])
+        .chain([u16::from(b'"')])
         .chain(args.encode_utf16())
         .chain(Some(0))
         .collect();

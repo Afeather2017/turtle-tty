@@ -10,7 +10,7 @@ use turtle_tty_vt::{Attrs, Color};
 #[test]
 fn tmux_like_frame() {
     let t = &mut sized(40, 8);
-    const ESC: char = '\u{1b}' as char;
+    const ESC: char = '\u{1b}';
     // Display width of the row content between the borders: wide for CJK
     // and fullwidth ranges, 1 otherwise.
     let pad = |s: &str| {
@@ -108,7 +108,7 @@ fn tmux_like_frame() {
     );
     // Leaving tmux restores the primary screen.
     feed(t, b"\x1b[?1049l\x1b[?1l\x1b>");
-    assert_eq!(t.screen().is_alternate(), false);
+    assert!(!t.screen().is_alternate());
     assert_eq!(t.screen().text(), "");
 }
 
@@ -195,14 +195,14 @@ fn spinner_update() {
     // The braille character is narrow; the ellipsis is single-width too.
     assert!(!line.get(4).is_wide());
     // The faint run: "frame ⠸ (esc to interrupt)" carries FAINT until SGR 0.
-    let faint_at = text.find("frame").unwrap() as u16;
+    let faint_at = u16::try_from(text.find("frame").unwrap()).unwrap();
     let cell = line.get(faint_at);
     assert!(cell.attrs.contains(Attrs::FAINT), "{:?}", cell.attrs);
     // The leading glyph is styled (bright magenta in the real app; here just
     // check the previous clear did not leave residue).
     let line_len = text.chars().count();
     let mut residue = false;
-    for c in (line_len as u16)..60 {
+    for c in u16::try_from(line_len).unwrap()..60 {
         residue |= !t.screen().live_line(0).get(c).is_blank();
     }
     assert!(!residue, "no leftovers after the shorter frames");

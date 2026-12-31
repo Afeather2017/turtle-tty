@@ -389,7 +389,7 @@ impl Renderer {
     }
 
     fn validate_opts(opts: &RenderOptions) -> Result<(), String> {
-        if !(opts.font_size_pt > 0.0) || opts.font_size_pt > 500.0 {
+        if opts.font_size_pt.is_nan() || opts.font_size_pt <= 0.0 || opts.font_size_pt > 500.0 {
             return Err(format!(
                 "font_size_pt {} is out of range",
                 opts.font_size_pt
@@ -398,7 +398,7 @@ impl Renderer {
         if opts.dpi == 0 || opts.dpi > 4096 {
             return Err(format!("dpi {} is out of range", opts.dpi));
         }
-        if !(opts.line_spacing > 0.0) || opts.line_spacing > 5.0 {
+        if opts.line_spacing.is_nan() || opts.line_spacing <= 0.0 || opts.line_spacing > 5.0 {
             return Err(format!(
                 "line_spacing {} is out of range",
                 opts.line_spacing
@@ -537,8 +537,8 @@ impl Renderer {
     /// cells — for sizing the window around the grid.
     pub fn pixel_size_for(&self, cols: u16, rows: u16) -> (i32, i32) {
         (
-            self.opts.pad_x * 2 + cols as i32 * self.cell_w,
-            self.opts.pad_y * 2 + rows as i32 * self.cell_h,
+            self.opts.pad_x * 2 + i32::from(cols) * self.cell_w,
+            self.opts.pad_y * 2 + i32::from(rows) * self.cell_h,
         )
     }
 
@@ -631,10 +631,10 @@ impl Renderer {
     ) -> io::Result<Option<Rect>> {
         let grid_x = self.opts.pad_x;
         let grid_y = self.opts.pad_y;
-        let cols = (screen.cols() as i32).min(self.buf_cols as i32).max(0) as u16;
-        let rows = (screen.rows() as i32).min(self.buf_rows as i32).max(0) as u16;
-        let grid_w = cols as i32 * self.cell_w;
-        let grid_h = rows as i32 * self.cell_h;
+        let cols = screen.cols().min(self.buf_cols);
+        let rows = screen.rows().min(self.buf_rows);
+        let grid_w = i32::from(cols) * self.cell_w;
+        let grid_h = i32::from(rows) * self.cell_h;
         let mut dirty = Rect::EMPTY;
 
         // Margin bands (padding plus any area outside the grid) in the
@@ -667,12 +667,12 @@ impl Renderer {
 
         // Scroll shortcut: shift pixels up, repaint only the new rows.
         if delta > 0 && !screen.is_scrolled_back() && rows > 0 {
-            let k = delta.min(rows as i32);
+            let k = delta.min(i32::from(rows));
             if k > 0 {
                 let dy = k * self.cell_h;
                 let area = Rect::new(grid_x, grid_y, grid_x + grid_w, grid_y + grid_h);
                 if !self.surface.scroll_up(dy, area) {
-                    return Err(io::Error::new(io::ErrorKind::Other, "scroll BitBlt failed"));
+                    return Err(io::Error::other("scroll BitBlt failed"));
                 }
                 self.stamps.rotate_left(k as usize);
                 self.stamps[rows as usize - k as usize..].fill(None);
@@ -689,15 +689,14 @@ impl Renderer {
             cur.shape = shape;
         }
         let drawn = view.show_cursor && cur.visible && (!cur.blinking || view.cursor_blink_on);
-        let cursor_row =
-            (view.show_cursor && cur.visible && (cur.row as i32) < rows as i32).then_some(cur.row);
-        let mut cursor_mix = hash_word(0xcbf2_9ce4_8422_2325, self.palette_gen as u64);
+        let cursor_row = (view.show_cursor && cur.visible && cur.row < rows).then_some(cur.row);
+        let mut cursor_mix = hash_word(0xcbf2_9ce4_8422_2325, u64::from(self.palette_gen));
         for word in [
-            cur.col as u64,
-            ((cur.shape as u64) << 32) | cur.row as u64,
-            drawn as u64,
-            view.focused as u64,
-            view.cursor_blink_on as u64,
+            u64::from(cur.col),
+            ((cur.shape as u64) << 32) | u64::from(cur.row),
+            u64::from(drawn),
+            u64::from(view.focused),
+            u64::from(view.cursor_blink_on),
         ] {
             cursor_mix = hash_word(cursor_mix, word);
         }
@@ -718,14 +717,13 @@ impl Renderer {
             && self.cell_h <= 48
             && cols >= 48
             && rows >= 4;
-        if group_spans {
-            if batch
+        if group_spans
+            && batch
                 .scratch
                 .as_ref()
                 .is_none_or(|s| s.height() != self.cell_h)
-            {
-                batch.scratch = Surface::new(scratch_width, self.cell_h).ok();
-            }
+        {
+            batch.scratch = Surface::new(scratch_width, self.cell_h).ok();
         }
         batch.enabled = group_spans
             && batch
@@ -800,11 +798,11 @@ impl Renderer {
             return Ok(None);
         }
 
-        let y = grid_y + row as i32 * self.cell_h;
+        let y = grid_y + i32::from(row) * self.cell_h;
         let row_rect = Rect::new(
             grid_x,
             y,
-            grid_x + cols as i32 * self.cell_w,
+            grid_x + i32::from(cols) * self.cell_w,
             y + self.cell_h,
         );
 
@@ -1129,7 +1127,7 @@ impl Renderer {
             && run.x1 <= self.surface.width()
             && y + self.cell_h <= self.surface.height()
             && (run.key.underline.is_none()
-                || (h < 24 && h >= 12 && run.key.underline == Some(Underline::Single)))
+                || ((12..24).contains(&h) && run.key.underline == Some(Underline::Single)))
             && !run.key.strike
             && !run.key.overline;
         let key = (run.key, run.x1 - run.x0);
@@ -1731,7 +1729,7 @@ impl Renderer {
                 self.dc_font = *font;
             }
             self.set_dc_fg(*fg);
-            let x = grid_x + *col as i32 * cw;
+            let x = grid_x + i32::from(*col) * cw;
             let rect = RECT {
                 left: x,
                 top: y,
@@ -1875,7 +1873,7 @@ impl Renderer {
         if min <= 1.0 {
             return fg;
         }
-        let key = ((fg as u64) << 32) | bg as u64;
+        let key = (u64::from(fg) << 32) | u64::from(bg);
         if let Some((k, v)) = self.last_contrast {
             if k == key {
                 return v;
@@ -1899,7 +1897,7 @@ impl Renderer {
 /// Include combining marks: two otherwise identical lines can differ in
 /// just one zero-width mark, e.g. after the next UTF-8 chunk arrives.
 fn row_signature(line: &Line, cols: u16) -> (u64, bool) {
-    let mut h = hash_word(0xcbf2_9ce4_8422_2325, line.flags().0 as u64);
+    let mut h = hash_word(0xcbf2_9ce4_8422_2325, u64::from(line.flags().0));
     let mut blink = false;
     if line.is_materialised() {
         for cell in line.cells().iter().take(cols as usize) {
@@ -1910,9 +1908,9 @@ fn row_signature(line: &Line, cols: u16) -> (u64, bool) {
         }
     }
     for (col, text) in line.extras() {
-        h = hash_word(h, col as u64);
+        h = hash_word(h, u64::from(col));
         for byte in text.bytes() {
-            h = hash_word(h, byte as u64);
+            h = hash_word(h, u64::from(byte));
         }
     }
     (h, blink)
@@ -1958,10 +1956,10 @@ fn encode_units(ch: char, out: &mut [u16; 2]) -> usize {
 /// Grid dimensions that fit inside `w x h` minus padding.
 fn grid_fit(w: i32, h: i32, cell: (i32, i32), pad: (i32, i32)) -> (u16, u16) {
     let (cw, ch) = (cell.0.max(1), cell.1.max(1));
-    let avail_w = (w - 2 * pad.0).max(0) as i64;
-    let avail_h = (h - 2 * pad.1).max(0) as i64;
-    let cols = (avail_w / cw as i64).clamp(0, u16::MAX as i64) as u16;
-    let rows = (avail_h / ch as i64).clamp(0, u16::MAX as i64) as u16;
+    let avail_w = i64::from((w - 2 * pad.0).max(0));
+    let avail_h = i64::from((h - 2 * pad.1).max(0));
+    let cols = (avail_w / i64::from(cw)).clamp(0, i64::from(u16::MAX)) as u16;
+    let rows = (avail_h / i64::from(ch)).clamp(0, i64::from(u16::MAX)) as u16;
     (cols, rows)
 }
 
@@ -2067,8 +2065,8 @@ mod tests {
                 let (cols, rows) = grid_fit(800, 600, (cw, chh), (pad, pad));
                 let want_cols = ((800 - 2 * pad) / cw).max(0);
                 let want_rows = ((600 - 2 * pad) / chh).max(0);
-                assert_eq!(cols as i32, want_cols, "{cw}x{chh} pad {pad}");
-                assert_eq!(rows as i32, want_rows, "{cw}x{chh} pad {pad}");
+                assert_eq!(i32::from(cols), want_cols, "{cw}x{chh} pad {pad}");
+                assert_eq!(i32::from(rows), want_rows, "{cw}x{chh} pad {pad}");
             }
         }
         assert_eq!(grid_fit(10, 10, (20, 20), (0, 0)), (0, 0), "nothing fits");
@@ -2084,10 +2082,7 @@ mod tests {
         let grid = Rect::new(5, 3, 15, 10);
         let bands = margin_bands(grid, 20, 14);
         for b in &bands {
-            assert!(
-                !grid.intersect(*b).is_empty() == false,
-                "band {b:?} overlaps grid"
-            );
+            assert!(grid.intersect(*b).is_empty(), "band {b:?} overlaps grid");
         }
         let area: i32 = bands.iter().map(|b| b.width() * b.height()).sum();
         assert_eq!(area, 20 * 14 - grid.width() * grid.height());

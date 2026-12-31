@@ -5,6 +5,9 @@ edition.workspace = true
 publish.workspace = true
 description = "Byte-stream transports between the turtle-tty emulator and the other end: ConPTY and shared traits"
 
+[lints]
+workspace = true
+
 [dependencies]
 conpty-bin-vendored = "=1.25.2612180010"
 turtle-tty-config = { workspace = true }

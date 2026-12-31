@@ -79,19 +79,14 @@ fn default_wait_timeout_ms() -> u64 {
 }
 
 /// The `format` field of `capture`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum CaptureFormat {
     /// Plain text, one line per screen row.
+    #[default]
     Text,
     /// Per-cell data with colours and attributes.
     Json,
-}
-
-impl Default for CaptureFormat {
-    fn default() -> CaptureFormat {
-        CaptureFormat::Text
-    }
 }
 
 /// `{"token": ..., "cmd": ...}` — the authentication token plus the request.

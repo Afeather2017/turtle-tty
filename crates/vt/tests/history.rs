@@ -106,7 +106,7 @@ fn scroll_offset_and_visible_rows() {
         "L4",
         "the view moved back three lines"
     );
-    assert_eq!(t.screen().is_scrolled_back(), true);
+    assert!(t.screen().is_scrolled_back());
     // Row addressing covers history rows too.
     assert_eq!(t.screen().visible_line(0).text(), "L4");
     // line_id still answers for the on-screen line that is now hidden below.

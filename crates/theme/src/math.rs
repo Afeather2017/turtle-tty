@@ -12,7 +12,7 @@
 /// weights: `L = 0.2126*R + 0.7152*G + 0.0722*B`.
 pub fn relative_luminance(rgb: u32) -> f32 {
     fn channel(c: u8) -> f32 {
-        let s = c as f32 / 255.0;
+        let s = f32::from(c) / 255.0;
         if s <= 0.04045 {
             s / 12.92
         } else {
@@ -42,7 +42,7 @@ pub fn contrast_ratio(a: u32, b: u32) -> f32 {
 pub fn blend(fg: u32, bg: u32, alpha: f32) -> u32 {
     let alpha = alpha.clamp(0.0, 1.0);
     fn mix(f: u8, b: u8, a: f32) -> u32 {
-        let v = f as f32 * a + b as f32 * (1.0 - a);
+        let v = f32::from(f) * a + f32::from(b) * (1.0 - a);
         v.round().clamp(0.0, 255.0) as u32
     }
     (mix((fg >> 16) as u8, (bg >> 16) as u8, alpha) << 16)

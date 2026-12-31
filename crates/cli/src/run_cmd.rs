@@ -1,6 +1,13 @@
 //! Headless local shell and command sessions. They share the same
 //! emulator, reply handling, wait logic and capture format.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "Terminal capture uses checked command arguments, buffer lengths and column offsets."
+)]
+
 use std::io::Write;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -99,7 +106,7 @@ fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i
     }
     if let Some(keys) = args.value("keys") {
         for notation in keys.split(',').map(str::trim).filter(|k| !k.is_empty()) {
-            let stroke = parse_key_stroke(notation).map_err(|e| CliError::usage(format!("{e}")))?;
+            let stroke = parse_key_stroke(notation).map_err(CliError::usage)?;
             match stroke_to_bytes(&stroke) {
                 Some(bytes) => input.extend_from_slice(&bytes),
                 None => {
@@ -172,7 +179,7 @@ fn run_result(args: &Args, out: &mut dyn Write, err: &mut dyn Write) -> Result<i
             .terminal
             .lock()
             .map_err(|_| CliError::error("the terminal lock died"))?;
-        capture_screen(&terminal.screen(), &capture_opts)
+        capture_screen(terminal.screen(), &capture_opts)
     };
     let data = CaptureData {
         exit: exit_status,
@@ -351,7 +358,7 @@ fn wait_for(
                 .terminal
                 .lock()
                 .map_err(|_| CliError::error("the terminal lock died"))?;
-            capture_screen(&terminal.screen(), &opts)
+            capture_screen(terminal.screen(), &opts)
                 .text
                 .unwrap_or_default()
         };

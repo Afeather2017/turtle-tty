@@ -5,6 +5,9 @@ edition.workspace = true
 publish.workspace = true
 description = "Colour themes and the resolved palette for turtle-tty"
 
+[lints]
+workspace = true
+
 [dependencies]
 turtle-tty-model = { workspace = true }
 serde = { workspace = true }

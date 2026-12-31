@@ -7,6 +7,11 @@
 //! soon as their client disconnects; they are never joined (the process
 //! owns them until it exits).
 
+#![expect(
+    clippy::as_conversions,
+    reason = "Win32 pipe reads and writes report DWORD byte counts."
+)]
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -93,7 +98,7 @@ impl IpcServer {
         let first = SendHandle(first);
         let accept = std::thread::Builder::new()
             .name("turtle-tty-ipc-accept".into())
-            .spawn(move || accept_loop(first, thread_shared))
+            .spawn(move || accept_loop(first, &thread_shared))
             .map_err(|e| {
                 crate::IpcError::internal(format!("cannot spawn the accept thread: {e}"))
             })?;
@@ -153,8 +158,8 @@ impl Drop for IpcServer {
 /// The accept loop: owns one pending pipe instance at a time, hands every
 /// accepted connection to a fresh thread, immediately creates the next
 /// instance so several clients can queue up. Signals `done` when it exits.
-fn accept_loop(pending: SendHandle, shared: Arc<Shared>) {
-    let mut pending = pending.0;
+fn accept_loop(pending: SendHandle, shared: &Arc<Shared>) {
+    let mut pending = pending.into_raw();
     loop {
         if shared.stopping.load(Ordering::SeqCst) {
             close_pipe(pending);
@@ -189,7 +194,7 @@ fn accept_loop(pending: SendHandle, shared: Arc<Shared>) {
         let thread_shared = shared.clone();
         let spawned = std::thread::Builder::new()
             .name("turtle-tty-ipc-conn".into())
-            .spawn(move || connection_loop(connection, thread_shared));
+            .spawn(move || connection_loop(connection, &thread_shared));
         if let Err(err) = spawned {
             eprintln!("turtle-tty-ipc: cannot spawn a connection thread: {err}");
             // SAFETY: the connection was accepted but nobody will serve it.
@@ -215,13 +220,9 @@ fn close_pipe(handle: HANDLE) {
 }
 
 /// Serves one client until it disconnects (or sends a malformed frame).
-fn connection_loop(handle: SendHandle, shared: Arc<Shared>) {
-    let handle = handle.0;
-    loop {
-        let frame = match read_frame(handle) {
-            Ok(frame) => frame,
-            Err(()) => break,
-        };
+fn connection_loop(handle: SendHandle, shared: &Shared) {
+    let handle = handle.into_raw();
+    while let Ok(frame) = read_frame(handle) {
         let envelope: Envelope = match serde_json::from_slice(&frame) {
             Ok(envelope) => envelope,
             Err(_) => {
@@ -362,7 +363,7 @@ fn write_all(handle: HANDLE, mut buf: &[u8]) -> Result<(), ()> {
         if ok.is_err() || written == 0 {
             return Err(());
         }
-        buf = &buf[written as usize..];
+        buf = buf.split_at(written as usize).1;
     }
     Ok(())
 }

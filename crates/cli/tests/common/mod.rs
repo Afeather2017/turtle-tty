@@ -1,6 +1,12 @@
 //! Shared helpers for the turtle-tty-cli tests: a fake IPC link, an output
 //! capture buffer, and a temp config dir helper.
 
+#![expect(
+    clippy::expect_used,
+    clippy::arithmetic_side_effects,
+    clippy::indexing_slicing,
+    reason = "The mock backend uses fixed sessions and fails fast on fixture errors."
+)]
 #![allow(dead_code)]
 
 use std::cell::RefCell;
@@ -97,7 +103,7 @@ impl turtle_tty_cli::link::IpcLink for FakeHandle {
         session.cols = cols.unwrap_or(80);
         session.rows = rows.unwrap_or(24);
         state.sessions.push(session.clone());
-        Ok(Response::ok(&serde_json::json!({"session":session})))
+        Ok(Response::ok(serde_json::json!({"session":session})))
     }
     fn request(&mut self, req: &Request) -> Result<Response, IpcError> {
         let mut state = self.0.borrow_mut();
@@ -139,7 +145,7 @@ impl turtle_tty_cli::link::IpcLink for FakeHandle {
                     }
                     Ok(Response::ok(&value))
                 } else {
-                    Ok(Response::ok(&serde_json::json!({
+                    Ok(Response::ok(serde_json::json!({
                         "session": session,
                         "cols": 80, "rows": 24,
                         "cursor": {"row": 1, "col": 2},
@@ -168,7 +174,7 @@ impl turtle_tty_cli::link::IpcLink for FakeHandle {
                         .is_match(&text);
                     let satisfied = if *absent { !matched } else { matched };
                     if satisfied {
-                        return Ok(Response::ok(&serde_json::json!({
+                        return Ok(Response::ok(serde_json::json!({
                             "session": state.sessions[0].id,
                             "cols": 80, "rows": 24,
                             "cursor": {"row": 1, "col": 2},
@@ -193,10 +199,10 @@ impl turtle_tty_cli::link::IpcLink for FakeHandle {
                 }
             }
             Request::Resize { .. } | Request::Close { .. } | Request::ReloadConfig => {
-                Ok(Response::ok(&()))
+                Ok(Response::ok(()))
             }
-            Request::Quit => Ok(Response::ok(&())),
-            Request::Send { .. } => Ok(Response::ok(&())),
+            Request::Quit => Ok(Response::ok(())),
+            Request::Send { .. } => Ok(Response::ok(())),
             Request::SetTheme { name } => {
                 state.theme = name.clone().unwrap_or_else(|| "Breeze".into());
                 Ok(Response::ok(&ThemeInfo {

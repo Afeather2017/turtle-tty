@@ -255,7 +255,7 @@ impl Terminal {
 
     pub(crate) fn param(&mut self, b: u8) {
         match b {
-            b'0'..=b'9' => self.params.digit((b - b'0') as u32),
+            b'0'..=b'9' => self.params.digit(u32::from(b - b'0')),
             b';' => self.params.next(),
             _ => self.params.colon(),
         }
@@ -344,7 +344,7 @@ impl Terminal {
                     self.charsets.designate(slot, set);
                 }
             }
-            (1, b'#', b'3' | b'4' | b'5' | b'6') => self.dec_line_size(f),
+            (1, b'#', b'3'..=b'6') => self.dec_line_size(f),
             (1, b'#', b'8') => self.decaln(),
             (1, b'%', b'G') => self.set_encoding(crate::Encoding::Utf8),
             (1, b'%', b'@') => self.set_encoding(crate::Encoding::Latin1),

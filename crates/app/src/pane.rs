@@ -161,7 +161,7 @@ impl Pane {
     pub fn write_input(&mut self, bytes: &[u8]) -> io::Result<()> {
         let encoded = self.terminal.encoding().encode_input(bytes);
         if self.starting_local() {
-            if self.pending_input.len() + encoded.len() > 64 * 1024 {
+            if self.pending_input.len().saturating_add(encoded.len()) > 64 * 1024 {
                 return Err(io::Error::new(
                     io::ErrorKind::WouldBlock,
                     "local terminal is starting",
@@ -203,6 +203,10 @@ impl Pane {
 
 /// Creates the pane shell for a profile (no session yet). `theme` decides
 /// the pane's palette and default colours.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "Keep the public pane constructor compatible with existing callers."
+)]
 pub fn new_pane(
     id: u32,
     profile_name: &str,
@@ -249,7 +253,8 @@ pub fn new_pane(
 
 fn seed_colors(terminal: &mut Terminal, palette: &Palette) {
     fn color(rgb: u32) -> turtle_tty_model::Color {
-        turtle_tty_model::Color::rgb((rgb >> 16) as u8, (rgb >> 8) as u8, rgb as u8)
+        let [_, r, g, b] = rgb.to_be_bytes();
+        turtle_tty_model::Color::rgb(r, g, b)
     }
     terminal.set_default_colors(color(palette.foreground), color(palette.background));
     terminal.set_palette(&palette.table.map(color));
@@ -280,7 +285,7 @@ pub fn attach_session(pane: &mut Pane, session: Session, inbox: &Arc<Inbox>) -> 
                 match reader.read(&mut buf) {
                     Ok(0) | Err(_) => break,
                     Ok(n) => {
-                        if !pipe.push(&buf[..n]) {
+                        if !pipe.push(buf.split_at(n).0) {
                             break;
                         }
                     }

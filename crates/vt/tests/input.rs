@@ -12,13 +12,13 @@ fn m(shift: bool, ctrl: bool, alt: bool) -> Mods {
 #[test]
 fn every_ctrl_letter() {
     for i in 0..26u8 {
-        let ch = (b'a' + i) as char;
+        let ch = char::from(b'a' + i);
         assert_eq!(
             encode_key(Key::Char(ch), m(false, true, false), false, false, false),
             vec![i + 1],
             "ctrl+{ch}"
         );
-        let upper = (b'A' + i) as char;
+        let upper = char::from(b'A' + i);
         assert_eq!(
             encode_key(Key::Char(upper), m(true, true, false), false, false, false),
             vec![i + 1],
@@ -596,16 +596,16 @@ fn modes_are_readable_for_the_gui() {
         b"\x1b[?1h\x1b=\x1b[?2004h\x1b[20h\x1b[?1004h\x1b[?1000h\x1b[?1006h",
     );
     let modes = t.modes();
-    assert_eq!(modes.application_cursor_keys, true);
-    assert_eq!(modes.application_keypad, true);
-    assert_eq!(modes.bracketed_paste, true);
-    assert_eq!(modes.linefeed_newline, true);
-    assert_eq!(modes.focus_events, true);
+    assert!(modes.application_cursor_keys);
+    assert!(modes.application_keypad);
+    assert!(modes.bracketed_paste);
+    assert!(modes.linefeed_newline);
+    assert!(modes.focus_events);
     assert_eq!(modes.mouse, MouseMode::Normal);
-    assert_eq!(modes.sgr_mouse, true);
-    assert_eq!(modes.autowrap, true);
-    assert_eq!(modes.origin_mode, false);
-    assert_eq!(modes.insert_mode, false);
-    assert_eq!(modes.reverse_video, false);
-    assert_eq!(modes.cursor_visible, true);
+    assert!(modes.sgr_mouse);
+    assert!(modes.autowrap);
+    assert!(!modes.origin_mode);
+    assert!(!modes.insert_mode);
+    assert!(!modes.reverse_video);
+    assert!(modes.cursor_visible);
 }

@@ -245,11 +245,9 @@ fn remove(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
 }
 
 fn rename(args: &Args, out: &mut dyn Write) -> Result<(), CliError> {
-    let rest = args.positional_from(2);
-    if rest.len() != 2 {
+    let [old, new] = args.positional_from(2) else {
         return Err(CliError::usage("usage: turtle-tty profile rename OLD NEW"));
-    }
-    let (old, new) = (rest[0].as_str(), rest[1].as_str());
+    };
     ConfigStore::rename_profile(&config_path(), old, new)
         .map_err(|e| CliError::error(format!("{e}")))?;
     let _ = writeln!(out, "profile {old} renamed to {new}");

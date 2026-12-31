@@ -9,6 +9,10 @@ fn feed(terminal: &mut Terminal, text: &str) {
     terminal.feed(text.as_bytes(), &mut out);
 }
 
+#[expect(
+    clippy::expect_used,
+    reason = "This test helper requires text capture."
+)]
 fn text_of(screen: &turtle_tty_vt::Screen, opts: &CaptureOptions) -> String {
     capture_screen(screen, opts).text.expect("text")
 }

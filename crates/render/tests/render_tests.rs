@@ -3,6 +3,14 @@
 //! Everything runs on memory DCs (the renderer's DIB-section back buffer);
 //! no window is created or shown.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    clippy::expect_used,
+    reason = "Rendering fixtures require a working font and inspect pixel buffers by coordinate."
+)]
+
 use turtle_tty_model::{Attrs, Color};
 use turtle_tty_render::{
     blend, contrast_ratio, draw_text_simple, FontCache, Rect, RenderOptions, Renderer, Surface,
@@ -43,22 +51,25 @@ fn test_palette() -> Palette {
 
 /// A renderer with aliased text (solid glyph pixels, exact colour sampling).
 fn make_renderer(fallbacks: &[&str], pt: f32, pad: (i32, i32)) -> Renderer {
-    let mut opts = RenderOptions::default();
-    opts.font_family = "Consolas".to_string();
-    opts.font_size_pt = pt;
-    opts.quality = TextQuality::Aliased;
-    opts.fallback_fonts = fallbacks.iter().map(|s| s.to_string()).collect();
-    opts.pad_x = pad.0;
-    opts.pad_y = pad.1;
+    let opts = RenderOptions {
+        font_family: "Consolas".to_string(),
+        font_size_pt: pt,
+        quality: TextQuality::Aliased,
+        fallback_fonts: fallbacks.iter().map(|s| s.to_string()).collect(),
+        pad_x: pad.0,
+        pad_y: pad.1,
+        ..Default::default()
+    };
     let mut r = Renderer::new(&opts).expect("renderer with Consolas");
     r.set_palette(&test_palette());
     r
 }
 
 fn view() -> ViewSettings {
-    let mut v = ViewSettings::default();
-    v.show_cursor = false; // keep frames deterministic unless a test opts in
-    v
+    ViewSettings {
+        show_cursor: false, // keep frames deterministic unless a test opts in
+        ..Default::default()
+    }
 }
 
 /// `0x00RRGGBB` of the pixel at (x, y); out of bounds reads as `0x1000000`.
@@ -69,7 +80,7 @@ fn px(surface: &Surface, x: i32, y: i32) -> u32 {
     }
     let p = surface.pixels();
     let i = ((y * w + x) * 4) as usize;
-    ((p[i + 2] as u32) << 16) | ((p[i + 1] as u32) << 8) | p[i] as u32
+    (u32::from(p[i + 2]) << 16) | (u32::from(p[i + 1]) << 8) | u32::from(p[i])
 }
 
 fn count_pixels(surface: &Surface, rect: Rect, pred: impl Fn(u32) -> bool) -> u32 {
@@ -97,9 +108,9 @@ fn cell_rect(r: &Renderer, row: u16, col: i32, ncols: i32) -> Rect {
     let (gx, gy) = (r.options().pad_x, r.options().pad_y);
     Rect::new(
         gx + col * cw,
-        gy + row as i32 * ch,
+        gy + i32::from(row) * ch,
         gx + (col + ncols) * cw,
-        gy + (row as i32 + 1) * ch,
+        gy + (i32::from(row) + 1) * ch,
     )
 }
 
@@ -492,8 +503,10 @@ fn unchanged_rows_are_not_repainted() {
 
 #[test]
 fn cell_size_is_integral_and_stable() {
-    let mut opts = RenderOptions::default();
-    opts.font_size_pt = 12.0;
+    let mut opts = RenderOptions {
+        font_size_pt: 12.0,
+        ..Default::default()
+    };
     let a = Renderer::new(&opts).expect("renderer");
     let b = Renderer::new(&opts).expect("renderer");
     let (aw, ah) = a.cell_size();
@@ -912,8 +925,10 @@ fn api_surface_smoke() {
     assert_eq!(px(&dst, 5, 5), 0x000000, "outside the blit stays black");
 
     // set_options: metrics and pixel_size_for follow the new size.
-    let mut opts = RenderOptions::default();
-    opts.font_size_pt = 12.0;
+    let opts = RenderOptions {
+        font_size_pt: 12.0,
+        ..Default::default()
+    };
     let mut r = Renderer::new(&opts).expect("renderer");
     let cell12 = r.cell_size();
     let mut opts14 = opts.clone();
@@ -1057,7 +1072,7 @@ fn bench(name: &str, iters: u32, mut f: impl FnMut()) {
     println!(
         "{name}: {} frames, {:.0} us/frame",
         iters,
-        total.as_secs_f64() / iters as f64 * 1e6
+        total.as_secs_f64() / f64::from(iters) * 1e6
     );
 }
 
@@ -1066,8 +1081,10 @@ fn bench(name: &str, iters: u32, mut f: impl FnMut()) {
 fn benchmarks() {
     let (cols, rows) = (200u16, 50u16);
     // Benchmarks use the default quality (ClearType), like the app would.
-    let mut opts = RenderOptions::default();
-    opts.fallback_fonts = vec!["Microsoft YaHei UI".to_string()];
+    let mut opts = RenderOptions {
+        fallback_fonts: vec!["Microsoft YaHei UI".to_string()],
+        ..Default::default()
+    };
     if let Ok(pt) = std::env::var("TURTLE_TTY_BENCH_PT") {
         opts.font_size_pt = pt.parse().expect("numeric benchmark point size");
     }
@@ -1453,7 +1470,7 @@ fn changing_coloured_digits_and_punctuation_match_native_pixels() {
                     // Compare against the same text rendered as a fresh
                     // span (one row with no cross-row batching).
                     let mut p = test_palette();
-                    p.generation = (row + 1) as _;
+                    p.generation = (row + 1).into();
                     direct.set_palette(&p);
                     frame(&mut direct, &mut one_row, &view());
                     let expected = direct.backbuffer().pixels();

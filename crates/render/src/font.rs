@@ -252,7 +252,7 @@ impl FontCache {
                 0,
                 0,
                 weight,
-                italic as u32,
+                u32::from(italic),
                 0,
                 0,
                 DEFAULT_CHARSET,

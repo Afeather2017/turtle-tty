@@ -7,6 +7,25 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[workspace.lints.rust]
+warnings = "deny"
+
+[workspace.lints.clippy]
+panic = "deny"
+unwrap_used = "deny"
+expect_used = "deny"
+as_conversions = "deny"
+arithmetic_side_effects = "deny"
+cast_lossless = "deny"
+exit = "deny"
+implicit_clone = "deny"
+indexing_slicing = "deny"
+maybe_infinite_iter = "deny"
+mem_forget = "deny"
+needless_pass_by_value = "deny"
+option_option = "deny"
+wildcard_imports = "deny"
+
 [workspace.dependencies]
 turtle-tty-image = { path = "crates/image" }
 turtle-tty-model = { path = "crates/model" }

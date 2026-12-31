@@ -4,6 +4,15 @@
 //!
 //! Tests use cmd.exe, PowerShell 7 and Python to exercise real console I/O.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    clippy::expect_used,
+    clippy::panic,
+    reason = "The test harness checks subprocess output and panics on I/O errors or timeouts."
+)]
+
 use std::ffi::OsString;
 use std::path::PathBuf;
 use std::sync::mpsc;
@@ -49,7 +58,7 @@ fn bounded<T: Send + 'static>(name: &'static str, body: impl FnOnce() -> T + Sen
 fn spec(program: &str, args: &[&str]) -> SpawnSpec {
     SpawnSpec {
         program: OsString::from(program),
-        args: args.iter().map(|a| OsString::from(a)).collect(),
+        args: args.iter().map(OsString::from).collect(),
         cwd: None,
         env: Vec::new(),
         cols: 80,
@@ -562,7 +571,7 @@ fn experiment_input_mode_falls_back_to_plain_text() {
 
         // Exercise the encoded path as well without assuming every host
         // supports Win32 input.
-        tap(&mut s.writer, 0x5A, 0x2C, b'z' as u16); // 'z'
+        tap(&mut s.writer, 0x5A, 0x2C, u16::from(b'z')); // 'z'
         std::thread::sleep(Duration::from_millis(400));
         s.control.terminate();
     });

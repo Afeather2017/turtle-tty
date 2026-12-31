@@ -254,7 +254,7 @@ impl ThemeLibrary {
             .map(|t| t.name.clone())
             .chain(self.user.iter().map(|t| t.name.clone()))
             .collect();
-        names.sort_by(|a, b| a.to_lowercase().cmp(&b.to_lowercase()));
+        names.sort_by_key(|a| a.to_lowercase());
         names
     }
 
@@ -389,9 +389,11 @@ mod tests {
         let cleanup = || std::fs::remove_dir_all(&dir);
 
         // A good user theme shadows nothing; a broken file is reported.
-        let mut theme = Theme::default();
-        theme.name = "My Theme".into();
-        theme.background = Color::rgb(1, 2, 3);
+        let theme = Theme {
+            name: "My Theme".into(),
+            background: Color::rgb(1, 2, 3),
+            ..Default::default()
+        };
         std::fs::write(dir.join("my-theme.toml"), theme.to_toml()).expect("write");
         std::fs::write(dir.join("broken.toml"), "not toml [[[ = ==").expect("write");
 
@@ -417,8 +419,10 @@ mod tests {
         clone.name = "Breeze".into(); // built-in name
         assert!(lib.install(&clone, &dir).is_err());
 
-        let mut theme = Theme::default();
-        theme.name = "Weird: name? *".into();
+        let theme = Theme {
+            name: "Weird: name? *".into(),
+            ..Default::default()
+        };
         let path = lib.install(&theme, &dir).expect("install");
         assert!(path.ends_with("Weird- name.toml"));
         let text = std::fs::read_to_string(&path).expect("read");
@@ -432,9 +436,11 @@ mod tests {
         let dir =
             std::env::temp_dir().join(format!("turtle-tty-theme-shadow-{}", std::process::id()));
         std::fs::create_dir_all(&dir).expect("mkdir");
-        let mut theme = Theme::default();
-        theme.name = "Nord".into();
-        theme.background = Color::rgb(9, 9, 9);
+        let theme = Theme {
+            name: "Nord".into(),
+            background: Color::rgb(9, 9, 9),
+            ..Default::default()
+        };
         std::fs::write(dir.join("nord.toml"), theme.to_toml()).expect("write");
         let lib = ThemeLibrary::load(&dir);
         assert_eq!(

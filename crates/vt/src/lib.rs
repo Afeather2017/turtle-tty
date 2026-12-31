@@ -19,6 +19,13 @@
 //!
 //! The crate is `Send` throughout and never panics on malformed input.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "VT parsing and grid updates use bounded byte offsets and row and column coordinates."
+)]
+
 pub use turtle_tty_model::{mark, Attrs, Cell, Color, Line, LineFlags, Underline, MAX_COLS};
 
 mod base64;

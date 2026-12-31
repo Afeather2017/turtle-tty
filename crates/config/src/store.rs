@@ -11,17 +11,12 @@ use crate::{write_atomic, Config, ConfigError, General, Profile, ProfileKind, KN
 
 /// Tri-state patch value: leave the field alone, set it, or remove the key
 /// entirely (which restores the schema default / `None`).
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum SetOpt<T> {
+    #[default]
     Keep,
     Set(T),
     Unset,
-}
-
-impl<T> Default for SetOpt<T> {
-    fn default() -> SetOpt<T> {
-        SetOpt::Keep
-    }
 }
 
 impl<T> From<T> for SetOpt<T> {
@@ -178,7 +173,7 @@ impl ConfigStore {
             root.insert("general", Item::Table(new_table));
         } else {
             match root.get_mut("general") {
-                Some(Item::Table(old)) => merge_table(old, new_table),
+                Some(Item::Table(old)) => merge_table(old, &new_table),
                 Some(_) => return Err(ConfigError::Invalid("[general] is not a table".into())),
                 None => unreachable!("contains_key said present"),
             }
@@ -299,7 +294,7 @@ fn content_equal(a: &Item, b: &Item) -> bool {
 
 /// Updates `old` so it carries the same values as `new`, rewriting only
 /// lines whose value actually changed.
-fn merge_table(old: &mut Table, new: Table) {
+fn merge_table(old: &mut Table, new: &Table) {
     let mut new_keys: Vec<String> = Vec::new();
     for (key, new_item) in new.iter() {
         new_keys.push(key.to_string());
@@ -370,7 +365,7 @@ fn apply_patch(table: &mut Table, patch: &ProfilePatch) -> Result<(), ConfigErro
     opt_str!(command, "command");
     opt_str!(theme, "theme");
     opt_str!(font_family, "font_family");
-    opt_val!(font_size, "font_size", |v: &f32| *v as f64);
+    opt_val!(font_size, "font_size", |v: &f32| f64::from(*v));
     opt_str!(encoding, "encoding");
     Ok(())
 }
@@ -438,7 +433,7 @@ fn parse_typed_value(value: &str, kind: ValueKind) -> Result<Item, ConfigError> 
                 .trim()
                 .parse()
                 .map_err(|_| ConfigError::Invalid(format!("{value:?} is not a number")))?;
-            toml_edit::value(f as f64)
+            toml_edit::value(f64::from(f))
         }
         ValueKind::Str => toml_edit::value(value),
         ValueKind::StrList => {

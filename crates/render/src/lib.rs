@@ -30,6 +30,13 @@
 //! # }
 //! ```
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "GDI rendering uses signed pixel coordinates and indexed pixel buffers."
+)]
+
 mod atlas;
 mod contrast;
 mod font;

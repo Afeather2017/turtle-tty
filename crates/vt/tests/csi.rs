@@ -280,7 +280,7 @@ fn decstr_soft_reset() {
     feed(t, b"\x1b[3;5r\x1b[?6h\x1b[2m\x1b[?25l\x1b[4habc");
     feed(t, b"\x1b[!p");
     assert_eq!(t.margins(), (0, 5), "DECSTR resets the margins");
-    assert_eq!(t.screen().cursor().visible, true);
+    assert!(t.screen().cursor().visible);
     assert_eq!(t.screen().cursor().row, 0, "DECSTR homes the cursor");
     assert_eq!(row(t, 2), "abc", "DECSTR keeps the screen contents");
 }
@@ -334,7 +334,7 @@ fn sequences_split_across_feeds() {
     let mut t = sized(10, 5);
     for b in b"\x1b[3;5Hhi\x1b[1m!\x1b[0m" {
         feed(&mut t, &[*b]);
-        assert_eq!(t.screen().text().lines().count() <= 5, true);
+        assert!(t.screen().text().lines().count() <= 5);
     }
     assert_eq!(row(&t, 2), "    hi!");
     assert_eq!(t.screen().cursor().col, 7);

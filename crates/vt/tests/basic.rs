@@ -416,9 +416,9 @@ fn ctrl_codes_via_key_encoding() {
         ),
         b"\x03"
     );
-    assert_eq!(t.modes().application_cursor_keys, false);
-    assert_eq!(Attrs::EMPTY.is_empty(), true);
-    assert_eq!(Color::DEFAULT.is_default(), true);
+    assert!(!t.modes().application_cursor_keys);
+    assert!(Attrs::EMPTY.is_empty());
+    assert!(Color::DEFAULT.is_default());
 }
 
 #[test]

@@ -2,9 +2,15 @@
 //! including rows outside the viewport, so scrolling never changes the sample.
 use crate::Surface;
 use turtle_tty_vt::ImageData;
-use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Graphics::Gdi::{
+    IntersectClipRect, RestoreDC, SaveDC, StretchDIBits, DIB_RGB_COLORS, SRCCOPY,
+};
 
 impl Surface {
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "The source placement and row clip use separate coordinates."
+    )]
     pub(crate) fn image_strip(
         &mut self,
         image: &ImageData,
@@ -27,16 +33,7 @@ impl Surface {
             return;
         }
         if !image.is_png() {
-            let mut info = BITMAPINFO::default();
-            info.bmiHeader = BITMAPINFOHEADER {
-                biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: sw,
-                biHeight: -sh,
-                biPlanes: 1,
-                biBitCount: 32,
-                biCompression: BI_RGB.0,
-                ..Default::default()
-            };
+            let info = crate::surface::bitmap_info(sw, sh);
             let dc = self.hdc();
             // SAFETY: top-down 32-bit source lives through the call. Save and
             // restore the clip so subsequent runs still see the complete DC.

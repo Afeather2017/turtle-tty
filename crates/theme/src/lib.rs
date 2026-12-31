@@ -9,6 +9,13 @@
 //! * [`math`] — WCAG contrast maths used here and by the renderer.
 //! * [`ThemeLibrary`] — built-in themes plus the user's theme directory.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "Color math and palette lookup use packed RGB channels and 8-bit slot numbers."
+)]
+
 pub mod konsole;
 pub mod library;
 pub mod math;
@@ -270,7 +277,7 @@ pub fn xterm_default_slot(index: u8) -> u32 {
         0x7F7F7F, 0xFF0000, 0x00FF00, 0xFFFF00, 0x5C5CFF, 0xFF00FF, 0x00FFFF, 0xFFFFFF,
     ];
     const CUBE_LEVELS: [u32; 6] = [0, 95, 135, 175, 215, 255];
-    let i = index as u32;
+    let i = u32::from(index);
     if i < 16 {
         return BASE16[i as usize];
     }
@@ -445,8 +452,10 @@ mod tests {
 
     #[test]
     fn palette_defaults_fill_missing_slots() {
-        let mut theme = Theme::default();
-        theme.name = "t".into();
+        let theme = Theme {
+            name: "t".into(),
+            ..Default::default()
+        };
         let p = Palette::from_theme(&theme);
         assert_eq!(p.background, 0x000000);
         assert_eq!(p.foreground, 0xFFFFFF);
@@ -464,8 +473,10 @@ mod tests {
 
     #[test]
     fn palette_ansi_overrides_palette_map_and_defaults() {
-        let mut theme = Theme::default();
-        theme.ansi = vec![Color::rgb(1, 2, 3)];
+        let mut theme = Theme {
+            ansi: vec![Color::rgb(1, 2, 3)],
+            ..Default::default()
+        };
         theme.palette.insert(1, Color::rgb(4, 5, 6));
         theme.palette.insert(16, Color::rgb(7, 8, 9));
         let p = Palette::from_theme(&theme);
@@ -506,8 +517,10 @@ mod tests {
 
     #[test]
     fn minimum_contrast_is_sanitised() {
-        let mut theme = Theme::default();
-        theme.minimum_contrast = -3.0;
+        let mut theme = Theme {
+            minimum_contrast: -3.0,
+            ..Default::default()
+        };
         assert_eq!(Palette::from_theme(&theme).minimum_contrast, 1.0);
         theme.minimum_contrast = f32::NAN;
         assert_eq!(Palette::from_theme(&theme).minimum_contrast, 1.0);
@@ -517,17 +530,19 @@ mod tests {
 
     #[test]
     fn toml_roundtrip_identity() {
-        let mut theme = Theme::default();
-        theme.name = "Round Trip \"quoted\" \\slash\\ \u{7f}".into();
-        theme.author = Some("A. Author".into());
-        theme.source = Some("https://example.com/theme".into());
-        theme.background = Color::rgb(0x1E, 0x1E, 0x2E);
-        theme.foreground = Color::rgb(0xCD, 0xD6, 0xF4);
-        theme.cursor = Some(Color::rgb(0xF5, 0xE0, 0xDC));
-        theme.cursor_text = Some(Color::rgb(0x11, 0x11, 0x11));
-        theme.selection_background = Some(Color::rgb(0x58, 0x5B, 0x70));
-        theme.selection_foreground = Some(Color::rgb(0xFF, 0x00, 0x00));
-        theme.ansi = (0..16).map(|i| Color::rgb(i * 3, i * 5, i * 7)).collect();
+        let mut theme = Theme {
+            name: "Round Trip \"quoted\" \\slash\\ \u{7f}".into(),
+            author: Some("A. Author".into()),
+            source: Some("https://example.com/theme".into()),
+            background: Color::rgb(0x1E, 0x1E, 0x2E),
+            foreground: Color::rgb(0xCD, 0xD6, 0xF4),
+            cursor: Some(Color::rgb(0xF5, 0xE0, 0xDC)),
+            cursor_text: Some(Color::rgb(0x11, 0x11, 0x11)),
+            selection_background: Some(Color::rgb(0x58, 0x5B, 0x70)),
+            selection_foreground: Some(Color::rgb(0xFF, 0x00, 0x00)),
+            ansi: (0..16).map(|i| Color::rgb(i * 3, i * 5, i * 7)).collect(),
+            ..Default::default()
+        };
         theme.palette.insert(16, Color::rgb(0, 0, 95));
         theme.palette.insert(255, Color::rgb(238, 238, 238));
         theme.palette.insert(100, Color::indexed(17)); // indexed form round-trips too

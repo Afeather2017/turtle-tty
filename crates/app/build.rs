@@ -29,15 +29,15 @@ fn windows_rc() -> PathBuf {
     "rc.exe".into()
 }
 
-fn main() {
+fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-env-changed=RC");
     println!("cargo:rerun-if-changed=resources/terminal.ico");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows")
         || env::var("CARGO_CFG_TARGET_ENV").as_deref() != Ok("msvc")
     {
-        return;
+        return Ok(());
     }
-    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("missing OUT_DIR")?);
     let script = out.join("terminal.rc");
     let resource = out.join("terminal.res");
     let ver = env!("CARGO_PKG_VERSION");
@@ -76,8 +76,7 @@ BEGIN
 END
 "#
         ),
-    )
-    .expect("write version resource");
+    )?;
     let status = Command::new(windows_rc())
         .arg("/nologo")
         .arg("/fo")
@@ -91,6 +90,7 @@ END
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
             println!("cargo:warning=Windows SDK rc.exe unavailable, skipping the executable icon")
         }
-        other => panic!("Windows resource compilation failed: {other:?}"),
+        other => return Err(format!("Windows resource compilation failed: {other:?}").into()),
     }
+    Ok(())
 }

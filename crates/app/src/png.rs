@@ -2,6 +2,13 @@
 //! window-content capture helper. Only used by tests and the screenshot
 //! self-review; no third-party dependencies.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "Win32 bitmap capture converts between GDI dimensions and BGRA byte offsets."
+)]
+
 use std::io;
 use std::path::Path;
 
@@ -28,7 +35,7 @@ fn crc32(data: &[u8]) -> u32 {
     }
     let mut state = 0xFFFF_FFFFu32;
     for &b in data {
-        state = table[((state ^ b as u32) & 0xFF) as usize] ^ (state >> 8);
+        state = table[((state ^ u32::from(b)) & 0xFF) as usize] ^ (state >> 8);
     }
     state ^ 0xFFFF_FFFF
 }
@@ -36,7 +43,7 @@ fn crc32(data: &[u8]) -> u32 {
 fn adler32(data: &[u8]) -> u32 {
     let (mut a, mut b) = (1u32, 0u32);
     for &byte in data {
-        a = (a + byte as u32) % 65521;
+        a = (a + u32::from(byte)) % 65521;
         b = (b + a) % 65521;
     }
     (b << 16) | a
@@ -109,7 +116,7 @@ pub fn capture_window_png(hwnd: isize, path: &Path) -> io::Result<()> {
     // section -> pixels; every handle is released below.
     unsafe {
         let mut rect = windows::Win32::Foundation::RECT::default();
-        GetWindowRect(hwnd, &mut rect).map_err(|e| io::Error::new(io::ErrorKind::Other, e))?;
+        GetWindowRect(hwnd, &mut rect).map_err(io::Error::other)?;
         let w = (rect.right - rect.left).max(1);
         let h = (rect.bottom - rect.top).max(1);
 
@@ -147,11 +154,11 @@ pub fn capture_window_png(hwnd: isize, path: &Path) -> io::Result<()> {
         let _ = windows::Win32::Graphics::Gdi::GdiFlush();
         let result = (|| {
             if !ok || bits.is_null() {
-                return Err(io::Error::new(io::ErrorKind::Other, "BitBlt failed"));
+                return Err(io::Error::other("BitBlt failed"));
             }
             let bgra = std::slice::from_raw_parts(bits.cast::<u8>(), w as usize * h as usize * 4);
             let mut rgb = Vec::with_capacity(w as usize * h as usize * 3);
-            for pixel in bgra.chunks_exact(4) {
+            for pixel in bgra.as_chunks::<4>().0 {
                 rgb.push(pixel[2]);
                 rgb.push(pixel[1]);
                 rgb.push(pixel[0]);

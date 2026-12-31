@@ -259,7 +259,7 @@ impl Backend for GrowingBackend {
             // "READY" appears on the last visible row after a few polls.
             let rows = self.screen.rows();
             self.screen.put_line(
-                rows - 1,
+                rows.saturating_sub(1),
                 "READY",
                 Color::DEFAULT,
                 Color::DEFAULT,

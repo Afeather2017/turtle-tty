@@ -5,6 +5,9 @@ edition.workspace = true
 publish.workspace = true
 description = "Control channel of a running turtle-tty: JSON requests over a named pipe"
 
+[lints]
+workspace = true
+
 [dependencies]
 turtle-tty-model = { workspace = true }
 turtle-tty-vt = { workspace = true }

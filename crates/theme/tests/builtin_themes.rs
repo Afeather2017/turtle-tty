@@ -5,12 +5,12 @@
 //!
 //! * `Breeze.colorscheme`      -> "Breeze": whole-struct equality.
 //! * `Solarized.colorscheme`   -> "Solarized Dark": palette-slot exact,
-//!    except slots 8 and 10 where Konsole's copy deviates from the official
-//!    Solarized palette (see the test for both values).
+//!   except slots 8 and 10 where Konsole's copy deviates from the official
+//!   Solarized palette (see the test for both values).
 //! * `SolarizedLight.colorscheme` -> "Solarized Light": palette-slot exact,
-//!    no deviations.
+//!   no deviations.
 //! * `Campbell.colorscheme`    -> "Campbell": palette-slot exact, except
-//!    slot 8 where Konsole's copy deviates from Microsoft's Campbell.
+//!   slot 8 where Konsole's copy deviates from Microsoft's Campbell.
 //!
 //! "Palette-slot exact" means background, foreground and all 16 ANSI slots
 //! (plus the contrast default) must equal `parse_konsole(file)`, except at
@@ -23,7 +23,8 @@
 //! The reference directory can live in two layouts:
 //!   * work dirs:   `<root>/.work/<dir>/crates/theme` -> `<root>/konsole/…`
 //!   * canonical:   `<root>/crates/theme`             -> `<root>/konsole/…`
-//! and both `data/color-schemes` and `src/color-schemes` spellings are tried.
+//!
+//! Both `data/color-schemes` and `src/color-schemes` spellings are tried.
 
 use turtle_tty_theme::{Color, Theme, ThemeLibrary, DEFAULT_THEME_NAME};
 

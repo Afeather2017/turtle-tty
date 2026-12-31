@@ -11,13 +11,13 @@ const KONSOLE: [u16; 32] = [
 fn dec_special_graphics_matches_konsole_for_every_byte() {
     let mut mismatches = Vec::new();
     for (i, &want) in KONSOLE.iter().enumerate() {
-        let byte = 0x5fu8 + i as u8;
+        let byte = 0x5fu8 + u8::try_from(i).unwrap();
         let mut t = Terminal::new(20, 3, 0);
         let mut out = Vec::new();
         t.feed(&[0x1b, b'(', b'0', byte], &mut out);
-        let got = t.screen().visible_line(0).cells()[0].ch as u32;
+        let got = u32::from(t.screen().visible_line(0).cells()[0].ch);
         // Konsole's own table has `` ` `` -> U+25C6, and leaves 0x5f as a space.
-        if got != want as u32 {
+        if got != u32::from(want) {
             mismatches.push(format!(
                 "{:#x} -> U+{:04X}, Konsole U+{:04X}",
                 byte, got, want

@@ -1,5 +1,11 @@
 //! Win32 input method support for the terminal's custom-drawn grid.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    reason = "IME positioning maps Win32 virtual keys and cell coordinates to pixels."
+)]
+
 use turtle_tty_vt::Screen;
 use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{DEFAULT_CHARSET, LOGFONTW};

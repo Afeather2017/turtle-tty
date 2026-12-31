@@ -1,3 +1,9 @@
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    reason = "RGB channel extraction and hex digit expansion operate on packed color values."
+)]
+
 use core::fmt;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 

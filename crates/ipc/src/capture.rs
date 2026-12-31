@@ -1,6 +1,13 @@
 //! Reading the screen back: the single source of truth for `turtle-tty
 //! capture`, `turtle-tty run` and `turtle-tty bench`.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "Capture uses bounded row and column indices and 8-bit palette indices."
+)]
+
 use turtle_tty_model::mark;
 use turtle_tty_vt::{Color, Cursor, Screen, DEFAULT_PALETTE};
 

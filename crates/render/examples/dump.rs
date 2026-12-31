@@ -1,5 +1,13 @@
 //! Renders sample screens to BMP files so the output can be looked at.
 //! Run: cargo run --release -p turtle-tty-render --example dump -- <out_dir>
+
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    clippy::unwrap_used,
+    reason = "This sample renders fixed inputs and fails fast on missing assets or output errors."
+)]
 #![allow(unsafe_code)]
 
 use std::{env, fs, path::Path};
@@ -55,8 +63,9 @@ fn theme(bg: &str, fg: &str, cursor: &str, ansi: [&str; 16]) -> Sample {
         for g in 0..6 {
             for b in 0..6 {
                 let i = 16 + r * 36 + g * 6 + b;
-                table[i] =
-                    ((levels[r] as u32) << 16) | ((levels[g] as u32) << 8) | levels[b] as u32;
+                table[i] = (u32::from(levels[r]) << 16)
+                    | (u32::from(levels[g]) << 8)
+                    | u32::from(levels[b]);
             }
         }
     }
@@ -92,12 +101,14 @@ fn shot(
     fill: impl FnOnce(&mut Screen),
 ) -> Result<(), String> {
     let palette = sample.palette;
-    let mut opts = RenderOptions::default();
-    opts.font_family = "Consolas".into();
-    opts.font_size_pt = 11.0;
-    opts.dpi = 96;
-    opts.pad_x = 6;
-    opts.pad_y = 6;
+    let opts = RenderOptions {
+        font_family: "Consolas".into(),
+        font_size_pt: 11.0,
+        dpi: 96,
+        pad_x: 6,
+        pad_y: 6,
+        ..Default::default()
+    };
     let mut r = Renderer::new(&opts)?;
     r.set_palette(&palette);
     let (w, h) = r.pixel_size_for(cols, rows);
@@ -257,7 +268,7 @@ fn main() {
         for i in 0..8u8 {
             s.put(
                 19,
-                6 + i as u16 * 3,
+                6 + u16::from(i) * 3,
                 "■ ",
                 Color::indexed(i),
                 bg,
@@ -265,7 +276,7 @@ fn main() {
             );
             s.put(
                 20,
-                6 + i as u16 * 3,
+                6 + u16::from(i) * 3,
                 "■ ",
                 Color::indexed(i + 8),
                 bg,

@@ -5,11 +5,27 @@ use core::slice;
 use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Gdi::{
     BitBlt, CreateCompatibleDC, CreateDIBSection, CreateSolidBrush, DeleteDC, DeleteObject,
-    FillRect, GdiFlush, SelectObject, BITMAPINFO, BITMAPINFOHEADER, DIB_RGB_COLORS, HBITMAP,
-    HBRUSH, HDC, HGDIOBJ, SRCCOPY,
+    FillRect, GdiFlush, SelectObject, BITMAPINFO, BITMAPINFOHEADER, BI_RGB, DIB_RGB_COLORS,
+    HBITMAP, HBRUSH, HDC, HGDIOBJ, SRCCOPY,
 };
 
 use crate::{colorref, Rect};
+
+/// A top-down 32-bit bitmap for both surfaces and decoded image strips.
+pub(super) fn bitmap_info(width: i32, height: i32) -> BITMAPINFO {
+    BITMAPINFO {
+        bmiHeader: BITMAPINFOHEADER {
+            biSize: core::mem::size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width,
+            biHeight: -height,
+            biPlanes: 1,
+            biBitCount: 32,
+            biCompression: BI_RGB.0,
+            ..Default::default()
+        },
+        ..Default::default()
+    }
+}
 
 /// A 32bpp top-down DIB section plus the memory DC it is selected into.
 ///
@@ -37,16 +53,7 @@ impl Surface {
         if dc.is_invalid() {
             return Err("CreateCompatibleDC failed".to_string());
         }
-        let mut bmi = BITMAPINFO::default();
-        bmi.bmiHeader = BITMAPINFOHEADER {
-            biSize: core::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width,
-            biHeight: -height, // negative: top-down rows
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: 0, // BI_RGB
-            ..Default::default()
-        };
+        let bmi = bitmap_info(width, height);
         let mut bits: *mut core::ffi::c_void = core::ptr::null_mut();
         // SAFETY: bmi outlives the call; bits receives the pixel pointer.
         let bitmap =
@@ -137,16 +144,7 @@ impl Surface {
         if width == self.width && height == self.height {
             return Ok(());
         }
-        let mut bmi = BITMAPINFO::default();
-        bmi.bmiHeader = BITMAPINFOHEADER {
-            biSize: core::mem::size_of::<BITMAPINFOHEADER>() as u32,
-            biWidth: width,
-            biHeight: -height,
-            biPlanes: 1,
-            biBitCount: 32,
-            biCompression: 0, // BI_RGB
-            ..Default::default()
-        };
+        let bmi = bitmap_info(width, height);
         let mut bits: *mut core::ffi::c_void = core::ptr::null_mut();
         // SAFETY: same construction as `new`; dc is valid.
         let bitmap = match unsafe {

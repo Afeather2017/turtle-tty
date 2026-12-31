@@ -64,7 +64,7 @@ impl Slot {
             // blank and are supported on every Windows x86-64 CPU.
             #[cfg(target_arch = "x86_64")]
             {
-                use std::arch::x86_64::*;
+                use std::arch::x86_64::{_mm_loadu_si128, _mm_storeu_si128};
                 const {
                     assert!(std::mem::size_of::<Cell>() == 16);
                 }
@@ -90,7 +90,7 @@ impl Slot {
 }
 
 fn blank_rows(len: u16, count: u16, first_id: u64) -> VecDeque<Slot> {
-    (0..count as u64)
+    (0..u64::from(count))
         .map(|i| Slot::blank(len, first_id + i))
         .collect()
 }
@@ -158,7 +158,7 @@ impl Screen {
             alternate: false,
             history: VecDeque::new(),
             history_cap: history_lines,
-            next_id: rows as u64,
+            next_id: u64::from(rows),
             images: Default::default(),
             kitty_images: Default::default(),
             recent_image: None,
@@ -221,10 +221,9 @@ impl Screen {
     pub fn set_history_lines(&mut self, history_lines: usize) {
         self.history_cap = history_lines;
         while self.history.len() > history_lines {
-            self.history
-                .pop_front()
-                .unwrap()
-                .drop_images(&mut self.images);
+            if let Some(mut slot) = self.history.pop_front() {
+                slot.drop_images(&mut self.images);
+            }
         }
         self.clamp_scroll_offset();
     }
@@ -339,7 +338,7 @@ impl Screen {
             // First use of the alternate screen: give it blank rows.
             let (cols, rows) = (self.cols, self.rows);
             let first = self.fresh_id();
-            let count = rows as u64;
+            let count = u64::from(rows);
             self.next_id = self.next_id.saturating_add(count);
             self.inactive = blank_rows(cols, rows, first);
         }
@@ -633,7 +632,9 @@ impl Screen {
             if c.saturating_add(width) > cols {
                 break;
             }
-            let ch = cluster.chars().next().unwrap();
+            let Some(ch) = cluster.chars().next() else {
+                continue;
+            };
             let style = if width == 2 {
                 attrs.union(Attrs::WIDE)
             } else {

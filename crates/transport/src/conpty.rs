@@ -13,6 +13,13 @@
 //! Each client tree runs in a kill-on-close job before its first instruction.
 //! Dropping the control half ends the job and closes the console.
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "Win32 calls use raw handles, DWORD sizes and offsets into I/O buffers."
+)]
+
 mod bundled;
 
 use std::collections::VecDeque;
@@ -168,6 +175,10 @@ impl ConPty {
 /// Maps a `windows`-crate error (an HRESULT) to an `io::Error`, recovering
 /// the Win32 error code from `HRESULT_FROM_WIN32`-style failures so that the
 /// message text and `ErrorKind` match the original API error.
+#[expect(
+    clippy::needless_pass_by_value,
+    reason = "Result::map_err passes the Windows error by value."
+)]
 fn win_to_io(e: WinError) -> io::Error {
     io::Error::from_raw_os_error(win32_code(&e) as i32)
 }
@@ -588,12 +599,12 @@ impl ConPtyWriter {
         // dropped, so nothing leaks.
         let _ = std::thread::Builder::new()
             .name("turtle-tty-conpty-writer".into())
-            .spawn(move || writer_loop(handle, q));
+            .spawn(move || writer_loop(&handle, &q));
         ConPtyWriter { queue }
     }
 }
 
-fn writer_loop(handle: RawHandle, queue: Arc<Queue>) {
+fn writer_loop(handle: &RawHandle, queue: &Queue) {
     while let Some(chunk) = queue.pop() {
         let mut done = 0usize;
         while done < chunk.len() {
@@ -615,7 +626,6 @@ fn writer_loop(handle: RawHandle, queue: Arc<Queue>) {
             }
         }
     }
-    // `handle` is dropped here, closing the input pipe.
 }
 
 impl Writer for ConPtyWriter {
@@ -1143,7 +1153,7 @@ fn finish_session(
         // Detached watcher: bounded by CLIENT_WATCH_SECS, fills `client_slot`.
         let _ = std::thread::Builder::new()
             .name("turtle-tty-conpty-client-watch".into())
-            .spawn(move || watch_client(conhost_pid, client_slot));
+            .spawn(move || watch_client(conhost_pid, &client_slot));
     }
 
     guard.release_handle(out_read);
@@ -1179,14 +1189,16 @@ fn finish_session(
 
 /// Polls the process table for a child of `conhost_pid` (the client that
 /// conhost spawned) and records an open handle to it in `slot`.
-fn watch_client(conhost_pid: u32, slot: Arc<Mutex<Option<ClientWatch>>>) {
+fn watch_client(conhost_pid: u32, slot: &Mutex<Option<ClientWatch>>) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(CLIENT_WATCH_SECS);
     while std::time::Instant::now() < deadline {
         let mut found = None;
         // SAFETY: snapshot of the running process list; handle closed below.
         if let Ok(snap) = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) } {
-            let mut ent = PROCESSENTRY32W::default();
-            ent.dwSize = mem::size_of::<PROCESSENTRY32W>() as u32;
+            let mut ent = PROCESSENTRY32W {
+                dwSize: mem::size_of::<PROCESSENTRY32W>() as u32,
+                ..Default::default()
+            };
             unsafe {
                 if Process32FirstW(snap, &mut ent).is_ok() {
                     loop {

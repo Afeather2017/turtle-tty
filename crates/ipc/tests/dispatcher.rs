@@ -22,6 +22,10 @@ struct UiState {
 
 /// Drains the dispatcher from a helper thread (in a real GUI the WndProc
 /// does this on the UI thread itself, so no `Send` bound is needed there).
+#[expect(
+    clippy::expect_used,
+    reason = "The test message pump must fail on a poisoned lock."
+)]
 fn spawn_pump<T: Send + 'static>(
     dispatcher: Arc<UiDispatcher<T>>,
     state: Arc<std::sync::Mutex<T>>,
@@ -43,10 +47,10 @@ fn wake_message_is_wm_app_plus_one() {
 
 #[test]
 fn call_runs_closures_on_the_pumping_thread() {
-    // HWND(1) is not a real window, so PostMessageW fails harmlessly; the
-    // pump thread below is what makes the calls complete.
+    // PostMessageW fails harmlessly for this placeholder HWND. The pump
+    // thread below is what makes the calls complete.
     let dispatcher = Arc::new(UiDispatcher::<UiState>::new(turtle_tty_ipc::HWND(
-        1usize as *mut _,
+        std::ptr::dangling_mut(),
     )));
     let state = Arc::new(std::sync::Mutex::new(UiState::default()));
     spawn_pump(dispatcher.clone(), state.clone());
@@ -78,7 +82,7 @@ fn call_runs_closures_on_the_pumping_thread() {
 /// The one function a GUI writes: requests in, responses out, full access
 /// to the UI state it receives.
 fn ui_handler(state: &mut UiState, request: Request) -> Result<Response, turtle_tty_ipc::IpcError> {
-    state.calls += 1;
+    state.calls = state.calls.saturating_add(1);
     match request {
         Request::Ping => Ok(Response::ok(&turtle_tty_ipc::PingResult {
             version: "test".into(),
@@ -115,7 +119,7 @@ fn ui_handler(state: &mut UiState, request: Request) -> Result<Response, turtle_
                     ..Default::default()
                 },
             );
-            Ok(Response::ok(&turtle_tty_ipc::CaptureResult::new(
+            Ok(Response::ok(turtle_tty_ipc::CaptureResult::new(
                 session, data,
             )))
         }
@@ -128,7 +132,7 @@ fn ui_handler(state: &mut UiState, request: Request) -> Result<Response, turtle_
                 available: vec!["Breeze".into(), "Nord".into()],
             }))
         }
-        Request::Quit => Ok(Response::ok(&())),
+        Request::Quit => Ok(Response::ok(())),
         _ => Err(turtle_tty_ipc::IpcError::bad_request(
             "the test handler handles less",
         )),
@@ -137,7 +141,7 @@ fn ui_handler(state: &mut UiState, request: Request) -> Result<Response, turtle_
 
 #[test]
 fn ui_backend_serves_requests_through_the_server() {
-    let hwnd = turtle_tty_ipc::HWND(1usize as *mut _);
+    let hwnd = turtle_tty_ipc::HWND(std::ptr::dangling_mut());
     let (backend, dispatcher) = UiBackend::new(hwnd, Arc::new(ui_handler));
 
     // Seed the UI state with screen content before the traffic starts.

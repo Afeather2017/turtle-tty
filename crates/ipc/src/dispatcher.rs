@@ -85,6 +85,8 @@ struct SendHwnd(HWND);
 unsafe impl Send for SendHwnd {}
 unsafe impl Sync for SendHwnd {}
 
+type UiJob<T> = Box<dyn FnOnce(&mut T) + Send>;
+
 /// Moves closures onto the UI thread that owns `T`.
 ///
 /// * `call` (any thread): enqueue a closure, post [`WAKE_MESSAGE`], block
@@ -93,7 +95,7 @@ unsafe impl Sync for SendHwnd {}
 ///   against `T`.
 pub struct UiDispatcher<T: 'static> {
     hwnd: SendHwnd,
-    queue: Mutex<VecDeque<Box<dyn FnOnce(&mut T) + Send>>>,
+    queue: Mutex<VecDeque<UiJob<T>>>,
 }
 
 impl<T: 'static> UiDispatcher<T> {
@@ -130,7 +132,7 @@ impl<T: 'static> UiDispatcher<T> {
     /// Runs every queued closure against `target`. Call from the WndProc
     /// when [`WAKE_MESSAGE`] arrives (and optionally before, to catch up).
     pub fn pump(&self, target: &mut T) {
-        let jobs: VecDeque<Box<dyn FnOnce(&mut T) + Send>> = match self.queue.lock() {
+        let jobs: VecDeque<UiJob<T>> = match self.queue.lock() {
             Ok(mut queue) => std::mem::take(&mut *queue),
             Err(_) => return, // a panicked call-site; nothing to drain
         };

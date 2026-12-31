@@ -3,6 +3,12 @@
 //! every step bounded by a deadline (overlapped I/O plus
 //! `WaitForSingleObject`, so a hung GUI cannot hang the caller).
 
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    reason = "The pipe protocol uses 32-bit frame sizes and millisecond Win32 timeouts."
+)]
+
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -220,8 +226,10 @@ impl IpcClient {
         event: &HANDLE,
         what: &str,
     ) -> Result<usize, IpcError> {
-        let mut overlapped = OVERLAPPED::default();
-        overlapped.hEvent = *event;
+        let mut overlapped = OVERLAPPED {
+            hEvent: *event,
+            ..Default::default()
+        };
         let pending = match out {
             Some(data) => {
                 // SAFETY: `data` outlives the call; `overlapped` outlives the
@@ -282,5 +290,5 @@ fn remaining_ms(deadline: Instant) -> u32 {
     deadline
         .saturating_duration_since(Instant::now())
         .as_millis()
-        .min(u32::MAX as u128) as u32
+        .min(u128::from(u32::MAX)) as u32
 }

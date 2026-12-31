@@ -71,7 +71,7 @@ impl Glyphs {
         let src = dib.pixels_mut();
         let mut pixels = vec![0; COUNT * width * height];
         let mut edges = vec![Vec::new(); COUNT];
-        for i in 0..COUNT {
+        for (i, glyph_edges) in edges.iter_mut().enumerate() {
             for (row, data) in src.chunks_exact(stride).enumerate() {
                 let base = (i * 3 + 1) * width;
                 let start = (i * height + row) * width;
@@ -79,7 +79,7 @@ impl Glyphs {
                     for side in [-1 - distance as i32, (width + distance) as i32] {
                         let color = data[(base as i32 + side) as usize];
                         if color & 0xffffff != bg {
-                            edges[i].push((
+                            glyph_edges.push((
                                 row as i32 * (3 * width) as i32 + width as i32 + side,
                                 color,
                             ));

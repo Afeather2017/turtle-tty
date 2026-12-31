@@ -5,6 +5,9 @@ edition.workspace = true
 publish.workspace = true
 description = "Command-line interface of turtle-tty (also usable by AI agents)"
 
+[lints]
+workspace = true
+
 [dependencies]
 turtle-tty-image.workspace = true
 turtle-tty-model = { workspace = true }

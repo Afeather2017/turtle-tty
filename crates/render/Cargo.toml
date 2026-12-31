@@ -5,6 +5,9 @@ edition.workspace = true
 publish.workspace = true
 description = "CPU-only GDI terminal renderer for turtle-tty"
 
+[lints]
+workspace = true
+
 [dev-dependencies]
 turtle-tty-image.workspace = true
 

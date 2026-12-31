@@ -1,5 +1,13 @@
 //! Common limits for the emitter and receiver. Only inspect the frame header
 //! on the terminal thread. All codec work belongs on the decoder thread.
+
+#![expect(
+    clippy::arithmetic_side_effects,
+    clippy::as_conversions,
+    clippy::indexing_slicing,
+    reason = "Header parsing and in-place pixel conversion use length-checked byte offsets."
+)]
+
 use image::{ImageDecoder, ImageFormat, ImageReader, Limits};
 use std::io::Cursor;
 
@@ -36,7 +44,7 @@ impl ImageData {
     pub fn write_png(&self, out: impl std::io::Write) -> Result<(), String> {
         use image::{codecs::png::PngEncoder, ExtendedColorType, ImageEncoder};
         let mut rgba = self.pixels.clone();
-        for pixel in rgba.chunks_exact_mut(4) {
+        for pixel in rgba.as_chunks_mut::<4>().0 {
             pixel.swap(0, 2);
             let alpha = u16::from(pixel[3]);
             if (1..255).contains(&alpha) {
@@ -65,7 +73,7 @@ fn jpeg_size(mut bytes: &[u8]) -> Option<(u32, u32)> {
         let segment = rest.get(..len)?;
         match marker {
             0xc0..=0xc2 => {
-                let dim = |i| u16::from_be_bytes([segment[i], segment[i + 1]]) as u32;
+                let dim = |i| u32::from(u16::from_be_bytes([segment[i], segment[i + 1]]));
                 return (len >= 8).then(|| (dim(5), dim(3)));
             }
             0xda | 0xd9 => return None,
@@ -81,8 +89,16 @@ pub fn dimensions(bytes: &[u8]) -> Result<(u32, u32), &'static str> {
     }
     let (w, h) = if bytes.starts_with(b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR") && bytes.len() >= 26 {
         (
-            u32::from_be_bytes(bytes[16..20].try_into().unwrap()),
-            u32::from_be_bytes(bytes[20..24].try_into().unwrap()),
+            u32::from_be_bytes(
+                bytes[16..20]
+                    .try_into()
+                    .map_err(|_| "invalid PNG dimensions")?,
+            ),
+            u32::from_be_bytes(
+                bytes[20..24]
+                    .try_into()
+                    .map_err(|_| "invalid PNG dimensions")?,
+            ),
         )
     } else {
         bytes

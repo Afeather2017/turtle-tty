@@ -14,7 +14,7 @@ const CF_UNICODETEXT: u32 = 13;
 pub fn set_text(hwnd: HWND, text: &str) -> io::Result<()> {
     let mut units: Vec<u16> = text.encode_utf16().collect();
     units.push(0);
-    let bytes = units.len() * 2;
+    let bytes = std::mem::size_of_val(units.as_slice());
     // SAFETY: plain clipboard open/close with our window as owner.
     unsafe {
         OpenClipboard(Some(hwnd)).map_err(win_err("OpenClipboard"))?;
@@ -60,8 +60,8 @@ pub fn get_text(hwnd: HWND) -> Option<String> {
                 return None;
             }
             let units: &[u16] = std::slice::from_raw_parts(locked.cast::<u16>(), size / 2);
-            let len = units.iter().position(|&u| u == 0).unwrap_or(units.len());
-            let text = String::from_utf16_lossy(&units[..len]);
+            let content = units.split(|&u| u == 0).next().unwrap_or_default();
+            let text = String::from_utf16_lossy(content);
             let _ = GlobalUnlock(HGLOBAL(handle.0));
             Some(text)
         })();
@@ -71,5 +71,5 @@ pub fn get_text(hwnd: HWND) -> Option<String> {
 }
 
 fn win_err(what: &'static str) -> impl Fn(windows::core::Error) -> io::Error {
-    move |e| io::Error::new(io::ErrorKind::Other, format!("{what}: {e}"))
+    move |e| io::Error::other(format!("{what}: {e}"))
 }

@@ -1,4 +1,12 @@
 //! Real Win32 message loop + IPC + ConPTY. Every wait is bounded.
+
+#![expect(
+    clippy::expect_used,
+    clippy::unwrap_used,
+    clippy::as_conversions,
+    reason = "The test fixture requires a running window and converts its HWND for Win32."
+)]
+
 use std::{fs, path::PathBuf, sync::mpsc, time::Duration};
 use turtle_tty::{run_app, AppOptions};
 use turtle_tty_ipc::{
@@ -58,22 +66,22 @@ command = "cmd.exe /d"
         }
     }
 
-    fn request(&self, req: Request) -> Response {
+    fn request(&self, req: &Request) -> Response {
         let client = IpcClient::connect_to(&self.pipe, &self.dir.join("ipc-token")).unwrap();
-        let res = client.request(&req).unwrap();
+        let res = client.request(req).unwrap();
         assert!(res.ok, "{req:?}: {:?}", res.error);
         res
     }
 
     fn sessions(&self) -> Vec<SessionInfo> {
-        self.request(Request::Sessions)
+        self.request(&Request::Sessions)
             .into_typed::<SessionsResult>()
             .unwrap()
             .sessions
     }
 
     fn send(&self, id: &str, text: &str) {
-        self.request(Request::Send {
+        self.request(&Request::Send {
             session: id.into(),
             text: Some(text.into()),
             keys: None,
@@ -82,7 +90,7 @@ command = "cmd.exe /d"
     }
 
     fn wait(&self, id: &str, pattern: &str) {
-        self.request(Request::Wait {
+        self.request(&Request::Wait {
             session: id.into(),
             pattern: pattern.into(),
             scrollback: 0,
@@ -102,7 +110,7 @@ command = "cmd.exe /d"
 
     fn stop(mut self, last_closed: bool) {
         if !last_closed {
-            self.request(Request::Quit);
+            self.request(&Request::Quit);
         }
         assert_eq!(
             self.done
@@ -143,7 +151,7 @@ impl Drop for Gui {
 fn local_window_round_trip() {
     let gui = Gui::start();
     let ping = gui
-        .request(Request::Ping)
+        .request(&Request::Ping)
         .into_typed::<turtle_tty_ipc::PingResult>()
         .unwrap();
     assert_eq!(ping.version, turtle_tty_ipc::VERSION);
@@ -181,7 +189,7 @@ fn local_window_round_trip() {
     gui.send(first, "echo smoke-你好");
     assert!(rx.recv_timeout(Duration::from_secs(6)).unwrap().ok);
     let cap: CaptureResult = gui
-        .request(Request::Capture {
+        .request(&Request::Capture {
             session: first.clone(),
             scrollback: 0,
             last_command: false,
@@ -202,7 +210,7 @@ fn local_window_round_trip() {
     other.wait(&second, "Microsoft");
     assert_ne!(&second, first);
     assert_eq!(gui.sessions().len(), 1);
-    other.request(Request::Resize {
+    other.request(&Request::Resize {
         session: second.clone(),
         cols: 92,
         rows: 22,
@@ -212,11 +220,11 @@ fn local_window_round_trip() {
     other.send(&second, "echo second-window");
     other.wait(&second, "(?m)^second-window\\s*$");
     gui.screenshot("two.png");
-    gui.request(Request::SetTheme {
+    gui.request(&Request::SetTheme {
         name: Some("Solarized Light".into()),
     });
     gui.screenshot("light.png");
-    other.request(Request::Close { session: second });
+    other.request(&Request::Close { session: second });
     other.stop(true);
     gui.send(first, "echo survived");
     gui.wait(first, r"(?m)^survived\s*$");
@@ -268,7 +276,7 @@ fn send_immediately_after_open_and_cancel_startup() {
     gui.wait(&id, "(?m)^first-keystrokes\\s*$");
     let other = Gui::profile("second");
     let id = other.sessions()[0].id.clone();
-    other.request(Request::Close { session: id });
+    other.request(&Request::Close { session: id });
     other.stop(true);
     gui.stop(false);
 }
@@ -299,7 +307,7 @@ fn reloading_close_on_exit_applies_to_the_running_session() {
         "true",
     )
     .unwrap();
-    gui.request(Request::ReloadConfig);
+    gui.request(&Request::ReloadConfig);
     gui.send(&id, "exit");
     gui.stop(true);
 }
@@ -314,6 +322,6 @@ fn closing_the_last_chatty_window_exits() {
         "for /l %n in (1,1,18000) do @echo noisy-%n abcdefghijklmnopqrstuvwxyz",
     );
     gui.wait(&id, "(?m)^noisy-[0-9]+ abcdef");
-    gui.request(Request::Close { session: id });
+    gui.request(&Request::Close { session: id });
     gui.stop(true);
 }
